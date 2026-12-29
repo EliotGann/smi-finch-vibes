@@ -545,7 +545,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
             ))}
           </div>}
           <div hidden={page !== 'Experiment'}>
-            <Experiment state={state} draftSample={draftSample} openAddItem={() => navigate('QueueServer')} />
+            <Experiment state={state} draftSample={draftSample} openAddItem={() => navigate('QueueServer')} bookmarks={bookmarks} acquire={request} />
           </div>
           {page === 'Environment' && <Environment state={state} staff={staff} request={request} />}
           {page === 'Camera' && <Camera state={state} bookmarks={bookmarks} staff={staff} />}

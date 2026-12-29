@@ -9,6 +9,10 @@ import math
 
 FAST, MEDIUM, SLOW = range(3)
 
+# Moving waxs.arc alone leaves the beamstop behind, so the direct beam could reach the detector.
+# The worker's waxs moves both and records the same readings.
+COORDINATED = {"waxs.arc": "waxs"}
+
 # The spellings are those of the beamline profile.
 ALIGNMENT_ROUTINES = [
     "alignement_gisaxs_hex", "alignement_gisaxs_hex_short", "alignement_gisaxs_hex_roughsample",
@@ -136,7 +140,7 @@ class Axis:
             if key in p:
                 out[key] = p[key]
         if self.type == "motor":
-            out["speed"] = self.speed
+            out.update(speed=self.speed, device=COORDINATED.get(p["device"], p["device"]))
         if p.get("flux_reseek"):
             out["flux_threshold"] = 50
         return out

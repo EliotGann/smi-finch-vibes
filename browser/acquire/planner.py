@@ -86,7 +86,7 @@ def parse_axis(row):
         kind == 'spatial' and not (clean['x'] or clean['y'])
     ):
         raise ValueError('Each axis needs at least one point.')
-    if clean.get('device') == 'waxs.arc' and not all(map(waxs_center_allowed, clean['values'])):
+    if clean.get('device') in ('waxs.arc', 'waxs') and not all(map(waxs_center_allowed, clean['values'])):
         raise ValueError('WAXS arc centers from 10° through 14° are excluded.')
     return Axis(kind, clean)
 
@@ -114,3 +114,59 @@ def preview(draft: Draft):
         if axis.type == 'temperature':
             wire['heater'] = draft.heater
     return dict(item=item, events=scan_model.events(axes), warnings=scan_model.order_warnings(axes))
+
+
+class Place(BaseModel):
+    id: str = Field(pattern=r'^[a-zA-Z0-9_-]{1,128}$')
+    holder_id: str = Field(pattern=r'^[a-zA-Z0-9_-]{1,128}$')
+    updated: float = Field(allow_inf_nan=False)
+    name: str = Field(min_length=1, max_length=128)
+    project: str = Field('', max_length=2000)
+
+
+class Measurement(BaseModel):
+    """Single exposures, or a WAXS arc series, of bookmarked samples or of the present position."""
+    samples: list[Place] = Field(max_length=200)
+    here: str = Field('', max_length=128)
+    q: Literal['both', 'saxs', 'waxs'] = 'both'
+    exposure: float = Field(gt=0, le=3600, allow_inf_nan=False)
+    arc: list[float] = Field([], max_length=50)
+    open_shutter: bool = False
+    close_shutter: bool = False
+
+
+def measure(m: Measurement, reach_um):
+    """Queue items for the whole batch, and the same in words."""
+    if bool(m.samples) == bool(m.here.strip()):
+        raise ValueError('Choose bookmarked samples, or a name for the present position')
+    if m.arc and m.q == 'saxs':
+        raise ValueError('Arc angles need the WAXS detector')
+    numbers(m.arc)
+    if not all(map(waxs_center_allowed, m.arc)):
+        raise ValueError('The beamstop cannot protect the detector from 10° through 14°. Choose other arc angles.')
+    items, steps, warnings = [], [], []
+    if m.open_shutter:
+        items.append(dict(item_type='plan', name='shopen'))
+        steps.append('Open the photon shutter')
+    detectors = dict(both='SAXS and WAXS', saxs='SAXS', waxs='WAXS')[m.q]
+    for i, place in enumerate(m.samples or [None]):
+        name = place.name if place else m.here.strip()
+        # Every other sample runs the series backwards, which saves an arc move between samples.
+        arc = m.arc[::-1] if i % 2 else m.arc
+        if place:
+            items.append(dict(item_type='plan', name='load_sample', args=[place.holder_id, place.id, place.updated, reach_um]))
+        axes = [Axis('motor', dict(name='arc', device='waxs.arc', values=arc, speed=scan_model.SLOW))] if arc else []
+        items.append(scan_model.queue_item(
+            name=name, geometry='transmission', q=m.q, exposure=m.exposure, axes=axes, project=place.project if place else '',
+            title='waxs_series' if arc else 'exposure', md=dict(sample_id=place.id, holder_id=place.holder_id) if place else None))
+        at = f' at arc {", ".join(f"{a:g}°" for a in arc)}' if arc else ''
+        steps.append(f'{"Go to " + name if place else name + ", without moving"}: {m.exposure:g} s on {detectors}{at}')
+    if m.close_shutter:
+        items.append(dict(item_type='plan', name='shclose'))
+        steps.append('Close the photon shutter')
+        warnings.append('If a scan fails, the queue stops there and the shutter stays open.')
+    if not m.open_shutter:
+        warnings.append('This does not open the photon shutter.')
+    runs = len(m.samples) or 1
+    images = runs * max(1, len(m.arc))
+    return dict(items=items, steps=steps, warnings=warnings, runs=runs, images=images, seconds=images * m.exposure)

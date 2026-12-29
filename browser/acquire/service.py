@@ -11,10 +11,11 @@ import time
 
 from fastapi import HTTPException
 from fastapi.responses import Response
+from pydantic import ValidationError
 from redis.exceptions import RedisError
 from tornado.httpclient import HTTPClientError
 
-from . import overlays
+from . import overlays, planner
 from .beamline_status import StatusStore, beamline_status
 from .bookmark_view import BookmarkView, validate_request
 from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, pose_key
@@ -296,8 +297,34 @@ class Acquisition:
         self.telemetry_time = -math.inf
         return {"message": "Beam mark updated"}
 
+    async def measure(self, body):
+        """Check a batch of measurements, and add it as one piece when asked to."""
+        draft = planner.Measurement.model_validate(body["draft"])
+        cap = self.options.get("bookmark_goto_max_um")
+        if draft.samples and not (self.options.get("bookmarks") and cap):
+            raise Refused("Moving to bookmarks was not enabled at launch")
+        plan = await asyncio.to_thread(planner.measure, draft, cap)
+        caps = await self.backend.controls.discover()
+        missing = {i["name"] for i in plan["items"]} - set(caps["plans"])
+        if missing:
+            raise Refused(f"The worker does not offer {', '.join(sorted(missing))}")
+        items = plan.pop("items")
+        if body.get("submit") is not True:
+            return plan
+        status = await self.backend.read("status")
+        if len(items) > 1 and (status.get("plan_queue_mode") or {}).get("ignore_failures") is not False:
+            raise Refused("The queue must stop when a scan fails. Ask staff to change its mode")
+        if self.add_batch is None:
+            raise Refused("Adding to the queue was not enabled at launch")
+        await self.add_batch({"items": items, "pos": "back"})
+        runs = plan["runs"]
+        waiting = "They start by themselves." if status.get("queue_autostart_enabled") else "Start the queue on the QueueServer page."
+        return dict(message=f"Added {runs} {'scan' if runs == 1 else 'scans'}. {waiting}")
+
     async def post(self, resource, body):
         backend, ctrl = self.backend, self.backend.controls
+        if resource == "measure":
+            return await self.measure(body)
         if resource == "queue-samples":
             cap = self.options.get("bookmark_goto_max_um")
             if not self.options.get("bookmarks") or not cap or self.add_batch is None:
@@ -390,6 +417,9 @@ class Acquisition:
 
 
 def acquire_error(exc):
+    if isinstance(exc, ValidationError):
+        where = ".".join(map(str, exc.errors()[0]["loc"]))
+        return HTTPException(400, f"{where}: {exc.errors()[0]['msg']}")
     if isinstance(exc, (Refused, Rejected, ValueError)):
         return HTTPException(409, str(exc)[:500])
     if isinstance(exc, (KeyError, TypeError, OverflowError)):

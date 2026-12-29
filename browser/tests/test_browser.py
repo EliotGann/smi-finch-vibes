@@ -325,6 +325,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
                     main.getBoundingClientRect().right <= frame.clientWidth+1;''')
             assert in_queue('return [...doc.querySelectorAll("[role=tab]")].map(b=>b.textContent)') == ['Add Item', 'Queue', 'RunEngine', 'History', 'Settings']
             in_queue('doc.querySelector(".queue-intro a").click()')
+            click('Custom scan')
             until(lambda: contains('Interactive scan builder'))
             assert not contains('Advanced plan editor')
             click('Open QueueServer → Add Item')

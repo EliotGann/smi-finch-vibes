@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { request } from '../ui';
+import Measure from './Measure';
 import ScanBuilder from './ScanBuilder';
 
-export function Experiment({ state, draftSample, openAddItem }) {
+export function Experiment({ state, draftSample, openAddItem, bookmarks, acquire }) {
+  const [custom, setCustom] = useState(false);
   const [sample, setSample] = useState(''), [project, setProject] = useState('');
   const [bookmark, setBookmark] = useState(null);
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState('');
@@ -14,6 +16,7 @@ export function Experiment({ state, draftSample, openAddItem }) {
     setProject(draftSample.md?.project_name || '');
     setBookmark(draftSample);
     setNotice('');
+    setCustom(true);
   }, [draftSample]);
 
   async function queue(item) {
@@ -32,6 +35,12 @@ export function Experiment({ state, draftSample, openAddItem }) {
     }
   }
   return <section>
+    <nav aria-label="Kinds of experiment">
+      <button aria-current={custom ? undefined : 'page'} onClick={() => setCustom(false)}>Measure samples</button>
+      <button aria-current={custom ? 'page' : undefined} onClick={() => setCustom(true)}>Custom scan</button>
+    </nav>
+    <div hidden={custom}><Measure state={state} bookmarks={bookmarks} request={acquire} /></div>
+    <div hidden={!custom}>
     <p>Entering a single worker plan? <button onClick={openAddItem}>Open QueueServer → Add Item</button></p>
     <fieldset disabled={busy}>
       <legend>Compose acquisition</legend>
@@ -41,5 +50,6 @@ export function Experiment({ state, draftSample, openAddItem }) {
     </fieldset>
     <ScanBuilder {...{ sample, project, bookmark, queue, busy, canQueue }} />
     <output role="status">{notice || (!canQueue && 'Waiting for acquire_from_spec in the worker’s allowed list.')}</output>
+    </div>
   </section>;
 }

@@ -49,7 +49,7 @@ class Beamline:
         names = [*(f"sample_piezo_{a}" for a in ("x", "y", "z", "th", "chi")),
                  *(f"stage_{a}" for a in ("x", "y", "z", "theta", "chi")),
                  "waxs", "energy", "attenuation", "oav_acquire_time", "oav2_acquire_time", "pil2M", "pil900KW"]
-        plans = ("mv", "mvr", "count", "load_sample", "move_piezo_xy", "move_piezo_xz", "acquire_from_spec",
+        plans = ("mv", "mvr", "count", "load_sample", "move_piezo_xy", "move_piezo_xz", "acquire_from_spec", "shopen", "shclose",
                  "start_pump", "start_vent", "linkam_set", "linkam_off", "camera_snapshot")
         self.allowed = {
             "plans/allowed": {"plans_allowed": {p: {"name": p} for p in plans}},
@@ -62,6 +62,7 @@ class Beamline:
         monitor.queue_controls = QueueControls(self.get, self.post, monitor.controls)
         self.service = Acquisition(monitor, dict(click_move_max_um=10000, bookmarks=True, bookmark_goto_max_um=10000))
         self.service.controls = UserControls(monitor, self.get, self.post)
+        self.service.add_batch = lambda body: self.post("queue/item/add/batch", body)
         self.shutter = "closed"
         self.service.get_camera = lambda: self
         self.epics_cfg = SimpleNamespace(camera_prefix="side:")
@@ -430,6 +431,21 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             firefox("SwitchToWindow", {"handle": analysis})
             until(lambda: shows("fixture-a · 1 selected"))
             shot("analysis")
+            # Measure the samples on the holder with an arc series.
+            firefox("SwitchToWindow", {"handle": control})
+            press("Experiment")
+            press("Check all 1 on Bar 1")
+            js("[...document.querySelectorAll('.measure input[type=checkbox]')][0].click()")
+            until(lambda: js("return !!document.querySelector('[aria-label=\"Arc angles (°)\"]')"))
+            press("Check the plan")
+            until(lambda: shows("1 scan, 2 exposures"))
+            shot("measure")
+            press("Add to queue")
+            until(lambda: shows("Added 1 scan."))
+            assert [i["name"] for i in beamline.batch] == ["shopen", "load_sample", "acquire_from_spec", "shclose"]
+            assert beamline.batch[2]["args"][0]["axes"][0]["device"] == "waxs"
+            press("Camera")
+
             # A quick shot, recorded as the chosen sample, opens from where it was taken.
             firefox("SwitchToWindow", {"handle": control})
             press("Quick shot Both")

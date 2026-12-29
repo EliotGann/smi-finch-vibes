@@ -114,7 +114,10 @@ These tools use the browser's FastAPI process, local password and existing
 `QSERVER_HTTP_SERVER_URI` / `QSERVER_HTTP_SERVER_API_KEY`. No Panel app,
 second port, separate acquisition interpreter or Tiled sign-in is involved.
 
-- **Experiment:** the guided `acquire_from_spec` builder (`acquire/scan_model.py`) and an approximate
+- **Experiment → Measure samples:** single exposures or a WAXS arc series of the checked bookmarks
+  (`acquire/Measure.jsx`, `planner.measure`), with one run per sample that names it. The batch is added in
+  one piece. The arc always moves as `waxs`, so the beamstop follows; `waxs.arc` alone would leave it behind.
+- **Experiment → Custom scan:** the guided `acquire_from_spec` builder (`acquire/scan_model.py`) and an approximate
   geometry model (`acquire/q_range.py`). Choose transmission or grazing
   incidence and preview SAXS/WAXS angular, q, and d-spacing coverage. Select changes,
   configure points or energy regions, order nested axes, and review the event count
