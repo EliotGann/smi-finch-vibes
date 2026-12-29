@@ -926,3 +926,4 @@ main:has(> .qserver-frame:not([hidden])) {
 .top-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .top-tools input { width: 5.5rem; }
 .top-tools [aria-pressed=true] { background: #e0a100; border-color: #e0a100; color: #263b45; }
+.status-project { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }

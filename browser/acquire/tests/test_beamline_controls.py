@@ -134,10 +134,12 @@ def test_a_scan_that_finishes_first_is_not_stopped():
 
 class Store:
     def __init__(self, chamber=None, busy=None):
-        self.values = {3: [chamber, busy], 1: ["pass-1", "films"]}
+        self.values = {3: [chamber, busy], 0: dict(data_session="pass-1", project_name="films",
+                                                         proposal=dict(title="Films", pi_name="A. User"), cycle="2026-3")}
 
     def read(self, db, *keys):
-        return self.values[db]
+        found = self.values[db]
+        return [found.get(key) for key in keys] if isinstance(found, dict) else found
 
 
 def snapshot(monkeypatch, store=None, **raw):
@@ -157,7 +159,7 @@ def test_status_reads_live_forms(monkeypatch):
     s = snapshot(monkeypatch, front_end="Closed", photon="Not Open", fast="7.0000",
                  pressure="1.80E-03", bragg="7.04586", ring_current="0.000")
     assert set(s["shutters"].values()) == {"closed"} and s["chamber"]["state"] == "pumped"
-    assert s["energy"] == pytest.approx(16150, abs=10) and s["proposal"] == "pass-1"
+    assert s["energy"] == pytest.approx(16150, abs=10) and (s["proposal"], s["project"], s["proposal_title"]) == ("pass-1", "films", "Films")
     s = snapshot(monkeypatch, front_end="Open", photon="Open", fast="0.0000", pressure=">1.0E+03")
     assert set(s["shutters"].values()) == {"open"} and s["chamber"]["state"] == "vented"
     assert snapshot(monkeypatch, pressure="LO<E-03")["chamber"]["state"] == "pumped"

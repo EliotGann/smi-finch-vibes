@@ -91,8 +91,9 @@ export default function StatusBar({ navigate }) {
         ['Waiting in queue', queue?.count]],
       <>{running && <button onClick={followScans}>Watch in Analysis</button>}
         {navigate && <button onClick={() => { setOpen(''); navigate('QueueServer'); }}>Open the queue</button>}</>],
-    ['proposal', 'Proposal and project', s.proposal || '—',
-      [['Proposal', s.proposal], ['Project', s.project]],
+    ['proposal', 'Proposal and project', <>{s.proposal || '—'}{s.project && <span className="status-project">{s.project}</span>}</>,
+      [['Proposal', s.proposal], ['Title', s.proposal_title], ['PI', s.proposal_pi], ['Cycle', s.cycle],
+        ['Project', s.project]],
       navigate && <ProjectName project={s.project} request={request} />],
     ['detectors', 'Detectors', <>{[['saxs', 'SAXS'], ['waxs', 'WAXS']].map(([key, name]) =>
       <span key={key} className={`status-detector ${detectorState(detectors[key])}`}>{name}</span>)}</>,

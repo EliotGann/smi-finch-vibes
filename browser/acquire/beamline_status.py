@@ -57,7 +57,9 @@ def beamline_status(store):
     raw = readbacks.read_many({**{name: BOOK.get(name) for name in STATUS}, **foils()})
     linkam = readbacks.read_numbers({name: BOOK.get(f"linkam_{name}") for name in LINKAM})
     chamber, busy = store.read(3, "swaxsstatus:chamber", "swaxsstatus:re_busy")
-    proposal, project = store.read(1, "swaxsmetadatadata_session", "swaxsmetadataproject_name")
+    # The RunEngine's own metadata, which every new run carries.
+    proposal, project, about, cycle = store.read(0, "data_session", "project_name", "proposal", "cycle")
+    about = about if isinstance(about, dict) else {}
     energy, pressure, fast = photon_energy(raw), pressure_torr(raw["pressure"]), number(raw["fast"])
     return dict(
         ring_current=number(raw["ring_current"]),
@@ -83,6 +85,9 @@ def beamline_status(store):
         scan={k: busy.get(k) for k in ("plan", "scan_id", "sample_name", "since")} if busy else None,
         proposal=proposal,
         project=project,
+        proposal_title=about.get("title"),
+        proposal_pi=about.get("pi_name"),
+        cycle=cycle,
         problem="The beamline addresses are not in Redis, so readings are unknown. Ask staff to import them."
         if BOOK.missing else None,
         timestamp=time(),
