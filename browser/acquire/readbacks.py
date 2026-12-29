@@ -64,18 +64,22 @@ def attenuation(readings, energy):
     return number(tables.attenuation_factor([k for k in FOILS if readings[k] == "Open"], energy))
 
 
+def pose_pvs(cfg):
+    stacks = dict(piezo=cfg.epics.piezo_motors or cfg.epics.motors, stage=cfg.epics.stage_motors)
+    return {f"{name}_{axis}": motors[axis] + ".RBV" for name, motors in stacks.items()
+            for axis in ("x", "y", "z", "th", "theta", "chi", "phi") if axis in motors}
+
+
+def read_pose(camera):
+    """Where the sample stages are now, at full precision."""
+    return read_numbers(pose_pvs(camera.config))
+
+
 def microscope_status(camera):
     from . import overlays
 
     cfg = camera.config
-    pvs = {"shutter": BOOK.get("photon"), "bragg": BOOK.get("bragg"), **foils()}
-    for name, motors in [
-        ("piezo", cfg.epics.piezo_motors or cfg.epics.motors),
-        ("stage", cfg.epics.stage_motors),
-    ]:
-        for axis in ("x", "y", "z", "th", "theta", "chi"):
-            if axis in motors:
-                pvs[f"{name}_{axis}"] = motors[axis] + ".RBV"
+    pvs = {"shutter": BOOK.get("photon"), "bragg": BOOK.get("bragg"), **foils(), **pose_pvs(cfg)}
     marks = overlays.pvs(cfg.epics.camera_prefix, overlays.ON_AXIS)
     readings = read_many({**pvs, **{f"mark_{k}": pv for k, pv in marks.items()}})
     marks = overlays.parse({k: readings[f"mark_{k}"] for k in marks}, overlays.ON_AXIS, cfg.ui.display_max_dim)
@@ -91,6 +95,7 @@ def microscope_status(camera):
         beam_size=beam and beam["size"],
         overlays=marks,
         matrix=cfg.calibration.matrix,
+        huber_matrix=cfg.calibration.huber_matrix,
         units=cfg.ui.motor_units,
         size=camera.display_size,
         max_points=cfg.ui.max_grid_points,

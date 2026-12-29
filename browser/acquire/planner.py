@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from . import q_range, scan_model
 from .q_range import waxs_center_allowed
+from .samples import Columns
 from .scan_model import KINDS, Axis
 
 
@@ -40,7 +41,7 @@ class Draft(BaseModel):
     exposure: float = Field(gt=0, allow_inf_nan=False)
     heater: Literal['linkam', 'lakeshore'] = 'linkam'
     axes: list[dict] = Field(max_length=24)
-    md: dict[str, str] = Field(default_factory=dict)
+    md: dict[str, str | Columns] = Field(default_factory=dict)
     align: str = ''
     align_angle: float = Field(0.1, allow_inf_nan=False)
 
@@ -122,6 +123,10 @@ class Place(BaseModel):
     updated: float = Field(allow_inf_nan=False)
     name: str = Field(min_length=1, max_length=128)
     project: str = Field('', max_length=2000)
+    metadata: Columns = {}
+
+    def md(self):
+        return dict(sample_id=self.id, holder_id=self.holder_id, **({'sample_metadata': self.metadata} if self.metadata else {}))
 
 
 class Measurement(BaseModel):
@@ -158,7 +163,7 @@ def measure(m: Measurement, reach_um):
         axes = [Axis('motor', dict(name='arc', device='waxs.arc', values=arc, speed=scan_model.SLOW))] if arc else []
         items.append(scan_model.queue_item(
             name=name, geometry='transmission', q=m.q, exposure=m.exposure, axes=axes, project=place.project if place else '',
-            title='waxs_series' if arc else 'exposure', md=dict(sample_id=place.id, holder_id=place.holder_id) if place else None))
+            title='waxs_series' if arc else 'exposure', md=place.md() if place else None))
         at = f' at arc {", ".join(f"{a:g}°" for a in arc)}' if arc else ''
         steps.append(f'{"Go to " + name if place else name + ", without moving"}: {m.exposure:g} s on {detectors}{at}')
     if m.close_shutter:

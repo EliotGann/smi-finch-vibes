@@ -6,4 +6,4 @@ Browser projects are external dependencies with their own provenance.
 OpenCode (GPT-6.3 Astra) assisted with navigation, the scan panel, technique
 workflows, product displays and offline tests.
 OpenCode (Claude Opus 5.6) assisted with the Control and Analysis windows, status bar,
-camera page and their tests.
+camera page, sample import, holders and placement, and their tests.

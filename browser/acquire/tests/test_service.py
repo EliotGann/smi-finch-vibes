@@ -1,38 +1,44 @@
-from contextlib import nullcontext
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-from bluesky import RunEngine
 from fastapi.testclient import TestClient
-from ophyd import Signal
-from smi_plans import SampleStore
 
-from acquire import worker_bookmarks
+from acquire.samples import SampleBook
 from acquire.service import Acquisition
 from beamline_server import application
+from acquire.tests.memory_redis import MemoryRedis
 
 
-def test_worker_bookmark_capture_uses_worker_readbacks(monkeypatch):
-    records = {}
-    monkeypatch.setattr(worker_bookmarks, "redis_client", nullcontext)
-    monkeypatch.setattr(
-        worker_bookmarks, "redis_transaction", lambda client, keys, edit: edit(SampleStore(records))
-    )
-
-    def axes(names):
-        return SimpleNamespace(
-            **{key: Signal(name=key, value=i + 1.0) for i, key in enumerate(names.split())}
-        )
-
-    edit = worker_bookmarks.bookmark_plan(axes("x y z th ch"), axes("x y z theta phi chi"))
-    engine = RunEngine({}, call_returns_result=True)
-    holder = engine(edit({"op": "holder", "name": "bar"})).plan_result["holder_id"]
-    sid = engine(edit({"op": "capture", "holder_id": holder, "name": "film"})).plan_result[
-        "sample_id"
-    ]
-    sample = SampleStore(records).get_sample(sid)
-    assert sample.nominal.frame == "lab" and sample.nominal.piezo_z == 3.0
-    assert sample.nominal.stage_phi == 5.0 and sample.md["capture_piezo_chi"] == 5.0
+def test_a_click_saves_where_the_stage_would_have_to_be(monkeypatch):
+    poses = [dict(piezo_x=100.0, piezo_y=200.0, piezo_z=5.0, stage_x=1.0)] * 2
+    monkeypatch.setattr("acquire.service.read_pose", lambda camera: poses.pop(0))
+    monkeypatch.setattr("acquire.service.beamline_status", lambda store: dict(proposal="pass-1"))
+    app = application("offline")
+    service = Acquisition(Mock(), {"bookmarks": True})
+    service.camera = Mock()
+    service.camera.preview.return_value = dict(dx=10.0, dy=-20.0, units="um")
+    service.bookmarks = SampleBook(MemoryRedis())
+    app.state.acquisition = service
+    headers = {"Authorization": "Bearer offline"}
+    with TestClient(app) as client:
+        pose = client.get("/api/acquire/click-position?x=5&y=4&width=20&height=20", headers=headers).json()
+        assert (pose["piezo_x"], pose["piezo_y"], pose["piezo_z"], pose["stage_x"]) == (110, 180, 5, 1)
+        poses += [dict(piezo_y=0.0)] * 2
+        assert client.get("/api/acquire/click-position", headers=headers).status_code == 409
+        poses += [dict(piezo_x=x, piezo_y=0.0, piezo_z=0.0) for x in (0.0, 50.0)]
+        moving = client.get("/api/acquire/click-position", headers=headers)
+        assert moving.status_code == 409 and "still moving" in moving.json()["detail"]
+        url = "/api/acquire/bookmark"
+        spec = dict(op="add", name="Film", new_holder="Bar", mount=True, pose=pose)
+        assert client.post(url, json=spec).status_code == 403
+        reply = client.post(url, json=spec, headers=headers).json()
+        assert reply["catalogue"]["samples"][0]["md"]["proposal"] == "pass-1"
+        assert client.post(url, json=spec, headers=headers).status_code == 409
+        assert client.post(url, json=dict(op="other"), headers=headers).status_code == 400
+        table = client.post("/api/acquire/sample-sheet", json={"text": "Name\tT\nA\t1"}, headers=headers).json()
+        assert table["rows"] == [["A", "1"]]
+        service.options["bookmarks"] = False
+        assert client.post(url, json=spec, headers=headers).status_code == 405
+        assert client.get("/api/acquire/bookmarks", headers=headers).json()["samples"]
 
 
 def test_protected_acquire_routes_send_named_plans_and_require_review():
@@ -50,10 +56,6 @@ def test_protected_acquire_routes_send_named_plans_and_require_review():
     headers = {"Authorization": "Bearer offline"}
     with TestClient(app) as client:
         url = "/api/acquire/bookmark"
-        spec = {"op": "holder", "name": "bar"}
-        assert client.post(url, json=spec).status_code == 403
-        assert client.post(url, json=spec, headers=headers).status_code == 200
-        send.assert_awaited_once_with("edit_sample_bookmark", [spec], value="holder")
         goto = dict(op="goto", holder_id="h", sample_id="s", updated=4.0)
         assert client.post(url, json=goto, headers=headers).status_code == 409
         service.options["bookmark_goto_max_um"] = 5.0
@@ -62,14 +64,14 @@ def test_protected_acquire_routes_send_named_plans_and_require_review():
         reply = client.get(
             "/api/acquire/click-preview?stack=piezo&x=5&y=4&width=20&height=20", headers=headers
         )
-        assert reply.status_code == 200 and send.await_count == 2
+        assert reply.status_code == 200 and send.await_count == 1
         move = {"move_id": reply.json()["move_id"]}
         assert client.post("/api/acquire/click-move", json=move, headers=headers).status_code == 200
         send.assert_awaited_with(
             "move_piezo_xy", [100.0, 200.0, 1.0, -2.0], value="ΔX +1.0000, ΔY -2.0000 µm"
         )
         assert client.post("/api/acquire/click-move", json=move, headers=headers).status_code == 409
-        assert send.await_count == 3
+        assert send.await_count == 2
 
 
 def test_sample_batch_checks_cap_and_queue_mode_before_adding():

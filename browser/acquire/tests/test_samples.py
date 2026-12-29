@@ -1,0 +1,247 @@
+"""Shared sample records: Finch writes them, and worker plans read the same ones through smi_plans."""
+
+from io import BytesIO
+import shutil
+import subprocess
+import time
+
+from pydantic import ValidationError
+import pytest
+from redis import Redis
+from redis.exceptions import ConnectionError
+from redis_json_dict import RedisJSONDict
+from smi_plans import Position, SampleStore
+from smi_plans._samples import ScanRecord
+
+from acquire.sample_sheet import parse
+from acquire.samples import PREFIX, SampleBook
+from acquire.tests.memory_redis import MemoryRedis
+
+POSE = dict(piezo_x=1500., piezo_y=100., piezo_z=60., piezo_th=0.5, piezo_chi=5., stage_x=1., stage_y=2., stage_phi=3.)
+
+
+@pytest.fixture(params=["memory", "redis"])
+def client(request, tmp_path):
+    if request.param == "memory":
+        yield MemoryRedis()
+        return
+    exe = shutil.which("redis-server")
+    if not exe:
+        pytest.skip("redis-server is not installed")
+    path = str(tmp_path / "redis.sock")
+    server = subprocess.Popen([exe, "--port", "0", "--unixsocket", path, "--save", "", "--appendonly", "no"],
+                              cwd=tmp_path, stdout=subprocess.DEVNULL)
+    client = Redis(unix_socket_path=path, db=2, socket_timeout=1)
+    try:
+        for _ in range(40):
+            try:
+                client.ping()
+                break
+            except ConnectionError:
+                time.sleep(0.05)
+        yield client
+    finally:
+        client.close()
+        server.terminate()
+        server.wait(timeout=5)
+
+
+@pytest.fixture
+def lab(client):
+    return Lab(client)
+
+
+class Lab:
+    def __init__(self, client):
+        self.client = client
+        self.book, self.worker = SampleBook(client), SampleStore(RedisJSONDict(client, PREFIX))
+
+    def do(self, op, proposal="pass-1", **spec):
+        return self.book.edit(dict(op=op, **spec), proposal)
+
+    def on(self, op, sid, **spec):
+        return self.do(op, sample_id=sid, updated=self.worker.get_sample(sid).updated, **spec)
+
+    def versions(self, *ids):
+        return [dict(sample_id=i, updated=self.worker.get_sample(i).updated) for i in ids]
+
+    def bring(self, text, **spec):
+        table = parse(text.encode())
+        return self.do("import", headers=table["headers"], rows=table["rows"], roles=table["roles"], **spec)
+
+    def names(self, holder):
+        return [self.worker.get_sample(i).name for i in self.worker.get_holder(holder).sample_ids]
+
+
+def test_a_clicked_sample_is_what_the_worker_reads(lab):
+    made = lab.do("add", name=" Film A ", notes="annealed", new_holder="Bar 1", mount=True, pose=POSE)
+    sample = lab.worker.find_sample("Film A")
+    assert sample.id == made["sample_id"] and lab.worker.get_holder(made["holder_id"]).sample_ids == [sample.id]
+    assert lab.worker.magazine().measurement_holder_id == made["holder_id"]
+    pose = sample.runnable_position()
+    assert (pose.frame, pose.piezo_x, pose.stage_phi) == ("lab", 1500, 3) and sample.piezo_moves()["x"] == 1500
+    assert sample.md == dict(notes="annealed", proposal="pass-1", capture_piezo_chi=5.)
+    shown = made["catalogue"]
+    assert shown["samples"][0]["holder"] == "Bar 1" and shown["mounted"] == made["holder_id"]
+
+
+def test_names_are_unique_within_a_proposal(lab):
+    hid = lab.do("add", name="A", new_holder="Bar", mount=True, pose=POSE)["holder_id"]
+    with pytest.raises(ValueError, match="already"):
+        lab.do("add", name="A", holder_id=hid, pose=POSE)
+    lab.do("add", name="A", proposal="pass-2", holder_id=None)
+    other = lab.do("holder", name="Other")["holder_id"]
+    with pytest.raises(ValueError, match="not recorded"):
+        lab.do("add", name="B", holder_id=other, pose=POSE)
+    for spec in (dict(name=" "), dict(name="C", pose=dict(POSE, piezo_x=float("nan"))), dict(name="C", extra=1)):
+        with pytest.raises(ValidationError):
+            lab.do("add", holder_id=hid, **spec)
+    assert lab.names(hid) == ["A"]
+
+
+def test_placing_again_keeps_the_old_position(lab):
+    made = lab.do("add", name="A", new_holder="Bar", mount=True, pose=POSE)
+    sid = made["sample_id"]
+    lab.worker.update_refined(sid, Position(frame="lab", piezo_x=1.))
+    lab.on("place", sid, pose=dict(POSE, piezo_x=7.))
+    sample = lab.worker.get_sample(sid)
+    assert sample.runnable_position().piezo_x == 7
+    (past,) = sample.md["past_positions"]
+    assert past["nominal"]["piezo_x"] == 1500 and past["refined"]["piezo_x"] == 1 and past["holder"] == "Bar"
+    for i in range(25):
+        lab.on("place", sid, pose=dict(POSE, piezo_x=float(i)))
+    assert len(lab.worker.get_sample(sid).md["past_positions"]) == 20
+
+
+def test_another_holder_clears_the_position_and_remembers_it(lab):
+    made = lab.do("add", name="A", new_holder="Bar 1", mount=True, pose=POSE)
+    sid, first = made["sample_id"], made["holder_id"]
+    second = lab.do("holder", name="Bar 2")["holder_id"]
+    lab.do("assign", samples=lab.versions(sid), holder_id=second)
+    sample = lab.worker.get_sample(sid)
+    assert sample.holder_id == second and sample.runnable_position().is_empty() and not sample.piezo_moves()
+    assert sample.md["past_positions"][0]["holder"] == "Bar 1" and "capture_piezo_chi" not in sample.md
+    assert lab.names(first) == [] and lab.names(second) == ["A"]
+    with pytest.raises(ValueError, match="not recorded"):
+        lab.on("place", sid, pose=POSE)
+    shown = lab.do("assign", samples=lab.versions(sid), holder_id=None)["catalogue"]
+    assert lab.names(second) == [] and shown["samples"][0]["holder_id"] is None
+    lab.do("remove_holder", holder_id=second)
+    assert [h["name"] for h in SampleBook(lab.client).read()["holders"]] == ["Bar 1"]
+
+
+def test_stale_and_simultaneous_edits(lab):
+    sid = lab.do("add", name="A", holder_id=None)["sample_id"]
+    seen = lab.versions(sid)[0]
+    lab.do("edit", **seen, name="A2", notes="mine", columns={"Thickness (nm)": 20})
+    with pytest.raises(ValueError, match="someone else"):
+        lab.do("edit", **seen, name="A3")
+    assert lab.worker.find_sample("A") is None and lab.worker.find_sample("A2").md["columns"] == {"Thickness (nm)": 20}
+    if isinstance(lab.client, MemoryRedis):
+        # A scan ends and is recorded while an edit is under way: the edit sees it, and loses nothing.
+        lab.client.interrupt = lambda: lab.worker.append_scan_record(sid, ScanRecord(run_uid="r"))
+        with pytest.raises(ValueError, match="someone else"):
+            lab.on("edit", sid, name="A4")
+        assert lab.worker.get_sample(sid).history[0].run_uid == "r"
+        lab.client.interrupt = lambda: lab.worker.set_measurement_holder(None)
+        lab.do("holder", name="Bar")
+        assert len(lab.worker.magazine().holder_ids) == 1
+    else:
+        lab.worker.append_scan_record(sid, ScanRecord(run_uid="r"))
+    with pytest.raises(ValueError, match="is kept"):
+        lab.do("remove", samples=lab.versions(sid))
+
+
+def test_order_duplicate_position_active_and_remove(lab):
+    hid = lab.do("add", name="A", new_holder="Bar", mount=True, pose=POSE)["holder_id"]
+    a, b = lab.worker.get_holder(hid).sample_ids[0], lab.do("add", name="B", holder_id=hid)["sample_id"]
+    lab.do("order", holder_id=hid, sample_ids=[b, a])
+    assert lab.names(hid) == ["B", "A"]
+    with pytest.raises(ValueError, match="changed"):
+        lab.do("order", holder_id=hid, sample_ids=[a])
+    copy = lab.on("duplicate", a, name="A copy")["sample_id"]
+    lab.on("position", copy, xyz=[0, -5, 2.5])
+    assert lab.worker.get_sample(copy).nominal.piezo_y == -5 and lab.worker.get_sample(a).nominal.piezo_y == 100
+    lab.on("active", copy)
+    lab.do("remove", samples=lab.versions(copy, b))
+    assert lab.names(hid) == ["A"] and lab.worker.get_active_sample() is None and lab.worker.find_sample("B") is None
+
+
+SHEET = "Sample,Bar,Comments,Thickness (nm),Solvent\nS1,Bar 1,first,20,CB\nS2,Bar 1,,30,\nS3,,,40,DCB\n"
+
+
+def test_import_then_correct_the_list(lab):
+    check = lab.bring(SHEET)
+    assert (check["new"], check["new_holders"]) == (3, ["Bar 1"]) and not lab.book.read()["samples"]
+    lab.bring(SHEET, dry_run=False)
+    hid = lab.book.read()["holders"][0]["id"]
+    s1, s3 = lab.worker.find_sample("S1"), lab.worker.find_sample("S3")
+    assert lab.names(hid) == ["S1", "S2"] and s3.holder_id is None
+    assert s1.md == dict(proposal="pass-1", notes="first", columns={"Thickness (nm)": 20, "Solvent": "CB"})
+    lab.do("mount", holder_id=hid, previous=None)
+    lab.on("place", s1.id, pose=POSE)
+    placed = lab.worker.get_sample(s1.id).updated
+    # S1 keeps its position and holder, S2 is untouched, S3 joins a holder, S4 is new.
+    again = "Name,Holder,Thickness (nm),Solvent\nS1,Bar 2,21,\nS2,Bar 1,30,\nS3,Bar 1,40,DCB\nS4,Bar 2,1,x\n"
+    before = lab.worker.find_sample("S2").updated
+    done = lab.bring(again, dry_run=False)
+    assert (done["new"], done["changed"], done["same"], done["kept_holder"]) == (1, 2, 1, 1)
+    s1 = lab.worker.get_sample(s1.id)
+    assert s1.nominal.piezo_x == 1500 and s1.holder_id == hid and s1.updated > placed
+    assert s1.md["columns"] == {"Thickness (nm)": 21} and s1.md["notes"] == "first"
+    assert lab.worker.find_sample("S2").updated == before
+    assert lab.names(hid) == ["S1", "S2", "S3"]
+    assert all(s["holder_id"] for s in SampleBook(lab.client).read()["samples"])
+
+
+def test_import_refuses_repeats_and_keeps_proposals_apart(lab):
+    with pytest.raises(ValueError, match="Repeated: S1"):
+        lab.bring("Name,x\nS1,1\nS1,2\n")
+    lab.bring("Name\nS1\n", dry_run=False)
+    assert lab.bring("Name\nS1\n", proposal="pass-2")["new"] == 1
+
+
+def test_five_hundred_samples_are_quick(lab):
+    lab.bring("Name,Holder,T\n" + "".join(f"S{i},Bar {i // 50},{i}\n" for i in range(500)), dry_run=False)
+    started = time.monotonic()
+    shown = SampleBook(lab.client).read()
+    assert len(shown["samples"]) == 500 and len(shown["holders"]) == 10 and time.monotonic() - started < 1
+
+
+def test_reading_sends_only_news(lab):
+    first = lab.book.read()
+    seen = dict(session=first["session"], number=first["number"])
+    assert lab.book.read(**seen) == seen
+    lab.do("holder", name="Bar")
+    assert lab.book.read(**seen)["holders"]
+
+
+def test_sheets_from_excel_and_paste():
+    openpyxl = pytest.importorskip("openpyxl")
+    from datetime import datetime
+
+    book = openpyxl.Workbook()
+    book.active.append(["My samples"])
+    book.active.append(["Sample name", "Made", "Dose.2", None, "Code"])
+    book.active.append(["12", datetime(2026, 12, 1), 5.0, None, "007"])
+    book.create_sheet("Empty")
+    out = BytesIO()
+    book.save(out)
+    table = parse(out.getvalue())
+    assert table["headers"] == ["Sample name", "Made", "Dose_2", "Column 4", "Code"]
+    assert table["rows"] == [["12", "2026-12-01", 5, None, "007"]] and table["roles"] == {"name": 0}
+    assert table["sheets"] == ["Sheet", "Empty"]
+    with pytest.raises(ValueError, match="Nothing"):
+        parse(out.getvalue(), "Empty")
+    pasted = parse("Name\tNote\r\nA, B\t\"two\nlines\"\r\n".encode())
+    assert pasted["rows"] == [["A, B", "two\nlines"]] and pasted["roles"] == dict(name=0, notes=1)
+    assert parse("Film 1\nFilm 2\n".encode())["rows"] == [["Film 1"], ["Film 2"]]
+    assert parse("Nom;Épaisseur\nA;1,5\n".encode("cp1252"))["headers"] == ["Nom", "Épaisseur"]
+
+
+@pytest.mark.parametrize("data, reason", [(b"", "Nothing"), (b"PK\x03\x04junk", "Excel"), (b"\xd0\xcf\x11\xe0", "xls")])
+def test_unreadable_files_say_why(data, reason):
+    if data.startswith(b"PK"):
+        pytest.importorskip("openpyxl")
+    with pytest.raises(ValueError, match=reason):
+        parse(data)

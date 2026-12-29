@@ -1,0 +1,25 @@
+export const poseOf = (sample) => sample.refined || sample.nominal;
+
+export function hasPosition(sample) {
+  const pose = poseOf(sample);
+  return pose?.frame === 'lab' && [pose.piezo_x, pose.piezo_y].every(Number.isFinite);
+}
+
+// Spreadsheet columns and notes, which go into the metadata of every scan of the sample.
+export function details(sample) {
+  return { ...sample.md?.columns, ...(sample.md?.notes ? { notes: sample.md.notes } : {}) };
+}
+
+export function sampleMd(sample) {
+  const found = details(sample);
+  return { sample_id: sample.id, holder_id: sample.holder_id, ...(Object.keys(found).length ? { sample_metadata: found } : {}) };
+}
+
+// The piezo alone returns to a sample, so a Huber move since then leaves it beside the beam.
+export function huberMoved(sample, now) {
+  const then = poseOf(sample);
+  return ['stage_x', 'stage_y', 'stage_z'].some(
+    (k) => Number.isFinite(then?.[k]) && Number.isFinite(now?.[k]) && Math.abs(then[k] - now[k]) > 0.005);
+}
+
+export const version = (sample) => ({ sample_id: sample.id, updated: sample.updated });

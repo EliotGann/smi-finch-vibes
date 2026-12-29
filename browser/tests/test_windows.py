@@ -17,12 +17,13 @@ import uvicorn
 
 from acquire import overlays, readbacks
 from acquire import service as acquire_service
-from acquire.bookmark_view import BookmarkView
 from acquire.commissioning import Commissioning
 from acquire.queue_controls import QueueControls
+from acquire.samples import PREFIX, SampleBook
 from acquire.service import Acquisition
 from acquire.user_controls import UserControls
 from acquire.workstation import QueueMonitor
+from acquire.tests.memory_redis import MemoryRedis
 from beamline_server import application
 from examples import fixture_app
 import qserver
@@ -96,7 +97,12 @@ class Beamline:
             "sample:film": {"id": "film", "name": "Film A", "holder_id": "h", "updated": 1.0, "md": {},
                             "nominal": dict(frame="lab", piezo_x=1150, piezo_y=-300, piezo_z=5000)},
         }
-        self.service.bookmarks = BookmarkView(lambda keys: [records.get(k) for k in keys])
+        self.redis = MemoryRedis()
+        for key, record in records.items():
+            self.redis.set(PREFIX + key, json.dumps(record))
+        self.service.bookmarks = SampleBook(self.redis)
+        self.pose = dict(POSE)
+        monkeypatch.setattr(acquire_service, "read_pose", lambda camera: dict(self.pose))
         monkeypatch.setattr(acquire_service, "microscope_status", self.microscope)
         monkeypatch.setattr(acquire_service, "beamline_status", self.beamline)
         monkeypatch.setenv("QSERVER_HTTP_SERVER_API_KEY", "fixture-key")
@@ -109,8 +115,8 @@ class Beamline:
         marks = overlays.read("side:", overlays.ON_AXIS, 1280)
         beam = overlays.active(marks)
         return dict(
-            shutter="Not Open", attenuation=12.5, pose=POSE, center=beam and beam["center"],
-            beam_size=beam and beam["size"], overlays=marks, size=[960, 720], matrix=[[1, 0], [0, 1]],
+            shutter="Not Open", attenuation=12.5, pose=dict(self.pose), center=beam and beam["center"],
+            beam_size=beam and beam["size"], overlays=marks, size=[960, 720], matrix=[[1, 0], [0, 1]], huber_matrix=[[1000, 0], [0, 1000]],
             units="um", max_points=1000)
 
     def put(self, pv, value):
@@ -139,7 +145,7 @@ class Beamline:
         return dict(stack=stack, x=x, y=y, center=[482, 402], chi=0.0, dx=482 - x, dy=402 - y, units="um")
 
     def read_xy(self, stack="piezo"):
-        return [POSE["piezo_x"], POSE["piezo_y"]]
+        return [self.pose["piezo_x"], self.pose["piezo_y"]]
 
     def close(self):
         pass

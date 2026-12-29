@@ -8,7 +8,9 @@ import Lighting from './Lighting';
 import QuickShot from './QuickShot';
 import { Environment, Shutter } from './panels';
 import ZoomView from './ZoomView';
-import { Microscope } from './microscope';
+import { Microscope, stageMoved } from './microscope';
+import Samples from './Samples';
+import { usePlacing } from './usePlacing';
 import { AxisTargets, BeamlineTargets } from './Positions';
 import { onRequest } from '../windows';
 
@@ -29,15 +31,19 @@ export async function request(path, signal, method = 'GET', body) {
 }
 
 // Await each request before scheduling another. Tabs that unmount release their subscription.
+// An image may come with the stage position it was taken at; the period can depend on it.
 export function usePoll(path, period, image = false) {
   const [value, setValue] = useState(null),
-    [error, setError] = useState('');
+    [error, setError] = useState(''),
+    [pose, setPose] = useState(null);
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
+    const wait = typeof period === 'function' ? period : () => period;
     let timer,
       url,
-      delay = period;
+      last = null,
+      delay = wait();
     async function tick() {
       try {
         const r = await request(path, controller.signal);
@@ -46,7 +52,10 @@ export function usePoll(path, period, image = false) {
         if (url) URL.revokeObjectURL(url);
         setValue(image ? (url = URL.createObjectURL(result)) : result);
         setError('');
-        delay = period;
+        const now = JSON.parse(r.headers.get('X-Pose') || 'null');
+        setPose(now);
+        delay = wait(last, now);
+        last = now;
       } catch (err) {
         if (!controller.signal.aborted) {
           setValue(null);
@@ -63,8 +72,10 @@ export function usePoll(path, period, image = false) {
       if (url) URL.revokeObjectURL(url);
     };
   }, [path, period, image]);
-  return [value, error];
+  return [value, error, pose];
 }
+
+const framePace = (before, now) => (stageMoved(before, now) ? 60 : 250);
 
 function AxisPad({ stack, jogs, allowed, send }) {
   const [entries, setEntries] = useState({});
@@ -148,14 +159,14 @@ function TopTools({ staff, stack, scope, ready, picking, setPicking, step, setSt
   </div>;
 }
 
-function Camera({ state, bookmarks, staff }) {
+function Camera({ state, bookmarks, staff, placing }) {
   const [topLarge, setTopLarge] = useState(false);
   const [topUrl, topError] = usePoll('top-frame', topLarge ? 300 : 1000, true);
   const [topScope] = usePoll('top-status', topLarge ? 1500 : 5000);
   const [picking, setPicking] = useState(false), [step, setStep] = useState('1000');
   const [beamline] = usePoll('beamline-status', 2000);
   const [markNotice, setMarkNotice] = useState('');
-  const [url, error] = usePoll('frame', 300, true);
+  const [url, error, framePose] = usePoll('frame', framePace, true);
   const [scope, scopeError] = usePoll('microscope-status', 2000);
   const [message, setMessage] = useState(''),
     [pending, setPending] = useState(false);
@@ -331,7 +342,7 @@ function Camera({ state, bookmarks, staff }) {
       <div hidden={topLarge}>
       <Microscope
         bookmarks={bookmarks}
-        {...{ state, scope, scopeError, request, url, error, point, preview }}
+        {...{ state, scope, framePose, scopeError, request, url, error, point, preview, placing }}
         cancelMove={cancelPreview}
         placeMark={center => changeMark({ n: scope.overlays.find(m => m.shown).n, center })}
         previewHint={previewText}
@@ -498,8 +509,9 @@ export function QueuePanel({ state, staff }) {
 
 export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff, openRun }) {
   const [state, error] = usePoll('state', 1000);
-  const catalog = useBookmarks(request, state?.command);
-  const [selected, select] = useState(null), [marked, setMarked] = useState([]);
+  const catalog = useBookmarks(request);
+  const [selectedId, select] = useState(null), [marked, setMarked] = useState([]);
+  const selected = catalog.samples?.find(s => s.id === selectedId) || null;
   const [draftSample, setDraftSample] = useState(null), [receipt, setReceipt] = useState('');
   const queueFrame = useRef(null);
   function publishQueueState() {
@@ -508,7 +520,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
   useEffect(publishQueueState, [state, error, staff]);
   useEffect(() => onRequest('control', 'show-sample', id => {
     const sample = catalog.samples?.find(s => s.id === id);
-    if (sample) select(sample);
+    if (sample) select(sample.id);
     setReceipt(sample ? `Selected ${sample.name} in Bookmarks.` : 'That sample is not in the present bookmarks.');
   }), [catalog.samples]);
   useEffect(() => {
@@ -521,22 +533,23 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
     return () => window.removeEventListener('message', openExperiment);
   }, [navigate, openRun]);
   const bookmarks = { ...catalog, selected, select, marked, setMarked };
+  const placing = usePlacing(bookmarks);
   return (
     <>
       {bookmarkSlot && createPortal(<SidePanel id="bookmark-panel" label="bookmarks" summary={<span>{selected?.name || 'Samples'}</span>}>
-        <div className="acquisition"><Bookmarks request={request} state={state} bookmarks={bookmarks}
+        <div className="acquisition"><Bookmarks request={request} state={state} bookmarks={bookmarks} placing={placing} manage={() => navigate('Samples')}
           experiment={s => { setDraftSample({ ...s }); navigate('Experiment'); }}
           camera={() => navigate('Camera')} notify={setReceipt} /></div>
       </SidePanel>, bookmarkSlot)}
       <main>
-        <h2>{{ Camera: 'Cameras and sample position', Environment: 'Chamber and heating' }[page] || page}</h2>
+        <h2>{{ Camera: 'Cameras and sample position', Samples: 'Samples and holders', Environment: 'Chamber and heating' }[page] || page}</h2>
         {receipt && <p role="status">{receipt}</p>}
         {page === 'Camera' && state?.command?.plan === 'load_sample' && <p role="status">
           Sample recall: {state.command.state} {state.command.outcome} {state.command.message}
         </p>}
         {page === 'QueueServer' && <iframe ref={queueFrame} onLoad={publishQueueState} title="Live Finch QueueServer controls" src="/qserver" className="qserver-frame" />}
         <div className="acquisition" hidden={page === 'QueueServer'}>
-          {(page !== 'Camera' || !state?.connected || Object.keys(state?.errors || {}).length > 0) && <div className="status" role="status">
+          {(!['Camera', 'Samples'].includes(page) || !state?.connected || Object.keys(state?.errors || {}).length > 0) && <div className="status" role="status">
             {state?.connected
               ? `Manager: ${state.manager} · RE: ${state.re || '—'} · Worker: ${state.environment || '—'} · Pending: ${state.count} · Running: ${state.running || 'none'}`
               : error || 'QueueServer disconnected'}
@@ -548,7 +561,8 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
             <Experiment state={state} draftSample={draftSample} openAddItem={() => navigate('QueueServer')} bookmarks={bookmarks} acquire={request} />
           </div>
           {page === 'Environment' && <Environment state={state} staff={staff} request={request} />}
-          {page === 'Camera' && <Camera state={state} bookmarks={bookmarks} staff={staff} />}
+          {page === 'Camera' && <Camera state={state} bookmarks={bookmarks} staff={staff} placing={placing} />}
+          {page === 'Samples' && <Samples bookmarks={bookmarks} request={request} enabled={state?.bookmarks_enabled} />}
         </div>
       </main>
     </>

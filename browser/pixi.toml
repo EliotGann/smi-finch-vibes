@@ -28,6 +28,7 @@ pillow = "*"
 tornado = "*"
 pyyaml = "*"
 pydantic = ">=2,<3"
+openpyxl = ">=3.1,<4"
 
 [pypi-dependencies]
 tiled = { version = ">=0.2.23", extras = ["client"] }

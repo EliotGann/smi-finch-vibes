@@ -11,9 +11,9 @@ function Detail({ camera, region: [x, y, width, height], size: [w, h] }) {
 }
 
 // Children are sized by layout, not a transform, so clicks and overlay lines need no correction.
-export default function ZoomView({ camera, size, children }) {
+export default function ZoomView({ camera, size, moving, children }) {
   const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
-  const [region, setRegion] = useState(null);
+  const [region, setRegion] = useState(null), [width, setWidth] = useState(0);
   const frame = useRef(null), drag = useRef(null), dragged = useRef(false);
   const { zoom, x, y } = view, [w, h] = size;
 
@@ -35,7 +35,12 @@ export default function ZoomView({ camera, size, children }) {
       zoomBy(Math.exp(-Math.sign(e.deltaY) * 0.2), (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
     };
     element.addEventListener('wheel', wheel, { passive: false });
-    return () => element.removeEventListener('wheel', wheel);
+    const resized = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    resized.observe(element);
+    return () => {
+      element.removeEventListener('wheel', wheel);
+      resized.disconnect();
+    };
   }, []);
   useEffect(() => {
     setRegion(null);
@@ -48,7 +53,7 @@ export default function ZoomView({ camera, size, children }) {
   }, [zoom, x, y, w, h]);
 
   return <div>
-    <div className={`zoom-view ${zoom > 1 ? 'zoomed' : ''}`} ref={frame} style={{ aspectRatio: `${w} / ${h}`, '--zoom': zoom }}
+    <div className={`zoom-view ${zoom > 1 ? 'zoomed' : ''}`} ref={frame} style={{ aspectRatio: `${w} / ${h}`, '--px': width ? w / width / zoom : 1 }}
       onPointerDown={e => {
         dragged.current = false;
         if (e.button === 0 && zoom > 1) drag.current = { px: e.clientX, py: e.clientY, x, y };
@@ -74,7 +79,7 @@ export default function ZoomView({ camera, size, children }) {
       }}>
       <div className="scope-frame" style={{ width: `${100 * zoom}%`, left: `${-100 * x * zoom}%`, top: `${-100 * y * zoom}%` }}>
         {children[0]}
-        {region && <Detail key={region.join()} {...{ camera, region, size }} />}
+        {region && !moving && <Detail key={region.join()} {...{ camera, region, size }} />}
         {children[1]}
       </div>
     </div>

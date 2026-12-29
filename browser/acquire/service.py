@@ -2,9 +2,11 @@
 
 import asyncio
 from collections import deque
+from base64 import b64decode
 from contextlib import ExitStack
 from functools import partial
 from io import BytesIO
+import json
 import math
 from pathlib import Path
 import time
@@ -17,11 +19,13 @@ from tornado.httpclient import HTTPClientError
 
 from . import overlays, planner
 from .beamline_status import StatusStore, beamline_status
-from .bookmark_view import BookmarkView, validate_request
 from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, pose_key
 from .queue_controls import QueueControls
-from .readbacks import microscope_status
+from .readbacks import microscope_status, read_pose
+from .sample_sheet import parse
+from .samples import Recall, SampleBook
 from .settings import FileSettings, Settings
+from .shared_redis import redis_client
 from .top_calibration import Calibrator
 from .user_controls import UserControls
 from .workstation import LiveCamera, QueueMonitor, ReviewedXY, TopCamera, live_transport
@@ -33,6 +37,12 @@ def jpeg(camera, region=None):
         out = BytesIO()
         img.save(out, format="JPEG", quality=80)
         return out.getvalue()
+
+
+def moved(before, after):
+    """Whether a stage went further than its readback flickers."""
+    return any(before.get(k) is not None and after.get(k) is not None and abs(after[k] - before[k]) > step
+               for axis in "xyz" for k, step in ((f"piezo_{axis}", 1), (f"stage_{axis}", 0.001)))
 
 
 class Acquisition:
@@ -68,6 +78,7 @@ class Acquisition:
         self.frame_time = self.state_time = -math.inf
         self.state_interval = 0.8
         self.frame = self.exposure = None
+        self.frame_pose, self.pose_wait = {}, 0.0
         self.exposure_time = 0.0
 
     @classmethod
@@ -176,6 +187,51 @@ class Acquisition:
             if self.review:
                 self.review.current = None
 
+    def picture(self, camera):
+        """A frame with the stage positions it was taken at, so sample marks move with the image."""
+        data = jpeg(camera)
+        now = time.monotonic()
+        if now >= self.pose_wait:
+            try:
+                self.frame_pose = {k: v for k, v in read_pose(camera).items() if v is not None}
+            except Exception:
+                self.frame_pose = {}  # the picture is still useful without its marks
+            if time.monotonic() - now > 0.3:
+                self.frame_pose, self.pose_wait = {}, now + 5  # a missing readback must not hold up the picture
+        return data
+
+    def samples(self):
+        if self.bookmarks is None:
+            self.bookmarks = SampleBook(redis_client(2))
+            self.cleanup.callback(self.bookmarks.close)
+        return self.bookmarks
+
+    async def proposal(self):
+        return (await self.beamline_state(max_age=5)).get("proposal")
+
+    async def pose_at(self, params):
+        """The stage positions that put a clicked spot at the beam, or the present ones without a click."""
+        camera = self.get_camera()
+        before = await asyncio.to_thread(read_pose, camera)
+        shift = [0, 0]
+        if "x" in params:
+            click = await asyncio.to_thread(camera.preview, "piezo", float(params["x"]), float(params["y"]),
+                                            int(params["width"]), int(params["height"]))
+            if click["units"] not in ("µm", "μm", "um"):
+                raise ValueError("Saving samples requires the piezo calibration in micrometres")
+            shift = [click["dx"], click["dy"]]
+        else:
+            await asyncio.sleep(0.05)
+        pose = await asyncio.to_thread(read_pose, camera)
+        if any(pose.get("piezo_" + axis) is None for axis in "xyz"):
+            raise ValueError("The piezo positions cannot be read, so nothing was saved")
+        if moved(before, pose):
+            raise ValueError("The stage is still moving. Click again when it stops")
+        fields = ("piezo_x", "piezo_y", "piezo_z", "piezo_th", "piezo_chi",
+                  *("stage_" + axis for axis in ("x", "y", "z", "theta", "chi", "phi")))
+        pose = {k: pose.get(k) for k in fields}
+        return dict(pose, piezo_x=pose["piezo_x"] + shift[0], piezo_y=pose["piezo_y"] + shift[1])
+
     async def get(self, resource, params):
         backend, ctrl = self.backend, self.backend.controls
         if resource == "linkam-trend":
@@ -238,21 +294,21 @@ class Acquisition:
                     queue_message=backend.queue_controls.message if backend.queue_controls else "",
                 )
         if resource == "bookmarks":  # browsing is read-only; edits/recall still require opt-in
-            if self.bookmarks is None:
-                self.bookmarks, close = BookmarkView.live()
-                self.cleanup.callback(close)
-            return await asyncio.to_thread(
-                self.bookmarks.page, params.get("holder"), int(params.get("offset", 0))
-            )
+            reply = await asyncio.to_thread(self.samples().read, params.get("session"), int(params.get("number", 0)),
+                                            params.get("fresh") == "1")
+            return dict(reply, proposal=await self.proposal())
+        if resource == "click-position":
+            return await self.pose_at(params)
         if resource == "frame":
             async with self.frame_lock:
-                if time.monotonic() - self.frame_time >= 0.25:
-                    self.frame = await asyncio.to_thread(jpeg, self.get_camera())
+                if time.monotonic() - self.frame_time >= 0.08:
+                    self.frame = await asyncio.to_thread(self.picture, self.get_camera())
                     self.frame_time = time.monotonic()
                 if not self.frame:
                     raise HTTPException(503, "Waiting for a fresh camera frame.")
                 return Response(
-                    self.frame, media_type="image/jpeg", headers={"Cache-Control": "no-store"}
+                    self.frame, media_type="image/jpeg",
+                    headers={"Cache-Control": "no-store", "X-Pose": json.dumps(self.frame_pose)},
                 )
         if resource in ("click-preview", "scan-center"):
             top = params.get("camera") == "top" and resource == "click-preview"
@@ -332,7 +388,7 @@ class Acquisition:
             items = body.get("items")
             if (
                 not isinstance(items, list)
-                or not 2 <= len(items) <= 2 * BookmarkView.PAGE
+                or not 2 <= len(items) <= 2 * 200
                 or len(items) % 2
             ):
                 raise Refused("Expected one recall and measurement for each selected sample.")
@@ -348,9 +404,7 @@ class Acquisition:
                 ):
                     raise Refused("Recall must use the configured per-axis travel limit.")
                 holder, sample, updated, _ = recall["args"]
-                validate_request(
-                    dict(op="goto", holder_id=holder, sample_id=sample, updated=updated)
-                )
+                Recall(holder_id=holder, sample_id=sample, updated=updated)
                 if (
                     not isinstance(measurement, dict)
                     or measurement.get("item_type") != "plan"
@@ -372,17 +426,22 @@ class Acquisition:
                 return await self.top_review.commit(self.get_top(), ctrl, body["move_id"])
             return await self.review.commit(self.get_camera(), ctrl, body["move_id"])
         if resource == "bookmark" and self.options.get("bookmarks"):
-            spec = validate_request(body)
-            if spec["op"] == "goto":
+            if body.get("op") == "goto":
+                spec = Recall.model_validate({k: v for k, v in body.items() if k != "op"})
                 cap = self.options.get("bookmark_goto_max_um")
                 if not cap:
                     raise Refused("Bookmark motion was not enabled at launch")
                 return await ctrl.submit_named(
                     "load_sample",
-                    [spec["holder_id"], spec["sample_id"], spec["updated"], cap],
+                    [spec.holder_id, spec.sample_id, spec.updated, cap],
                     value="goto piezo XYZ",
                 )
-            return await ctrl.submit_named("edit_sample_bookmark", [spec], value=spec["op"])
+            reply = await asyncio.to_thread(self.samples().edit, body, proposal := await self.proposal())
+            reply["catalogue"] = dict(reply["catalogue"], proposal=proposal)
+            return reply
+        if resource == "sample-sheet":
+            data = b64decode(body["data"]) if "data" in body else body["text"].encode()
+            return await asyncio.to_thread(parse, data, body.get("sheet"))
         if resource == "overlay":
             return await self.change_overlay(body)
         if resource == "top-exposure":

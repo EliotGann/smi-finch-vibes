@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { sampleMd } from './sampleData';
 import { request, useData } from '../ui';
 
 const steps = ['Measure', 'Choose changes', 'Configure', 'Compose', 'Review'];
@@ -546,7 +547,7 @@ export default function ScanBuilder({ sample, project, bookmark, queue, canQueue
     align: geometry === 'reflection' ? align : '',
     align_angle: Number(angle),
     axes: meta ? wireAxes(axes, meta) : [],
-    md: bookmark ? { sample_id: bookmark.id, holder_id: bookmark.holder_id } : {},
+    md: bookmark ? sampleMd(bookmark) : {},
   };
   const valid = sample.trim() && Number(exposure) > 0 && meta;
   const preview = useData(step >= 3 && valid ? 'planner-preview' : null, draft);

@@ -1,6 +1,10 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { request as workstationRequest } from '../ui';
 import ZoomView from './ZoomView';
+import AddSample from './AddSample';
+import PlacingBar from './PlacingBar';
+import SampleMarks from './SampleMarks';
+import { hasPosition, huberMoved, poseOf } from './sampleData';
 import { project, scanDraft } from './scanGeometry';
 
 const PLACE = 'Place beam mark';
@@ -47,10 +51,17 @@ function ScanOverlay({ draft, scope }) {
   );
 }
 
+// Further than a readback flickers, in µm for the piezo and mm for the Huber.
+export function stageMoved(before, now) {
+  return ['x', 'y'].some((axis) => Math.abs(before?.[`piezo_${axis}`] - now?.[`piezo_${axis}`]) > 1
+    || Math.abs(before?.[`stage_${axis}`] - now?.[`stage_${axis}`]) > 0.001);
+}
+
 export function Microscope({
   bookmarks,
   state,
-  scope,
+  scope: status,
+  framePose,
   scopeError,
   request,
   url,
@@ -62,12 +73,18 @@ export function Microscope({
   confirmMove,
   cancelMove,
   placeMark,
+  placing,
 }) {
   const [mode, setMode] = useState('Move'),
     [placed, setPlaced] = useState(null),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState('');
-  const { samples = [], marked, setMarked, mounted } = bookmarks;
+  const [shown, setShown] = useState({ pose: null, moving: false }),
+    [adding, setAdding] = useState(null);
+  const typed = useRef(null);
+  // Everything drawn over the image uses the stage position that image was taken at.
+  const scope = status && { ...status, pose: { ...status.pose, ...shown.pose } };
+  const { samples = [], holders = [], marked, setMarked, mounted } = bookmarks;
   const [width, setWidth] = useState('100'),
     [height, setHeight] = useState('100'),
     [nx, setNx] = useState('5'),
@@ -76,15 +93,10 @@ export function Microscope({
     [dims, setDims] = useState(null);
   const scanning = !['Move', PLACE].includes(mode);
   const byId = new Map(samples.map(s => [s.id, s]));
-  const selected = marked.map(s => byId.get(s.id)).filter((s, i) => s && s.updated === marked[i].updated);
+  const selected = marked.map(s => byId.get(s.id)).filter(Boolean);
   const records = samples.filter(s => s.holder_id === mounted || s.holder_id === bookmarks.selected?.holder_id || marked.some(m => m.id === s.id));
-  const poseOf = (s) => s.refined || s.nominal;
-  const xyOf = (s) => {
-    const p = poseOf(s);
-    return p?.frame === 'lab' && [p.piezo_x, p.piezo_y].every(Number.isFinite)
-      ? [p.piezo_x, p.piezo_y]
-      : null;
-  };
+  const xyOf = (s) => (hasPosition(s) ? [poseOf(s).piezo_x, poseOf(s).piezo_y] : null);
+  const onStage = holders.find((h) => h.id === mounted);
   const caps = state?.capabilities,
     allowed = caps?.plans || [];
   const aligned =
@@ -94,6 +106,11 @@ export function Microscope({
     ['um', 'µm', 'μm'].includes(scope.units);
   const [color, label] = queueStatus(state);
   const [w, h] = dims || [1, 1];
+  const saved = records.filter(hasPosition);
+  const hidden = saved.length > 0 && dims && scope && (!aligned || !project(scope, [0, 0]))
+    ? !scope.center ? 'Choose one beam mark to see the samples on the image.'
+      : 'Samples are not shown: the image, its calibration or a stage readback is missing.' : '';
+  const strayed = saved.filter((s) => s.holder_id === mounted && huberMoved(s, scope?.pose)).length;
   const drafts = [];
   let problem = '';
   if (scanning) {
@@ -191,6 +208,32 @@ export function Microscope({
     );
     enqueue(items);
   }
+  // Shift+click saves the spot under the pointer: for the next listed sample, or as a new one.
+  function saveSpot(p, at) {
+    cancelMove();
+    if (!state?.bookmarks_enabled) {
+      setNotice('Start Finch with --bookmarks to save samples.');
+      return;
+    }
+    setNotice('');
+    const position = request('click-position?' + new URLSearchParams(p)).then((r) => r.json());
+    position.catch(() => {}); // shown where it is awaited
+    if (placing.target) {
+      placing.place(position);
+      return;
+    }
+    if (adding && typed.current) {
+      const { spec, position: earlier } = { spec: typed.current, position: adding.position };
+      addSample(spec, earlier).catch((err) => setNotice(`${spec.name} was not saved. ${err.message}`));
+    }
+    const id = (adding?.id || 0) + 1;
+    setAdding({ id, at, position, pixel: [p.x, p.y] });
+    position.then((pose) => setAdding((now) => (now?.id === id ? { ...now, pose } : now)), () => {});
+  }
+  async function addSample(spec, position) {
+    const pose = await position;
+    await bookmarks.edit({ op: 'add', ...spec, pose });
+  }
   async function imageClick(e) {
     const img = e.currentTarget,
       r = img.getBoundingClientRect();
@@ -199,17 +242,21 @@ export function Microscope({
       !r.width ||
       !r.height ||
       busy ||
-      (e.detail > 1 && mode !== 'Move') ||
-      mode === 'Sample points'
+      (e.detail > 1 && mode !== 'Move' && !e.shiftKey && !e.ctrlKey)
     )
       return;
-    img.focus({ preventScroll: true });
     const p = {
       width: img.naturalWidth,
       height: img.naturalHeight,
       x: ((e.clientX - r.left) * img.naturalWidth) / r.width,
       y: ((e.clientY - r.top) * img.naturalHeight) / r.height,
     };
+    if ((e.shiftKey || e.ctrlKey) && mode !== PLACE) {
+      saveSpot(p, { x: e.clientX, y: e.clientY });
+      return;
+    }
+    if (mode === 'Sample points') return;
+    img.focus({ preventScroll: true });
     if (mode === PLACE) {
       const mark = scope?.overlays?.filter(m => m.shown);
       if (mark?.length !== 1) setNotice('Choose one beam mark first.');
@@ -256,27 +303,28 @@ export function Microscope({
             ? `${Number(scope.attenuation.toPrecision(4))}×`
             : 'Unknown'}
         </strong>
+        <label className="image-tool">
+          Image tool{' '}
+          <select
+            value={mode}
+            disabled={busy}
+            onChange={(e) => {
+              cancelMove();
+              setMode(e.target.value);
+              setNotice('');
+            }}
+          >
+            {['Move', PLACE, 'Sample points', 'Line X', 'Line Y', 'Grid'].map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+        </label>
       </div>
-      <label className="image-tool">
-        Image tool{' '}
-        <select
-          value={mode}
-          disabled={busy}
-          onChange={(e) => {
-            cancelMove();
-            setMode(e.target.value);
-            setNotice('');
-          }}
-        >
-          {['Move', PLACE, 'Sample points', 'Line X', 'Line Y', 'Grid'].map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </select>
-      </label>
+      {state?.bookmarks_enabled && <PlacingBar placing={placing} off={mode === PLACE} holder={onStage?.name} />}
       <div className="microscope-layout">
         <div>
           {url ? (
-            <ZoomView camera="on-axis" size={[w, h]}>
+            <ZoomView camera="on-axis" size={[w, h]} moving={shown.moving}>
               <img
                 className="camera"
                 src={url}
@@ -285,9 +333,11 @@ export function Microscope({
                 tabIndex={0}
                 draggable={false}
                 onClick={imageClick}
+                onMouseDown={(e) => e.shiftKey && e.preventDefault()}
                 onLoad={(e) => {
                   const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
                   setDims((prev) => (prev?.[0] === w && prev?.[1] === h ? prev : [w, h]));
+                  setShown((prev) => ({ pose: framePose, moving: stageMoved(prev.pose, framePose) }));
                 }}
               />
               <svg aria-label="Beam, sample and scan overlays" viewBox={`0 0 ${w} ${h}`}>
@@ -304,32 +354,8 @@ export function Microscope({
                     )}
                   </g>
                 )}
-                {aligned &&
-                  records.map((s) => {
-                    const xy = xyOf(s),
-                      p = xy && project(scope, xy);
-                    const z = poseOf(s)?.piezo_z;
-                    const dz =
-                      Number.isFinite(z) && Number.isFinite(scope.pose.piezo_z)
-                        ? z - scope.pose.piezo_z
-                        : null;
-                    return (
-                      p && (
-                        <g className="sample-mark" key={s.id}>
-                          <circle
-                            cx={p[0]}
-                            cy={p[1]}
-                            r={bookmarks.selected?.id === s.id || marked.some(m => m.id === s.id) ? 8 : 5}
-                            strokeDasharray={s.holder_id !== mounted ? '3 2' : undefined}
-                          />
-                          <text x={p[0] + 7} y={p[1]}>
-                            {s.name}
-                            {dz !== null && Math.abs(dz) > 1 ? ` · ΔZ ${dz.toFixed(1)} µm` : ''}
-                          </text>
-                        </g>
-                      )
-                    );
-                  })}
+                {aligned && <SampleMarks samples={records} scope={scope} size={[w, h]} target={placing.target?.id} mounted={mounted}
+                  chosen={[bookmarks.selected?.id, ...marked.map((m) => m.id)]} draft={adding} />}
                 {aligned && drafts.map((d, i) => <ScanOverlay key={i} scope={scope} draft={d} />)}
                 {mode === 'Move' && point && point.width === w && point.height === h && (
                   <g className="move-mark">
@@ -344,6 +370,11 @@ export function Microscope({
           )}
         </div>
       </div>
+      {adding && <AddSample key={adding.id} at={adding.at} position={adding.position} holders={holders} mounted={mounted}
+        holder={mounted} typed={typed} save={addSample} close={() => setAdding(null)} />}
+      {hidden && <small role="status">{hidden}</small>}
+      {strayed > 0 && <small role="status">The Huber moved since {strayed === 1 ? 'one sample was' : `${strayed} samples were`} saved. Marks
+        allow for it, but going to a sample moves only the piezo.</small>}
       <small className="camera-readbacks">
         Piezo XY ({scope?.units || '—'}):{' '}
         {['piezo_x', 'piezo_y'].map((k) => scope?.pose[k]?.toFixed(2) ?? '—').join(', ')} · Z:{' '}

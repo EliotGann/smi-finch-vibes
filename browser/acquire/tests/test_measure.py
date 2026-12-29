@@ -26,6 +26,12 @@ def test_single_exposures_visit_each_sample_and_link_its_run():
     assert (plan["runs"], plan["images"], plan["seconds"]) == (3, 3, 6)
 
 
+def test_spreadsheet_columns_reach_the_scan():
+    place = dict(PLACES[0], metadata={"Thickness (nm)": 20, "notes": "annealed"})
+    md = spec(measure(Measurement(samples=[place], exposure=1), 1e6)["items"][1])["md"]
+    assert md == dict(sample_id="s0", holder_id="h", sample_metadata=place["metadata"])
+
+
 def test_arc_series_moves_the_beamstop_too_and_alternates_direction():
     plan = measure(Measurement(samples=PLACES, exposure=1, arc=[0, 20]), 1e6)
     axes = [spec(i)["axes"][0] for i in plan["items"] if i["name"] == "acquire_from_spec"]

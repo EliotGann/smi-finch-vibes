@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { details, hasPosition } from './sampleData';
 
 const numbers = text => text.trim().split(/[\s,]+/).filter(Boolean).map(Number);
 const duration = s => (s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
@@ -12,16 +13,17 @@ export default function Measure({ state, bookmarks, request }) {
   const [open, setOpen] = useState(true), [close, setClose] = useState(true);
   const [plan, setPlan] = useState(null), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false);
   const chosen = marked.map(m => samples.find(s => s.id === m.id)).filter(Boolean);
-  const onHolder = samples.filter(s => s.holder_id === mounted);
+  const onHolder = samples.filter(s => s.holder_id === mounted && hasPosition(s));
   const draft = {
-    samples: here ? [] : chosen.map(s => ({ id: s.id, holder_id: s.holder_id, updated: s.updated, name: s.name, project: s.md?.project_name || '' })),
+    samples: here ? [] : chosen.map(s => ({ id: s.id, holder_id: s.holder_id, updated: s.updated, name: s.name, project: s.md?.project_name || '', metadata: details(s) })),
     here: here ? name : '', q, exposure: Number(exposure), arc: series && q !== 'saxs' ? numbers(arc) : [], open_shutter: open, close_shutter: close,
   };
   const key = JSON.stringify(draft), current = plan?.key === key ? plan : null;
   const problem = !state?.connected ? 'Waiting for the queue connection.'
     : here ? (name.trim() ? '' : 'Enter a name for this measurement.')
       : !chosen.length ? 'Check samples in the Bookmarks panel, or measure where the stage is now.'
-        : chosen.some(s => s.holder_id !== mounted) ? 'Some checked samples are not on the mounted holder.' : '';
+        : chosen.some(s => s.holder_id !== mounted) ? 'Some checked samples are not on the mounted holder.'
+          : chosen.some(s => !hasPosition(s)) ? 'Some checked samples have no position yet. Place them on the Camera page.' : '';
   async function send(submit) {
     setBusy(true);
     setNotice(submit ? 'Adding…' : 'Checking…');

@@ -6,7 +6,6 @@ from uuid import uuid4
 from PIL import Image, ImageDraw
 from acquire.commissioning import Commissioning, Rejected, idle_blocker
 from acquire.queue_controls import QueueControls, available
-from acquire.bookmark_view import BookmarkView
 from acquire.workstation import summarize
 
 
@@ -115,19 +114,6 @@ class Simulator:
         self.controls = Commissioning(self.get, self.immediate, exposure="sim_exposure", **jogs)
         self.demo = DemoQueue(self.history, self.log)
         self.queue_controls = QueueControls(self.get, self.demo.post, self.controls)
-        self.records = {}
-        self.bookmarks = BookmarkView(lambda keys: [self.records.get(k) for k in keys])
-        from acquire.bookmark_edit import editor
-        from smi_plans import SampleStore
-
-        self.bookmarks.edit = editor(
-            lambda keys, update: update(SampleStore(self.records)),
-            lambda: (
-                {k.removeprefix("sample_"): m.get() for k, m in self.motors.items()}
-                if piezo_jogs
-                else dict(piezo_x=self.x.get(), piezo_y=0.0, piezo_z=0.0)
-            ),
-        )
 
     async def get(self, path):
         return {

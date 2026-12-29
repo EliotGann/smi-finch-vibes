@@ -108,8 +108,8 @@ opening a scan opens one.
 
 ## Acquire
 
-Open **Control** and choose **Camera**, **Experiment**, or **QueueServer**. RunEngine is inside QueueServer.
-Hover over **Pin bookmarks** to preview shared samples, or click it to keep the panel open as you switch tools.
+Open **Control** and choose **Camera**, **Samples**, **Experiment**, or **QueueServer**. RunEngine is inside QueueServer.
+Hover over **Pin bookmarks** to preview the samples on the stage, or click it to keep the panel open as you switch tools.
 These tools use the browser's FastAPI process, local password and existing
 `QSERVER_HTTP_SERVER_URI` / `QSERVER_HTTP_SERVER_API_KEY`. No Panel app,
 second port, separate acquisition interpreter or Tiled sign-in is involved.
@@ -159,17 +159,24 @@ second port, separate acquisition interpreter or Tiled sign-in is involved.
   Bragg angle and the profile's calibrated SMI tables. Missing readbacks or
   tables show **Unknown**. `SMI_PROFILE_SOURCE` can override the default
   `~/.ipython/profile_collection` location of those tables (no startup run).
-- **Bookmarks:** search samples across all holders by name, notes, project, priority or ID.
-  A holder or text filter ranks matches first; other records remain selectable below.
-  Group by holder if useful. Select a name for actions, or check several samples for
-  camera scans. **Queue in Experiment** labels a draft; **Move to now** confirms a
-  bounded recall and opens Camera. `--bookmarks` enables worker-backed changes.
-  Duplicate copies the effective pose and metadata into a fresh record. Remove refuses
-  records with scan or alignment history. Changing holder captures a new nominal position
-  on the verified mounted destination; refined samples cannot be reassigned this way. See
-  [worker registration](acquire/README.md) for the new `edit_sample_bookmark`
-  plan. Without it the records remain browsable. Selecting a record never moves
-  hardware; recall uses `load_sample` with its version and travel cap.
+- **Samples** (`acquire/Samples.jsx`): all samples of the active proposal, and the holders they go on. Import an
+  `.xlsx` or CSV file, or paste cells from a spreadsheet. Finch guesses the columns for name, holder, details and
+  project, keeps the others with each sample, and shows what will change before it saves. Importing again matches by
+  name: it updates the details and leaves positions and present holders alone. Choose rows and put them on a holder.
+  Moving a sample with a saved position to another holder clears that position and keeps it in the sample's history.
+- **Placing samples on the camera image:** choose the **Holder on the stage** in the bookmarks panel. Its samples then
+  come up one at a time above the image: Shift+click (or Ctrl+click) saves the spot under the pointer and goes on to
+  the next, with **Back** and **Skip**. A normal click still previews a stage move. When nothing is waiting, or after
+  **Stop**, Shift+click opens a small window to add a new sample: type the name, Tab, details, Enter. Another
+  Shift+click saves that one and starts the next. Saving never moves anything, and is refused while the stage moves.
+- **Sample marks** are drawn at the stage position read with each camera frame, so they move with the image. They
+  also follow the Huber if it is calibrated. **Move to now** moves only the piezo, so it warns if the Huber has moved
+  since the sample was saved.
+- **Sample records** (`acquire/samples.py`) are the ones worker plans read (`smi_plans.SampleStore`, Redis db 2).
+  Finch writes them directly, so samples can be edited while a scan runs. Each edit is one transaction and is refused
+  if someone else changed the sample first. A queued scan names the version of its sample, so editing a sample after
+  queueing its scan makes that scan stop at `load_sample`. Spreadsheet columns and details are in the run metadata as
+  `sample_metadata`. `--bookmarks` enables changes; without it samples can only be viewed.
 - **QueueServer → RunEngine:** displays the running item, controls and console output.
   `--queue-controls` enables start, stop after current, cancel stop, pause,
   resume and **Reload profile and permissions** (staff; closes the idle worker, re-reads the permissions file, reopens). The **QueueServer** tile provides

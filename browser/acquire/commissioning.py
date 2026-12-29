@@ -6,6 +6,10 @@ import re
 import time
 from uuid import uuid4
 
+from pydantic import ValidationError
+
+from .planner import Place
+
 
 # Defaults are in installed motor coordinates. The profile has chi, not piezo phi.
 PIEZO_DEFAULTS = {
@@ -221,11 +225,11 @@ class Commissioning:
             raise Refused("Choose SAXS, WAXS or both")
         md = {"sample_name": "snapshot"}
         if sample is not None:
-            if set(sample) != {"id", "name", "holder_id"} or not all(
-                isinstance(v, str) and 0 < len(v) <= 128 for v in sample.values()
-            ):
-                raise Refused("Select the sample again")
-            md = {"sample_name": sample["name"], "sample_id": sample["id"], "holder_id": sample["holder_id"]}
+            try:
+                place = Place.model_validate(dict(sample, updated=0))
+            except ValidationError as exc:
+                raise Refused("Select the sample again") from exc
+            md = {"sample_name": place.name, **place.md()}
         blocker = idle_blocker(await self.get("status"))
         if blocker:
             raise Refused(blocker)

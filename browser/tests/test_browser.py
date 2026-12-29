@@ -193,7 +193,8 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
 
     from PIL import Image
     from unittest.mock import Mock
-    from acquire.bookmark_view import BookmarkView
+    from acquire.samples import PREFIX, SampleBook
+    from acquire.tests.memory_redis import MemoryRedis
     monitor.controls = Commissioning(acquire_get, immediate, exposure='oav_acquire_time', piezo_jogs=True, huber_jogs=True)
     service = Acquisition(monitor, {'click_move_max_um':10, 'bookmarks':True, 'bookmark_goto_max_um':10})
     async def add_batch(body):
@@ -225,7 +226,10 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
              'sample:s':{'id':'s','name':'Film XY','holder_id':'h','updated':1.,
                          'md':{'notes':'annealed film'},
                          'nominal':{'frame':'lab','piezo_x':101,'piezo_y':55,'piezo_z':0}}}
-    service.bookmarks=BookmarkView(lambda keys:[records.get(k) for k in keys]);app.state.acquisition=service
+    redis=MemoryRedis()
+    for key,record in records.items():
+        redis.set(PREFIX+key,json.dumps(record))
+    service.bookmarks=SampleBook(redis);app.state.acquisition=service
     release_search = threading.Event()
     searches = []
     from examples import sci
@@ -388,28 +392,23 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             in_queue('[...doc.querySelectorAll("button")].find(b=>b.textContent==="Confirm close").click();')
             until(lambda: ('POST', '/api/environment/close') in queue_requests)
             until(lambda: in_queue('return doc.body.innerText.includes("Worker environment closed.");'))
-            assert js('return [...document.querySelectorAll(".page-rail button")].map(b => b.textContent)') == ['Camera', 'Environment', 'Experiment', 'QueueServer']
+            assert js('return [...document.querySelectorAll(".page-rail button")].map(b => b.textContent)') == ['Camera', 'Samples', 'Environment', 'Experiment', 'QueueServer']
             def tile_above_tools(panel):
                 return js('''const tile=document.querySelector(`[aria-controls="${arguments[0]}"]`).getBoundingClientRect();
                     const rail=document.querySelector('.page-rail').getBoundingClientRect();
                     return tile.width > 0 && tile.left === rail.left && tile.bottom <= rail.top + 1;''', panel)
             assert tile_above_tools('bookmark-panel')
             js('document.querySelector("[aria-controls=bookmark-panel]").click();')
-            until(lambda: contains('2 matching · 2 samples'))
+            until(lambda: contains('1 of 1 placed'))
             in_queue('[...doc.querySelectorAll("[role=tab]")].find(b=>b.textContent==="RunEngine").click();')
-            assert contains('Sample bookmarks')
-            js('''const input=document.querySelector('.bookmark-layout input[type=search]');
-                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'anneal');
-                input.dispatchEvent(new Event('input',{bubbles:true}));''')
-            until(lambda: contains('1 matching · 2 samples'))
-            assert js('return [...document.querySelectorAll(".bookmark-list .scan b")].map(b=>b.textContent)') == ['Film XY','Blank']
-            assert js('return document.querySelector(".bookmark-nonmatch").innerText.includes("Blank")')
+            assert contains('Holder on the stage')
+            assert js('return [...document.querySelectorAll(".bookmark-list .scan b")].map(b=>b.textContent)') == ['Film XY']
             js('document.querySelector(".bookmark-list .scan").click()')
             js('''document.querySelector('[aria-label="Mark Film XY for camera scans"]').click()''')
             click('Queue in Experiment…')
             until(lambda: contains('Bookmark: Film XY'))
             js('document.querySelector("[aria-controls=bookmark-panel]").click();')
-            assert not contains('Sample bookmarks')
+            assert not contains('Holder on the stage')
             until(lambda: contains('Compose acquisition'))
             until(lambda: contains('pil900KW') and js('return !!document.querySelector(".angle-map rect")'))
             js('document.querySelector(".coverage input[type=checkbox]").click()')
@@ -455,7 +454,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             firefox('AcceptAlert', {})
             until(lambda: contains('Queued acquire_from_spec'))
             recipe = queued_items[-1]['args'][0]
-            assert recipe['name'] == 'Film XY' and recipe['md'] == {'sample_id':'s','holder_id':'h'}
+            assert recipe['name'] == 'Film XY' and recipe['md'] == {'sample_id':'s','holder_id':'h','sample_metadata':{'notes':'annealed film'}}
             assert recipe['axes'][0]['type'] == 'energy' and len(recipe['axes'][0]['values']) > 1
             assert recipe['axes'][1]['values'] == pytest.approx([0, 22.974792, 45.949584, 65])
             environment_open = True
@@ -515,15 +514,25 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
                 until(lambda: js('return !!document.querySelector(".scan-footprint polygon")'))
                 confirm_queue('Queue '+{'Grid':'grid','Line X':'line','Sample points':'sample counts'}[mode])
                 until(lambda:queued_items[-1]['name']==plan)
-                assert queued_items[-2]['name']=='load_sample' and queued_items[-1]['kwargs']['md']=={'sample_name':'Film XY','sample_id':'s','holder_id':'h'}
+                assert queued_items[-2]['name']=='load_sample' and queued_items[-1]['kwargs']['md']=={'sample_name':'Film XY','sample_id':'s','holder_id':'h','sample_metadata':{'notes':'annealed film'}}
             click('Experiment')
             js('document.querySelector("[aria-controls=bookmark-panel]").click();')
             until(lambda: js('return ![...document.querySelectorAll("button")].find(b=>b.textContent==="Move to now…").disabled'))
             before_recall = len(immediate_items)
-            js('[...document.querySelectorAll("button")].find(b=>b.textContent==="Move to now…").click()')
+            def recall():
+                button = '[...document.querySelectorAll("button")].find(b=>b.textContent==="Move to now…")'
+                until(lambda: js(f'return !{button}.disabled'))
+                js(f'{button}.click()')
+                def asked():
+                    try:
+                        return 'Film XY' in firefox('GetAlertText', {})['value']
+                    except AssertionError:
+                        return False
+                until(asked)
+            recall()
             firefox('DismissAlert', {})
             assert len(immediate_items) == before_recall and contains('Interactive scan builder')
-            js('[...document.querySelectorAll("button")].find(b=>b.textContent==="Move to now…").click()')
+            recall()
             firefox('AcceptAlert', {})
             until(lambda: contains('Cameras and sample position') and len(immediate_items) == before_recall+1)
             assert immediate_items[-1]['name'] == 'load_sample' and immediate_items[-1]['args'] == ['h','s',1.,10]

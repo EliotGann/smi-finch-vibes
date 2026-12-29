@@ -1,21 +1,26 @@
-// Inverse of camera.click_delta: a target is at the beam when the piezo reaches its XY.
-export function project(scope, target) {
+import { sampleMd } from './sampleData';
+
+function shift([[a, b], [c, d]], degrees, dx, dy) {
+  const angle = (degrees * Math.PI) / 180;
+  const u = Math.cos(angle) * dx - Math.sin(angle) * dy,
+    v = Math.sin(angle) * dx + Math.cos(angle) * dy;
+  return [a * u + b * v, c * u + d * v];
+}
+
+// Inverse of camera.click_delta: a target is at the beam when the piezo reaches its XY. A saved sample
+// also knows where the Huber was, so its mark stays on it when the Huber moves.
+export function project(scope, target, huber) {
   if (!scope?.matrix || !scope.center || !target) return null;
   const [[a, b], [c, d]] = scope.matrix;
   if (!Number.isFinite(a * d - b * c) || a * d === b * c || !scope.center.every(Number.isFinite))
     return null;
   const { piezo_x, piezo_y, piezo_chi, stage_chi } = scope.pose;
   if (![piezo_x, piezo_y, piezo_chi, stage_chi, ...target].every(Number.isFinite)) return null;
-  const angle = ((piezo_chi + stage_chi) * Math.PI) / 180;
-  const dx = piezo_x - target[0],
-    dy = piezo_y - target[1];
-  const u = Math.cos(angle) * dx - Math.sin(angle) * dy,
-    v = Math.sin(angle) * dx + Math.cos(angle) * dy;
-  return scope.matrix.map(([a, b], i) => scope.center[i] + a * u + b * v);
-}
-
-function sampleMetadata(sample) {
-  return { sample_name: sample.name, sample_id: sample.id, holder_id: sample.holder_id };
+  const [x, y] = shift(scope.matrix, piezo_chi + stage_chi, piezo_x - target[0], piezo_y - target[1]);
+  const { stage_x, stage_y } = scope.pose;
+  const [hx, hy] = scope.huber_matrix && [stage_x, stage_y, ...(huber || [NaN])].every(Number.isFinite)
+    ? shift(scope.huber_matrix, stage_chi, stage_x - huber[0], stage_y - huber[1]) : [0, 0];
+  return [scope.center[0] + x + hx, scope.center[1] + y + hy];
 }
 
 export function scanDraft(mode, center, width, height, nx, ny, detectors, limit, sample) {
@@ -38,7 +43,7 @@ export function scanDraft(mode, center, width, height, nx, ny, detectors, limit,
         item_type: 'plan',
         name: 'count',
         args: [detectors],
-        kwargs: { num: 1, md: sampleMetadata(sample) },
+        kwargs: { num: 1, md: { sample_name: sample.name, ...sampleMd(sample) } },
       },
     };
   }
@@ -60,7 +65,7 @@ export function scanDraft(mode, center, width, height, nx, ny, detectors, limit,
     ? [detectors, 'sample_piezo_y', y0, y1, ny, 'sample_piezo_x', x0, x1, nx]
     : [detectors, 'sample_piezo_x', x0, x1, 'sample_piezo_y', y0, y1];
   const kwargs = grid ? {} : { num: nx };
-  if (sample) kwargs.md = sampleMetadata(sample);
+  if (sample) kwargs.md = { sample_name: sample.name, ...sampleMd(sample) };
   return {
     n,
     x0,

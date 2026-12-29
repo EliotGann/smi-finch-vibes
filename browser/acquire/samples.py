@@ -1,0 +1,598 @@
+"""Shared samples and holders: the db=2 records that worker plans also read (smi_plans.SampleStore)."""
+
+from collections import Counter
+from copy import deepcopy
+import json
+from threading import Lock
+import time
+from typing import Annotated, Literal
+from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter
+from redis.exceptions import WatchError
+from smi_plans import Holder, Position, Sample, SampleStore
+from smi_plans._store import SCHEMA_VERSION
+
+from .sample_sheet import read_rows
+
+PREFIX = "swaxssamples"  # RedisJSONDict joins it to the key without a separator
+LOOSE = "index:unassigned"  # samples on no holder; SampleStore skips keys it does not know
+PIEZO, STAGE = ("x", "y", "z", "th"), ("x", "y", "z", "theta", "chi", "phi")
+REMEMBERED = 20
+SAMPLES_AT_ONCE = 5000
+
+ID = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,128}$")]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
+Text = Annotated[str, StringConstraints(max_length=2000)]
+Number = Annotated[float, Field(allow_inf_nan=False)]
+# Run documents cannot hold keys with a dot or a leading dollar sign.
+Column = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[^.$][^.]*$", max_length=128)]
+Columns = Annotated[dict[Column, bool | int | Number | Text], Field(max_length=100)]
+
+
+class Spec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Pose(Spec):
+    piezo_x: Number
+    piezo_y: Number
+    piezo_z: Number
+    piezo_th: Number | None = None
+    piezo_chi: Number | None = None
+    stage_x: Number | None = None
+    stage_y: Number | None = None
+    stage_z: Number | None = None
+    stage_theta: Number | None = None
+    stage_chi: Number | None = None
+    stage_phi: Number | None = None
+
+
+class Version(Spec):
+    """A sample as the user saw it. An edit is refused when the record has changed since."""
+    sample_id: ID
+    updated: Number
+
+
+class AddHolder(Spec):
+    op: Literal["holder"]
+    name: Name
+
+
+class RenameHolder(Spec):
+    op: Literal["rename_holder"]
+    holder_id: ID
+    name: Name
+
+
+class RemoveHolder(Spec):
+    op: Literal["remove_holder"]
+    holder_id: ID
+
+
+class Mount(Spec):
+    op: Literal["mount"]
+    holder_id: ID
+    previous: ID | None
+
+
+class Order(Spec):
+    op: Literal["order"]
+    holder_id: ID
+    sample_ids: list[ID] = Field(max_length=SAMPLES_AT_ONCE)
+
+
+class Add(Spec):
+    op: Literal["add"]
+    name: Name
+    notes: Text = ""
+    holder_id: ID | None = None
+    new_holder: Name | None = None
+    pose: Pose | None = None
+    mount: bool = False
+
+
+class Place(Version):
+    op: Literal["place"]
+    pose: Pose
+
+
+class Edit(Version):
+    op: Literal["edit"]
+    name: Name
+    notes: Text = ""
+    project: Text = ""
+    priority: int | None = Field(None, ge=-1000000, le=1000000)
+    columns: Columns = {}
+
+
+class SetXYZ(Version):
+    op: Literal["position"]
+    xyz: tuple[Number, Number, Number]
+
+
+class Duplicate(Version):
+    op: Literal["duplicate"]
+    name: Name
+
+
+class Active(Version):
+    op: Literal["active"]
+
+
+class Assign(Spec):
+    op: Literal["assign"]
+    samples: list[Version] = Field(min_length=1, max_length=SAMPLES_AT_ONCE)
+    holder_id: ID | None
+
+
+class Remove(Spec):
+    op: Literal["remove"]
+    samples: list[Version] = Field(min_length=1, max_length=SAMPLES_AT_ONCE)
+
+
+class Import(Spec):
+    op: Literal["import"]
+    headers: list[str] = Field(max_length=100)
+    rows: list[list] = Field(max_length=SAMPLES_AT_ONCE)
+    roles: dict[Literal["name", "holder", "notes", "project"], int]
+    dry_run: bool = True
+
+
+EDITS = TypeAdapter(Annotated[
+    AddHolder | RenameHolder | RemoveHolder | Mount | Order | Add | Place | Edit | SetXYZ | Duplicate | Active
+    | Assign | Remove | Import, Field(discriminator="op")])
+
+
+class Recall(Version):
+    """Names one version of a sample for the worker's load_sample plan."""
+    holder_id: ID
+
+
+class Row(Spec):
+    name: Name
+    holder: Annotated[str, StringConstraints(max_length=128)] = ""
+    notes: Text | None = None
+    project: Text | None = None
+    columns: dict[Column, bool | int | Number | Text | None] = Field({}, max_length=100)
+
+
+def set_pose(sample, pose):
+    values = pose.model_dump(exclude={"piezo_chi"})
+    sample.nominal = Position(frame="lab", incident_angles=sample.nominal.incident_angles, **values)
+    sample.refined = None
+    # Older plans still read these flat coordinates.
+    for axis in PIEZO:
+        setattr(sample, f"piezo_{axis}", values[f"piezo_{axis}"])
+    for flat, axis in dict(x="x", y="y", z="z", th="theta").items():
+        setattr(sample, f"hexa_{flat}", values[f"stage_{axis}"])
+    if pose.piezo_chi is None:
+        sample.md.pop("capture_piezo_chi", None)
+    else:
+        sample.md["capture_piezo_chi"] = pose.piezo_chi
+
+
+def clear_pose(sample):
+    sample.nominal = Position(frame="holder", incident_angles=sample.nominal.incident_angles)
+    sample.refined = sample.slot = None
+    for axis in PIEZO:
+        setattr(sample, f"piezo_{axis}", None)
+        setattr(sample, f"hexa_{axis}", None)
+    sample.md.pop("capture_piezo_chi", None)
+
+
+def remember(sample, holder):
+    """Keep the position a sample is about to lose, with the holder it was measured on."""
+    kept = {kind: {k: v for k, v in position.to_dict().items() if v not in (None, [])}
+            for kind, position in (("nominal", sample.nominal), ("refined", sample.refined))
+            if position is not None and not position.is_empty()}
+    if kept:
+        past = [*sample.md.get("past_positions", []), dict(
+            kept, holder_id=sample.holder_id, holder=holder and holder.name, until=time.time())]
+        sample.md["past_positions"] = past[-REMEMBERED:]
+
+
+def summary(record):
+    """What the pages need of a sample; its scan history can be large and stays behind."""
+    md = record.get("md") or {}
+    return dict(
+        id=record["id"], name=record.get("name"), updated=record.get("updated"), holder_id=record.get("holder_id"),
+        nominal=record.get("nominal"), refined=record.get("refined"),
+        scans=len(record.get("history") or []) + len(record.get("alignments") or []),
+        md={k: md[k] for k in ("notes", "priority", "project_name", "proposal", "columns", "capture_piezo_chi",
+                               "past_positions") if k in md})
+
+
+class SampleBook:
+    """All samples in one read, kept so that every window can ask often. Edits are single transactions."""
+
+    def __init__(self, client):
+        self.client = client
+        self.lock = Lock()
+        self.records = {}
+        self.catalogue, self.session, self.number = None, uuid4().hex[:8], 0
+        self.read_at, self.read_time = -float("inf"), 0.0
+
+    def close(self):
+        self.client.close()
+
+    def values(self, keys):
+        found = []
+        for i in range(0, len(keys), 200):  # short requests, so running plans are not held up
+            found += self.client.mget([PREFIX + k for k in keys[i:i + 200]])
+        return {k: json.loads(v) for k, v in zip(keys, found) if v is not None}
+
+    def load(self):
+        started = time.monotonic()
+        records = self.values(["schema_version", "magazine", LOOSE])
+        if records.get("schema_version", SCHEMA_VERSION) != SCHEMA_VERSION:
+            raise ValueError("Unsupported sample store schema")
+        holders = self.values(["holder:" + h for h in (records.get("magazine") or {}).get("holder_ids", [])])
+        ids = [s for h in holders.values() for s in h.get("sample_ids", [])] + records.get(LOOSE, [])
+        samples = self.values(["sample:" + s for s in dict.fromkeys(ids)])
+        self.records = {**records, **holders, **{k: summary(v) for k, v in samples.items()}}
+        self.read_at = time.monotonic()
+        self.read_time = self.read_at - started
+        self.publish()
+
+    def publish(self):
+        records = self.records
+        magazine = records.get("magazine") or {}
+        holders, samples, missing = [], [], 0
+        for hid in [*magazine.get("holder_ids", []), None]:
+            holder = records.get(f"holder:{hid}") if hid else {}
+            if holder is None:
+                missing += 1
+                continue
+            listed = holder.get("sample_ids", []) if hid else records.get(LOOSE, [])
+            found = [s for s in (records.get("sample:" + i) for i in listed) if s and s["holder_id"] == hid]
+            missing += len(listed) - len(found)
+            samples += [dict(s, holder=holder.get("name")) for s in found]
+            if hid:
+                holders.append(dict(id=hid, name=holder.get("name"), sample_ids=[s["id"] for s in found],
+                                    proposal=(holder.get("md") or {}).get("proposal")))
+        content = dict(holders=holders, samples=samples, missing=missing,
+                       mounted=magazine.get("measurement_holder_id"), active=magazine.get("active_sample_id"))
+        if self.catalogue is None or any(self.catalogue[k] != v for k, v in content.items()):
+            self.number += 1
+            self.catalogue = dict(content, session=self.session, number=self.number)
+
+    def read(self, session=None, number=None, fresh=False):
+        with self.lock:
+            # A large store is read less often, so watching it stays a small part of Redis' work.
+            if fresh or time.monotonic() - self.read_at > max(4, 30 * self.read_time):
+                self.load()
+            if session == self.session and number == self.number:
+                return dict(session=session, number=number)
+            return self.catalogue
+
+    def transact(self, keys, edit):
+        """Apply an edit to these records and nothing else, or start again if another program changed them."""
+        keys = list(dict.fromkeys(["schema_version", *keys]))
+        names = [PREFIX + k for k in keys]
+        for _ in range(4):
+            with self.client.pipeline() as pipe:
+                try:
+                    pipe.watch(*names)
+                    before = {k: json.loads(v) for k, v in zip(keys, pipe.mget(names)) if v is not None}
+                    if before.get("schema_version", SCHEMA_VERSION) != SCHEMA_VERSION:
+                        raise ValueError("Unsupported sample store schema")
+                    after = deepcopy(before)
+                    try:
+                        edit(after)
+                    except KeyError as exc:
+                        raise ValueError("That sample or holder no longer exists") from exc
+                    if after.keys() - set(keys):
+                        raise ValueError("Unexpected sample-store key")
+                    pipe.multi()
+                    for k in keys:
+                        if k in after and after[k] != before.get(k):
+                            pipe.set(PREFIX + k, json.dumps(after[k], allow_nan=False))
+                        elif k in before and k not in after:
+                            pipe.delete(PREFIX + k)
+                    pipe.execute()
+                    break
+                except WatchError:
+                    continue
+        else:
+            raise ValueError("The samples are being changed by another program. Try again")
+        for k in keys:
+            if k not in after:
+                self.records.pop(k, None)
+            elif not k.startswith("index:name"):
+                self.records[k] = summary(after[k]) if k.startswith("sample:") else after[k]
+        self.publish()
+
+    def edit(self, body, proposal=None):
+        spec = EDITS.validate_python(body)
+        with self.lock:
+            if time.monotonic() - self.read_at > 2:
+                self.load()
+            method = {"edit": self.rewrite, "import": self.bring_in}.get(spec.op) or getattr(self, spec.op)
+            reply = method(spec, proposal) or {}
+            return dict(reply, catalogue=self.catalogue)
+
+    # Helpers for the edits below
+
+    def key_of(self, holder_id):
+        return "holder:" + holder_id if holder_id else LOOSE
+
+    def refuse_repeat(self, name, proposal, but=None):
+        if any(s["name"] == name and s["md"].get("proposal") == proposal and s["id"] != but
+               for s in self.catalogue["samples"]):
+            raise ValueError(f"There is already a sample named “{name}”. Choose another name")
+
+    def member(self, records, version):
+        """The sample as it is now, if it is still what the user saw."""
+        sample = SampleStore(records).get_sample(version.sample_id)
+        if sample.updated != version.updated:
+            raise ValueError(f"“{sample.name}” was changed by someone else. Look again before editing")
+        return sample
+
+    def change(self, spec, update, *more):
+        def edit(records):
+            sample = self.member(records, spec)
+            update(records, sample)
+            SampleStore(records).put_sample(sample)
+        self.transact(["sample:" + spec.sample_id, "index:name", "magazine", *more], edit)
+        return dict(sample_id=spec.sample_id)
+
+    @staticmethod
+    def join(records, holder_id, ids):
+        if holder_id:
+            records["holder:" + holder_id]["sample_ids"] += ids
+        elif ids:
+            records[LOOSE] = records.get(LOOSE, []) + ids
+
+    @staticmethod
+    def leave(records, holder_id, ids):
+        gone = set(ids)
+        if holder_id:
+            holder = records["holder:" + holder_id]
+            holder["sample_ids"] = [i for i in holder["sample_ids"] if i not in gone]
+        else:
+            records[LOOSE] = [i for i in records.get(LOOSE, []) if i not in gone]
+
+    @staticmethod
+    def new_holder(records, holder_id, name, proposal):
+        store = SampleStore(records)
+        store.put_holder(Holder(id=holder_id, name=name, md={"proposal": proposal} if proposal else {}))
+        magazine = store.magazine()
+        magazine.holder_ids.append(holder_id)
+        records["magazine"] = magazine.to_dict()
+
+    # One method for each kind of edit
+
+    def holder(self, spec, proposal):
+        hid = uuid4().hex
+        self.transact(["magazine", "holder:" + hid], lambda r: self.new_holder(r, hid, spec.name, proposal))
+        return dict(holder_id=hid)
+
+    def rename_holder(self, spec, proposal):
+        self.transact(["holder:" + spec.holder_id], lambda r: r["holder:" + spec.holder_id].update(
+            name=spec.name, updated=time.time()))
+
+    def remove_holder(self, spec, proposal):
+        key = "holder:" + spec.holder_id
+
+        def edit(records):
+            if records[key]["sample_ids"]:
+                raise ValueError("Take the samples off this holder first")
+            del records[key]
+            magazine = records["magazine"]
+            magazine["holder_ids"].remove(spec.holder_id)
+            if magazine.get("measurement_holder_id") == spec.holder_id:
+                magazine["measurement_holder_id"] = None
+            magazine["slots"] = {k: v for k, v in magazine.get("slots", {}).items() if v != spec.holder_id}
+        self.transact(["magazine", key], edit)
+
+    def mount(self, spec, proposal):
+        def edit(records):
+            magazine = records["magazine"]
+            if magazine.get("measurement_holder_id") != spec.previous or spec.holder_id not in magazine["holder_ids"]:
+                raise ValueError("Someone else changed which holder is on the stage. Look again")
+            magazine["measurement_holder_id"] = spec.holder_id
+        self.transact(["magazine"], edit)
+
+    def order(self, spec, proposal):
+        def edit(records):
+            holder = records["holder:" + spec.holder_id]
+            if Counter(holder["sample_ids"]) != Counter(spec.sample_ids):
+                raise ValueError("The samples on this holder changed. Look again before moving them")
+            holder.update(sample_ids=spec.sample_ids, updated=time.time())
+        self.transact(["holder:" + spec.holder_id], edit)
+
+    def add(self, spec, proposal):
+        self.refuse_repeat(spec.name, proposal)
+        sid, hid = uuid4().hex, uuid4().hex if spec.new_holder else spec.holder_id
+
+        def edit(records):
+            store = SampleStore(records)
+            if spec.new_holder:
+                self.new_holder(records, hid, spec.new_holder, proposal)
+            if spec.pose:
+                self.check_on_stage(records, hid, spec.mount)
+            sample = Sample(id=sid, name=spec.name, holder_id=hid, md={"notes": spec.notes} if spec.notes else {})
+            if proposal:
+                sample.md["proposal"] = proposal
+            if spec.pose:
+                set_pose(sample, spec.pose)
+            store.put_sample(sample)
+            self.join(records, hid, [sid])
+        self.transact(["magazine", self.key_of(hid), "sample:" + sid, "index:name"], edit)
+        return dict(sample_id=sid, holder_id=hid)
+
+    def check_on_stage(self, records, holder_id, mount=False):
+        magazine = records.get("magazine") or {}
+        if not holder_id or holder_id not in magazine.get("holder_ids", []):
+            raise ValueError("Choose the holder that is on the stage")
+        if magazine.get("measurement_holder_id") != holder_id:
+            if not mount:
+                raise ValueError("This holder is not recorded as the one on the stage")
+            magazine["measurement_holder_id"] = holder_id
+
+    def place(self, spec, proposal):
+        key = "sample:" + spec.sample_id
+        holder_key = self.key_of(self.records.get(key, {}).get("holder_id"))
+
+        def update(records, sample):
+            self.check_on_stage(records, sample.holder_id)
+            remember(sample, SampleStore(records).get_holder(sample.holder_id))
+            set_pose(sample, spec.pose)
+        return self.change(spec, update, holder_key)
+
+    def rewrite(self, spec, proposal):
+        own = self.records.get("sample:" + spec.sample_id, {}).get("md", {}).get("proposal")
+        self.refuse_repeat(spec.name, own, but=spec.sample_id)
+
+        def update(records, sample):
+            if spec.name != sample.name and records.get("index:name", {}).get(sample.name) == sample.id:
+                del records["index:name"][sample.name]
+            sample.name = spec.name
+            for k, v in dict(notes=spec.notes, project_name=spec.project, priority=spec.priority, columns=spec.columns).items():
+                if v in (None, "", {}):
+                    sample.md.pop(k, None)
+                else:
+                    sample.md[k] = v
+        return self.change(spec, update)
+
+    def position(self, spec, proposal):
+        def update(records, sample):
+            if sample.refined is not None or sample.nominal.frame != "lab":
+                raise ValueError("Only a position saved here, and not refined by an alignment, can be typed in")
+            for axis, value in zip("xyz", spec.xyz):
+                setattr(sample.nominal, "piezo_" + axis, value)
+                setattr(sample, "piezo_" + axis, value)
+        return self.change(spec, update)
+
+    def active(self, spec, proposal):
+        def edit(records):
+            self.member(records, spec)
+            SampleStore(records).set_active_sample(spec.sample_id)  # a label only; nothing moves
+        self.transact(["magazine", "sample:" + spec.sample_id], edit)
+
+    def duplicate(self, spec, proposal):
+        source = self.records.get("sample:" + spec.sample_id)
+        if source is None:
+            raise ValueError("That sample no longer exists")
+        self.refuse_repeat(spec.name, source["md"].get("proposal"))
+        sid = uuid4().hex
+
+        def edit(records):
+            sample = self.member(records, spec)
+            md = {k: v for k, v in sample.md.items() if k != "past_positions"}
+            copy = Sample(id=sid, holder_id=sample.holder_id, name=spec.name, md=md,
+                          nominal=sample.runnable_position(), incident_angles=list(sample.incident_angles))
+            SampleStore(records).put_sample(copy)
+            self.join(records, sample.holder_id, [sid])
+        self.transact(["sample:" + spec.sample_id, "sample:" + sid, self.key_of(source["holder_id"]), "index:name"], edit)
+        return dict(sample_id=sid)
+
+    def many(self, versions):
+        """The holders these samples are on, from the last read; the transaction checks them again."""
+        homes = {}
+        for version in versions:
+            record = self.records.get("sample:" + version.sample_id)
+            if record is None:
+                raise ValueError("Some of these samples no longer exist")
+            homes[version.sample_id] = record["holder_id"]
+        return homes
+
+    def assign(self, spec, proposal):
+        homes = self.many(spec.samples)
+        moving = [v for v in spec.samples if homes[v.sample_id] != spec.holder_id]
+
+        def edit(records):
+            if spec.holder_id:
+                records["holder:" + spec.holder_id]["updated"] = time.time()
+            store = SampleStore(records)
+            for version in moving:
+                sample = self.member(records, version)
+                if sample.holder_id != homes[sample.id]:
+                    raise ValueError(f"“{sample.name}” was changed by someone else. Look again before editing")
+                remember(sample, store.get_holder(sample.holder_id) if sample.holder_id else None)
+                clear_pose(sample)
+                sample.holder_id = spec.holder_id
+                store.put_sample(sample)
+            for home in set(homes[v.sample_id] for v in moving):
+                self.leave(records, home, [v.sample_id for v in moving])
+            self.join(records, spec.holder_id, [v.sample_id for v in moving])
+        self.transact(["index:name", self.key_of(spec.holder_id), *map(self.key_of, homes.values()),
+                       *("sample:" + v.sample_id for v in moving)], edit)
+        return dict(moved=len(moving))
+
+    def remove(self, spec, proposal):
+        homes = self.many(spec.samples)
+
+        def edit(records):
+            store = SampleStore(records)
+            for version in spec.samples:
+                sample = self.member(records, version)
+                if sample.history or sample.alignments:
+                    raise ValueError(f"“{sample.name}” has scans or alignments recorded, so it is kept")
+                store.delete_sample(sample.id)
+                if records.get("magazine", {}).get("active_sample_id") == sample.id:
+                    records["magazine"]["active_sample_id"] = None
+            for home in set(homes.values()):
+                self.leave(records, home, homes)
+        self.transact(["magazine", "index:name", *map(self.key_of, homes.values()),
+                       *("sample:" + s for s in homes)], edit)
+        return dict(removed=len(homes))
+
+    def bring_in(self, spec, proposal):
+        """Match rows to this proposal's samples by name; positions and present holders are never touched."""
+        rows = [Row.model_validate(r) for r in read_rows(spec.headers, spec.rows, spec.roles)]
+        if not rows:
+            raise ValueError("No sample names were found in that column")
+        repeated = [name for name, n in Counter(r.name for r in rows).items() if n > 1]
+        if repeated:
+            raise ValueError("Each name can appear once. Repeated: " + ", ".join(repeated[:8]) + ("…" if repeated[8:] else ""))
+        known = {s["name"]: s for s in self.catalogue["samples"] if s["md"].get("proposal") == proposal}
+        holders = {h["name"]: h["id"] for h in self.catalogue["holders"] if h["proposal"] is None}
+        holders.update({h["name"]: h["id"] for h in self.catalogue["holders"] if proposal and h["proposal"] == proposal})
+        added_holders = {n: uuid4().hex for n in dict.fromkeys(r.holder.strip() for r in rows) if n and n not in holders}
+        holders.update(added_holders)
+        plan, kept = [], 0
+        for row in rows:
+            old, home = known.get(row.name), holders.get(row.holder.strip())
+            md = dict((old or {}).get("md", {}))
+            columns = {**md.get("columns", {}), **row.columns}
+            md["columns"] = {k: v for k, v in columns.items() if v is not None}
+            md.update({k: v for k, v in (("notes", row.notes), ("project_name", row.project)) if v})
+            fields = [k for k, v in columns.items() if v != (old or {}).get("md", {}).get("columns", {}).get(k)]
+            fields += [k for k in ("notes", "project_name") if old and md.get(k) != old["md"].get(k)]
+            joins = bool(home and (not old or not old["holder_id"]))
+            if old and home and old["holder_id"] not in (None, home):
+                kept += 1
+            plan.append(dict(
+                id=old["id"] if old else uuid4().hex, updated=old and old["updated"], name=row.name,
+                holder_id=home if joins or not old else old["holder_id"], joins=joins, md=md, fields=fields,
+                what="new" if not old else "changed" if fields or joins else "same"))
+        counts = Counter(p["what"] for p in plan)
+        reply = dict(new=counts["new"], changed=counts["changed"], same=counts["same"], kept_holder=kept,
+                     new_holders=list(added_holders), rows=[
+                         {k: p[k] for k in ("name", "what", "fields")} for p in plan if p["what"] == "changed"][:200])
+        if spec.dry_run:
+            return reply
+        writes = [p for p in plan if p["what"] != "same"]
+
+        def edit(records):
+            store = SampleStore(records)
+            for name, hid in added_holders.items():
+                self.new_holder(records, hid, name, proposal)
+            for p in writes:
+                if p["what"] == "new":
+                    sample = Sample(id=p["id"], name=p["name"], holder_id=p["holder_id"],
+                                    md=dict(p["md"], **({"proposal": proposal} if proposal else {})))
+                else:
+                    sample = self.member(records, Version(sample_id=p["id"], updated=p["updated"]))
+                    sample.holder_id = p["holder_id"]
+                    sample.md.update({k: p["md"][k] for k in ("columns", "notes", "project_name") if k in p["md"]})
+                store.put_sample(sample)
+            self.leave(records, None, [p["id"] for p in writes if p["joins"]])
+            for hid in dict.fromkeys(p["holder_id"] for p in writes if p["joins"] or p["what"] == "new"):
+                self.join(records, hid, [p["id"] for p in writes if p["holder_id"] == hid and (p["joins"] or p["what"] == "new")])
+        self.transact(["magazine", LOOSE, "index:name", *("sample:" + p["id"] for p in writes),
+                       *("holder:" + p["holder_id"] for p in writes if p["holder_id"]),
+                       *("holder:" + h for h in added_holders.values())], edit)
+        return reply

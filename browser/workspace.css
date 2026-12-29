@@ -656,14 +656,8 @@ main:has(> .qserver-frame:not([hidden])) {
 .acquisition pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 45vh; overflow: auto; }
 .acquisition output, .acquisition small { display: block; }
 .bookmark-layout { max-height: calc(100dvh - 6rem); overflow: auto; }
-.bookmark-filters { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; }
-.bookmark-filters select, .bookmark-layout fieldset, .bookmark-layout label { min-width: 0; max-width: 100%; }
-.bookmark-layout fieldset { flex-direction: column; }
-.bookmark-layout .bookmark-check { display: flex; align-items: center; }
-.bookmark-list { max-height: min(38vh, 24rem); overflow-y: auto; }
+.bookmark-list { max-height: min(42vh, 30rem); overflow-y: auto; margin: 0; padding: 0; }
 .bookmark-list .scan { min-width: 0; }
-.bookmark-list .bookmark-nonmatch .scan:not([aria-pressed=true]) { background: #f2f5f7; color: #666; border-color: #aaa; }
-.bookmark-nonmatch .scan { border-style: dashed; }
 .bookmark-detail { background: white; border-top: 2px solid #105c78; }
 .scan-builder { background: white; }
 .scan-builder nav button[aria-current=step], .planner-layer { border-left: 4px solid #105c78; }
@@ -700,8 +694,13 @@ main:has(> .qserver-frame:not([hidden])) {
 .scope-frame .beam-mark { stroke: white; }
 .scope-frame .move-mark { stroke: #00addc; }
 .scope-frame .scan-footprint { stroke: #ff9a38; fill: #ff9a38; }
-.scope-frame .sample-mark { stroke: #b2d33b; }
-.scope-frame .sample-mark text { stroke: #263023; stroke-width: 3px; paint-order: stroke; fill: #b2d33b; font: 16px Arial; }
+.scope-frame .sample-mark { stroke: #b2d33b; font: bold calc(15px * var(--px)) Arial; }
+.scope-frame .sample-mark circle { r: .35em; }
+.scope-frame .sample-mark text { stroke: #263023; stroke-width: 3px; paint-order: stroke; fill: #b2d33b; }
+.scope-frame .sample-mark.picked circle { r: .55em; stroke-width: 3px; }
+.scope-frame .sample-mark.target { stroke: #ff9a38; }
+.scope-frame .sample-mark.target text { fill: #ff9a38; }
+.scope-frame .sample-mark.away circle { stroke-dasharray: 3 2; }
 .workflow-options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
@@ -898,7 +897,6 @@ main:has(> .qserver-frame:not([hidden])) {
 .zoom-view .scope-frame { position: absolute; max-width: none; }
 .zoom-view .scope-frame .zoom-detail { position: absolute; pointer-events: none; }
 .zoom-view svg * { vector-effect: non-scaling-stroke; }
-.zoom-view .scope-frame .sample-mark text { font-size: calc(16px / var(--zoom)); }
 .zoom-tools { display: flex; align-items: center; gap: .5rem; padding: .3rem 0; }
 .zoom-tools output { min-width: 3.5rem; text-align: center; }
 .quick-shot { padding: .5rem; }
@@ -936,3 +934,48 @@ main:has(> .qserver-frame:not([hidden])) {
 .measure-samples button { padding: 0 .4rem; margin-left: .4rem; }
 .measure-plan { background: white; padding: .8rem; }
 .measure-plan ol { max-height: 20rem; overflow: auto; }
+.placing-bar { display: flex; align-items: center; gap: .5rem; height: 2.1rem; overflow: hidden; white-space: nowrap; }
+.placing-bar > * { flex: none; }
+.placing-bar strong, .placing-bar [role=alert] { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.placing-bar button { padding: .15rem .5rem; }
+.placing-bar strong { padding: .15rem .6rem; border-left: .4rem solid #ff9a38; background: #fff3e6; color: #263b45; }
+.placing-bar em { font-style: normal; color: #8a4600; }
+.acquisition .add-sample { position: fixed; z-index: 20; box-sizing: border-box; width: 21rem; display: grid; gap: .4rem; padding: .7rem; background: white; border: 1px solid #aebfc6; border-top: 3px solid #ff9a38; box-shadow: 0 3px 12px #163b4b55; }
+.add-sample input, .add-sample select { width: 100%; }
+.bookmark-layout .stage-holder select { width: 100%; padding: .3rem; }
+.bookmark-list .scan { display: flex; flex-wrap: wrap; gap: 0 .4rem; }
+.bookmark-list .scan small { flex-basis: 100%; }
+.bookmark-list .next .scan:not([aria-pressed=true]) { border-color: #ff9a38; background: #fff3e6; }
+.placed { color: #858889; }
+.placed.yes { color: #318344; }
+.scan[aria-pressed=true] .placed, .scan:hover .placed { color: inherit; }
+.bookmark-detail h3 { margin: 0; }
+.sample-editor { display: grid; gap: .4rem; background: white; padding: .5rem; }
+.sample-editor input:not([type=checkbox]) { width: 100%; }
+.sample-column { display: grid; grid-template-columns: 1fr 1fr auto; gap: .3rem; }
+.samples-page { display: grid; gap: .5rem; }
+.acquisition .samples-tools { margin: 0; border: 0; padding: 0; }
+.samples-tools form { padding: 0; }
+.samples-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(18rem, 28rem); gap: 1rem; align-items: start; }
+.samples-columns > section, .import-samples { display: grid; gap: .5rem; min-width: 0; }
+.samples-columns input[type=search] { width: min(100%, 22rem); margin: 0; }
+.acquisition .check { display: flex; align-items: center; gap: .3rem; }
+.sample-table { overflow: auto; max-height: calc(100dvh - 21rem); min-height: 8rem; background: white; }
+.sample-table.preview { max-height: 14rem; min-height: 0; }
+.sample-table td { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sample-table th { white-space: nowrap; z-index: 1; }
+.sample-table tbody tr { cursor: pointer; }
+.sample-table tr[aria-selected=true] { background: #e6f0f3; }
+.sample-table td button { padding: .05rem .4rem; }
+.holder-cards { display: grid; gap: .4rem; max-height: calc(100dvh - 17rem); }
+.holder-card { display: block; background: white; border: 1px solid #c0c0c0; border-left: .4rem solid #858889; padding: .3rem; }
+.holder-card.on-stage { border-left-color: #318344; }
+.holder-card.over { outline: 2px dashed #ff9a38; }
+.holder-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.holder-head .scan { border: 0; }
+.holder-head strong { color: #318344; }
+.holder-head .put { background: #ff9a38; border-color: #ff9a38; color: #263b45; }
+.holder-card ol { max-height: 22rem; overflow: auto; margin: .3rem 0; padding: 0; }
+.holder-card ol .name { flex: 1; overflow-wrap: anywhere; }
+.holder-card ol button { padding: .05rem .4rem; }
+@media (max-width: 1000px) { .samples-columns { grid-template-columns: minmax(0, 1fr); } }
