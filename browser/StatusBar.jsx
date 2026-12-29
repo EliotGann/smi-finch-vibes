@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { request, usePoll } from './acquire/app';
-import { ProjectName } from './acquire/panels';
+import { RunLabels } from './acquire/panels';
 import { followScans } from './windows';
 
 const SHUTTERS = [['front_end', 'Front end'], ['photon', 'Photon'], ['fast', 'Fast']];
@@ -46,7 +46,7 @@ function detectorState(text) {
   return /error|fault|disconnect|abort/i.test(text) ? 'error' : 'busy';
 }
 
-export default function StatusBar({ navigate }) {
+export default function StatusBar({ navigate, staff }) {
   const [status, error] = usePoll('beamline-status', 2000);
   const [queue] = usePoll('state', 2000);
   const [open, setOpen] = useState('');
@@ -94,7 +94,7 @@ export default function StatusBar({ navigate }) {
     ['proposal', 'Proposal and project', <>{s.proposal || '—'}{s.project && <span className="status-project">{s.project}</span>}</>,
       [['Proposal', s.proposal], ['Title', s.proposal_title], ['PI', s.proposal_pi], ['Cycle', s.cycle],
         ['Project', s.project]],
-      navigate && <ProjectName project={s.project} request={request} />],
+      navigate && <RunLabels status={s} staff={staff} waiting={queue?.count} request={request} />],
     ['detectors', 'Detectors', <>{[['saxs', 'SAXS'], ['waxs', 'WAXS']].map(([key, name]) =>
       <span key={key} className={`status-detector ${detectorState(detectors[key])}`}>{name}</span>)}</>,
       [['SAXS Pilatus 2M', detectors.saxs || 'No answer'], ['WAXS Pilatus 900KW', detectors.waxs || 'No answer']]],

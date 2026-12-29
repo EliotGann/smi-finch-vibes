@@ -361,7 +361,7 @@ class Acquisition:
         if resource == "top-exposure":
             rbv = await asyncio.to_thread(self.get_top().exposure_readback)
             return await ctrl.submit(resource, body["value"], exposure_rbv=rbv)
-        if self.controls and resource in ("shutter", "chamber", "linkam", "project"):
+        if self.controls and resource in ("shutter", "chamber", "linkam", "project", "proposal"):
             return await getattr(self.controls, resource)(body)
         if resource == "calibrate":
             if body.get("stop"):

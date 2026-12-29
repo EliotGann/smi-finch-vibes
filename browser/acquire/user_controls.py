@@ -136,6 +136,15 @@ class UserControls:
                                                  f"Linkam to {target[0]:g} °C added to the queue"))
         return await self.backend.controls.submit_named("linkam_set", target, value=f"{target[0]:g} °C")
 
+    async def proposal(self, body):
+        """The profile's proposal_swap: checks the present user's access, then new runs go there."""
+        number = body.get("number")
+        if not isinstance(number, str) or not number.strip().removeprefix("pass-").isdecimal():
+            raise Refused("Enter a proposal number, such as 123456")
+        number = number.strip().removeprefix("pass-")
+        return await self.report(self._simple(
+            "proposal_swap", f"New runs go to proposal pass-{number}", background=False, timeout=90, proposal_id=number))
+
     async def project(self, body):
         name = body.get("name")
         if not isinstance(name, str) or not 0 < len(name.strip()) <= 100 or not name.isprintable():

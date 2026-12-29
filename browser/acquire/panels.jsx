@@ -122,20 +122,33 @@ export function Environment({ state, staff, request }) {
   </div>;
 }
 
-export function ProjectName({ project, request }) {
-  const [name, setName] = useState(''), [notice, setNotice] = useState('');
+function Rename({ path, field, label, button, placeholder, request, question }) {
+  const [value, setValue] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false);
   return <form onSubmit={async e => {
     e.preventDefault();
-    setNotice('Saving…');
+    if (question && !window.confirm(question(value.trim()))) return;
+    setBusy(true);
+    setNotice('Changing…');
     try {
-      setNotice((await (await request('project', undefined, 'POST', { name })).json()).message);
-      setName('');
+      setNotice((await (await request(path, undefined, 'POST', { [field]: value })).json()).message);
+      setValue('');
     } catch (err) {
       setNotice(err.message);
+    } finally {
+      setBusy(false);
     }
   }}>
-    <input aria-label="New project name" value={name} placeholder={project || 'Project name'} maxLength={100} onChange={e => setName(e.target.value)} />
-    <button disabled={!name.trim()}>Change project</button>
+    <input aria-label={label} value={value} placeholder={placeholder} maxLength={100} onChange={e => setValue(e.target.value)} />
+    <button disabled={busy || !value.trim()}>{button}</button>
     <small role="status">{notice}</small>
   </form>;
+}
+
+export function RunLabels({ status, staff, waiting, request }) {
+  return <>
+    <Rename path="project" field="name" label="New project name" button="Change project" placeholder={status.project || 'Project name'} request={request} />
+    {staff && <Rename path="proposal" field="number" label="New proposal number" button="Switch proposal" placeholder="Proposal number" request={request}
+      question={number => `Switch from ${status.proposal || 'the present proposal'} to ${number}? New runs are saved there and its users can read them.${
+        waiting ? ` The ${waiting} waiting scan${waiting > 1 ? 's' : ''} will go there too.` : ''}`} />}
+  </>;
 }

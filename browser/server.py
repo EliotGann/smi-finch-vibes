@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory, TemporaryFile
 from uuid import uuid4
 from zipfile import ZipFile
 
-from fastapi import FastAPI, Body, Depends, Header, HTTPException
+from fastapi import FastAPI, Body, Depends, Header, HTTPException, Request
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
@@ -20,6 +20,7 @@ from fastapi.responses import (
     StreamingResponse,
 )
 from starlette.background import BackgroundTask
+import local_account
 from smi_browser import auth, nsls2api
 from smi_browser.models.roi import roi_slices
 from smi_browser.config import RECENT_CYCLES, DEFAULT_CYCLE
@@ -929,6 +930,20 @@ def create_app(password, ws, *, assets_dir, beamline_routes=None, lifespan=None)
             raise HTTPException(
                 403, "Reopen the workstation and enter its local password"
             )
+
+    app.state.opened = 0
+
+    @app.post("/api/claim")
+    def claim(request: Request):
+        if not local_account.same_account(request):
+            raise HTTPException(403, "Enter the workstation password")
+        app.state.opened += 1
+        return JSONResponse({"key": password}, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/opened")
+    def opened():
+        """How many windows have unlocked by themselves. Also tells the launcher that the server is up."""
+        return {"windows": app.state.opened}
 
     if beamline_routes is not None:
         app.include_router(beamline_routes, dependencies=[Depends(authorize)])

@@ -110,6 +110,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
     monkeypatch.setenv("SMI_BROWSER_CACHE_DIR", str(tmp_path / "data"))
     password = secrets.token_hex(16)
     from beamline_server import application
+    monkeypatch.setattr("local_account.same_account", lambda request: False)  # as from another account
     app, ws = fixture_app(monkeypatch, password, application)
     import published
     rows = [dict(group=[], revision=k, timestamp=t) for k, t in [('latest-version', '2026-12-03'), ('older-version', '2026-12-02')]]

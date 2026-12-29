@@ -31,7 +31,8 @@ cd ~/git/smi/smi-finch-vibes
 pixi run local-browser
 ```
 
-Open the link printed on your terminal; it is already unlocked. The workstation password stays the
+Open <http://127.0.0.1:5017/browser>. A browser on the same computer and account unlocks by itself
+(`local_account.py`). The workstation password stays the
 same after a restart (`--new-password` replaces it), so open windows keep working. It keeps other
 accounts on the same computer from controlling the beamline through this port. Use **Microsoft sign-in** for Tiled if your usual
 cached Tiled session has expired. **Lock workstation** clears the local browser

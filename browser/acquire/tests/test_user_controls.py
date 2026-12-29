@@ -145,6 +145,20 @@ def test_no_vent_now_during_a_scan():
     assert not worker.log
 
 
+def test_proposal_switch_runs_the_profile_function_and_shows_its_refusal():
+    worker = Worker()
+    ui = rig(worker)
+    for number in ("", "abc", "12 34", None, "pass-"):
+        with pytest.raises(Refused):
+            run(ui.proposal({"number": number}))
+    assert not worker.functions
+    run(ui.proposal({"number": " pass-123456 "}))
+    assert worker.functions[-1] == {"item": {"item_type": "function", "name": "proposal_swap",
+                                             "kwargs": {"proposal_id": "123456"}}, "run_in_background": False}
+    with pytest.raises(Refused, match="it did not move"):
+        run(rig(Worker(failing="proposal_swap")).proposal({"number": "1"}))
+
+
 def test_linkam_and_project():
     worker = Worker()
     ui = rig(worker)

@@ -52,40 +52,35 @@ def workstation_key(folder, *, new=False):
     return key
 
 
-def start_page(folder, name, port, password):
-    """A private page that unlocks one window, so the key is on no command line."""
-    page = folder / f"start-{name}.html"
-    page.unlink(missing_ok=True)
-    url = f"http://127.0.0.1:{port}/browser?window={name}#key={password}"
-    with os.fdopen(os.open(page, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
-        file.write(f"<!doctype html><title>Starting SMI Finch</title><script>location.replace({json.dumps(url)})</script>")
-    return page
+def opened(port):
+    try:
+        with urlopen(f"http://127.0.0.1:{port}/api/opened", timeout=2) as reply:
+            return json.load(reply)["windows"]
+    except (URLError, OSError, ValueError, KeyError):
+        return None
 
 
-def open_windows(folder, port, password):
+def wait_for(check, seconds):
+    for _ in range(seconds * 2):
+        if check():
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def open_windows(port):
     """Leave a child behind that opens Control and Analysis once the server answers."""
-    pages = [start_page(folder, name, port, password) for name in ("control", "analysis")]
     if os.fork():
         return
     try:
-        for _ in range(120):
-            try:
-                urlopen(f"http://127.0.0.1:{port}/browser", timeout=2).close()
-                break
-            except (URLError, OSError):
-                time.sleep(0.5)
-        else:
-            os._exit(1)
-        # If Firefox is not running yet, this process becomes the browser: never wait for it or
-        # stop it, and keep it out of the terminal's Ctrl-C.
-        command = ["firefox"]
-        for page in pages:
-            command += ["--new-window", page.as_uri()]
-        subprocess.Popen(command, start_new_session=True, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        time.sleep(60)
-        for page in pages:
-            page.unlink(missing_ok=True)
+        if wait_for(lambda: opened(port) is not None, 60):
+            command = ["firefox"]
+            for name in ("control", "analysis"):
+                command += ["--new-window", f"http://127.0.0.1:{port}/browser?window={name}"]
+            # If Firefox is not running yet, this process becomes the browser: never wait for it or
+            # stop it, and keep it out of the terminal's Ctrl-C.
+            subprocess.Popen(command, start_new_session=True, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     finally:
         os._exit(0)
 
@@ -128,8 +123,7 @@ def main(*, beamline=True):
     try:
         with open("/dev/tty", "w") as tty:
             print(
-                f"Open this link, already unlocked:\n"
-                f"  http://127.0.0.1:{args.port}/browser#key={password}\n"
+                f"Open http://127.0.0.1:{args.port}/browser on this computer, as this account\n"
                 f"Workstation password, if a window asks: {password}",
                 file=tty,
             )
@@ -137,7 +131,7 @@ def main(*, beamline=True):
         if not (beamline and args.open_windows):
             parser.error("start from a terminal, or use --open-windows")
     if beamline and args.open_windows:
-        open_windows(cache, args.port, password)
+        open_windows(args.port)
     env = dict(
         os.environ,
         SMI_BROWSER_SOURCE=str(legacy),

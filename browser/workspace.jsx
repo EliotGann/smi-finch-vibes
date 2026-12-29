@@ -14,7 +14,7 @@ import {
   Thermometer,
 } from 'lucide-react';
 import { DerivedLogbook } from './logbook';
-import { borrowKey, onRequest, onUnlock, shareUnlock, openRun, openWindow, role, setShowing, showSample } from './windows';
+import { findKey, onRequest, onUnlock, shareUnlock, openRun, openWindow, role, setShowing, showSample } from './windows';
 import { useStaff } from './staff';
 import { CatalogActivity, ErrorText, request, Select, Table, Tree, useData, useLive } from './ui';
 import { Baselines, Collection, Explore, Export, TiledExport, Published, Primary, Process } from './analysis';
@@ -803,7 +803,7 @@ function Workspace({ lock }) {
           </>
         }
       />
-      {BEAMLINE_BUILD && <StatusBar navigate={role === 'analysis' ? null : changePage} />}
+      {BEAMLINE_BUILD && <StatusBar navigate={role === 'analysis' ? null : changePage} staff={staff} />}
       <CatalogActivity />
       {challenge && (
         <p>
@@ -1044,22 +1044,25 @@ function App() {
     });
   }, [unlocked]);
   useEffect(() => {
-    borrowKey().then(() => {
-      if (sessionStorage.getItem('smi.local'))
-        return request('unlock')
-          .then(() => set(true))
-          .catch(() => sessionStorage.removeItem('smi.local'));
-    });
+    const unlock = () => request('unlock').then(() => set(true));
+    (async () => {
+      if (sessionStorage.getItem('smi.local') && (await unlock().then(() => true, () => false))) return;
+      sessionStorage.removeItem('smi.local'); // a key from before a password change
+      if (await findKey()) await unlock().catch(() => sessionStorage.removeItem('smi.local'));
+    })();
   }, []);
   useEffect(() => {
-    if (unlocked) sessionStorage.setItem('smi.unlocked', 'yes');
-    else sessionStorage.removeItem('smi.unlocked');
+    if (unlocked) {
+      sessionStorage.setItem('smi.unlocked', 'yes');
+      sessionStorage.removeItem('smi.locked');
+    } else sessionStorage.removeItem('smi.unlocked');
   }, [unlocked]);
   if (unlocked)
     return (
       <Workspace
         lock={() => {
           sessionStorage.removeItem('smi.local');
+          sessionStorage.setItem('smi.locked', 'yes');
           set(false);
         }}
       />

@@ -6,19 +6,18 @@ export const role = BEAMLINE_BUILD && ['control', 'analysis'].includes(wanted) ?
 const channel = BEAMLINE_BUILD ? new BroadcastChannel('smi-finch') : null;
 const KEY = 'smi.local';
 
-// The launcher passes the workstation key after '#', which is never sent or logged.
-const launchKey = window.location.hash.match(/^#key=([0-9a-f]+)$/)?.[1];
-if (launchKey) {
-  sessionStorage.setItem(KEY, launchKey);
-  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+// Firefox running as the account that started Finch unlocks by itself, unless it was locked on purpose.
+async function claimKey() {
+  if (sessionStorage.getItem('smi.locked')) return null;
+  const reply = await fetch('/api/claim', { method: 'POST', cache: 'no-store', headers: { 'X-Finch': 'open' } }).catch(() => null);
+  return reply?.ok ? (await reply.json()).key : null;
 }
 
-// A new tab or window takes the key from one that is already unlocked.
-export function borrowKey() {
-  if (!channel || sessionStorage.getItem(KEY)) return Promise.resolve();
-  return ask('need-key', null, 400).then((key) => {
-    if (key) sessionStorage.setItem(KEY, key);
-  });
+// Otherwise a new tab or window takes the key from one that is already unlocked.
+export async function findKey() {
+  const key = (await claimKey()) || (channel && (await ask('need-key', null, 400)));
+  if (key) sessionStorage.setItem(KEY, key);
+  return Boolean(key);
 }
 
 // Unlocking one window unlocks the others that are waiting for the password.

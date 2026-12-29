@@ -254,9 +254,10 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
         try:
             until(lambda: server.started)
             firefox("SetWindowRect", dict(width=2560, height=1400))
-            firefox("Navigate", {"url": f"{home}?window=control#key={password}"})
+            firefox("Navigate", {"url": f"{home}?window=control"})
             until(lambda: shows("Cameras and sample position"))
-            assert password not in js("return location.href")
+            assert app.state.opened == 1  # unlocked by itself: same computer and account
+            monkeypatch.setattr("local_account.same_account", lambda request: False)
             assert not js("return !!document.querySelector('#scan-panel')")
             until(lambda: js("return document.querySelectorAll('.camera-page img').length === 2"))
             until(lambda: shows("400 mA") and shows("16.1 keV") and shows("Idle"))
@@ -296,6 +297,11 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             assert beamline.sent[-1]["name"] == "move_piezo_xz"
             assert beamline.sent[-1]["args"] == pytest.approx([1200, 5000, 2, 42], abs=0.5)
             until(lambda: js("return !document.querySelector('.axis-pair button').disabled"))
+            js("document.querySelector('.status-item [aria-label^=Proposal]').click()")
+            fill("New proposal number", "654321")
+            press("Switch proposal", "from pass-123 to 654321")
+            until(lambda: beamline.posted and beamline.posted[-1] == "proposal_swap")
+            js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
             press("Hide staff tools")
             press("Show the on-axis camera large")
 
