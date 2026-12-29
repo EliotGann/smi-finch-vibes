@@ -1,23 +1,37 @@
 """Acquire resources hosted by the authenticated local-browser application."""
 
 import asyncio
+from collections import deque
 from contextlib import ExitStack
 from functools import partial
 from io import BytesIO
 import math
-import os
 from pathlib import Path
 import time
 
 from fastapi import HTTPException
 from fastapi.responses import Response
+from redis.exceptions import RedisError
 from tornado.httpclient import HTTPClientError
 
+from . import overlays
+from .beamline_status import StatusStore, beamline_status
 from .bookmark_view import BookmarkView, validate_request
-from .commissioning import Commissioning, Refused, Rejected
+from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, pose_key
 from .queue_controls import QueueControls
 from .readbacks import microscope_status
-from .workstation import LiveCamera, QueueMonitor, ReviewedXY, live_transport
+from .settings import FileSettings, Settings
+from .top_calibration import Calibrator
+from .user_controls import UserControls
+from .workstation import LiveCamera, QueueMonitor, ReviewedXY, TopCamera, live_transport
+
+
+def jpeg(camera, region=None):
+    img = camera.image() if region is None else camera.detail(region)
+    if img is not None:
+        out = BytesIO()
+        img.save(out, format="JPEG", quality=80)
+        return out.getvalue()
 
 
 class Acquisition:
@@ -29,11 +43,22 @@ class Acquisition:
         self.camera = self.bookmarks = None
         self.camera_timeout = None
         self.cleanup.callback(self.close_camera)
+        self.top = self.top_timeout = self.top_frame = None
+        self.top_time = -math.inf
+        self.top_lock = asyncio.Lock()
+        self.cleanup.callback(self.close_top)
+        self.store = self.controls = self.settings = None
+        self.trend = deque(maxlen=1800)
+        self.beamline_lock = asyncio.Lock()
+        self.beamline = None
+        self.beamline_time = -math.inf
         self.review = (
             ReviewedXY(options["click_move_max_um"])
             if options.get("click_move_max_um")
             else None
         )
+        self.top_review = ReviewedXY(self.review.limit, "xz") if self.review else None
+        self.calibrator = Calibrator(self.get_top, backend.controls, self.finish_command)
         self.state_lock = asyncio.Lock()
         self.frame_lock = asyncio.Lock()
         self.telemetry_lock = asyncio.Lock()
@@ -64,24 +89,76 @@ class Acquisition:
                 backend.queue_controls = QueueControls(backend.read, post, backend.controls)
             service = cls(backend, options)
             service.add_batch = partial(post, "queue/item/add/batch")
+            service.store = StatusStore()
+            service.cleanup.callback(service.store.close)
+            service.controls = UserControls(backend, get, post)
+            service.cleanup.callback(service.controls.cancel)
+            backend.controls.chamber_active = service.chamber_active
         except Exception:
             close()
             raise
         service.cleanup.callback(close)
         return service
 
+    async def chamber_active(self):
+        chamber = await asyncio.to_thread(self.store.chamber)
+        return (chamber or {}).get("state") in ("pumping", "venting")
+
+    async def beamline_state(self, max_age=1):
+        async with self.beamline_lock:
+            if time.monotonic() - self.beamline_time >= max_age:
+                self.beamline = await asyncio.to_thread(beamline_status, self.store)
+                self.beamline_time = time.monotonic()
+                linkam = self.beamline.get("linkam") or {}
+                self.trend.append((time.time(), linkam.get("temperature"), linkam.get("setpoint")))
+            return self.beamline
+
+    def camera_settings(self):
+        if self.settings is None:
+            path = self.options.get("live_camera_config")
+            if path and not Path(path).expanduser().is_file():
+                raise HTTPException(503, "The file given with --live-camera-config does not exist.")
+            self.settings = FileSettings(Path(path).expanduser()) if path else Settings()
+            self.cleanup.callback(self.settings.close)
+        try:
+            return self.settings.config(), self.settings
+        except (OSError, RedisError) as exc:
+            raise HTTPException(503, "The shared camera settings in Redis cannot be read.") from exc
+
+    def get_top(self):
+        if self.top is None:
+            self.top = TopCamera(*self.camera_settings())
+        if self.top_timeout:
+            self.top_timeout.cancel()
+        self.top_timeout = asyncio.get_running_loop().call_later(30, self.close_top)
+        return self.top
+
+    def close_top(self):
+        if self.top_timeout:
+            self.top_timeout.cancel()
+            self.top_timeout = None
+        if self.top is not None:
+            self.top.close()
+            self.top = self.top_frame = None
+            self.top_time = -math.inf
+            if self.top_review:
+                self.top_review.current = None
+
+    async def finish_command(self, timeout=180):
+        """Wait for the history to show how the present worker command ended."""
+        controls, deadline = self.backend.controls, time.monotonic() + timeout
+        while controls.pending:
+            if time.monotonic() > deadline:
+                raise Refused("The worker did not report the end of a move")
+            await asyncio.sleep(0.3)
+            async with self.state_lock:
+                await self.backend.refresh()
+                self.state_time = time.monotonic()
+        return controls.command or {}
+
     def get_camera(self):
         if self.camera is None:
-            path = Path(
-                self.options.get("live_camera_config")
-                or os.environ.get("BEAM_IMAGE_CONFIG")
-                or Path.home() / "smi-acquire/config/microscope.local.yaml"
-            ).expanduser()
-            if not path.is_file():
-                raise HTTPException(
-                    503, "Select a microscope YAML with local-browser --live-camera-config PATH."
-                )
-            self.camera = LiveCamera(path)
+            self.camera = LiveCamera(self.camera_settings()[0])
         if self.camera_timeout:
             self.camera_timeout.cancel()
         self.camera_timeout = asyncio.get_running_loop().call_later(30, self.close_camera)
@@ -100,6 +177,29 @@ class Acquisition:
 
     async def get(self, resource, params):
         backend, ctrl = self.backend, self.backend.controls
+        if resource == "linkam-trend":
+            return list(self.trend)
+        if resource == "beamline-status":
+            return await self.beamline_state()
+        if resource == "detail":
+            camera = self.get_top() if params["camera"] == "top" else self.get_camera()
+            region = [int(params[k]) for k in ("x", "y", "width", "height")]
+            data = await asyncio.to_thread(jpeg, camera, region)
+            if not data:
+                raise HTTPException(503, "Waiting for a fresh camera frame.")
+            return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+        if resource == "top-status":
+            return dict(await asyncio.to_thread(self.get_top().status), calibration=self.calibrator.state)
+        if resource == "top-frame":
+            async with self.top_lock:
+                if time.monotonic() - self.top_time >= 0.25:
+                    self.top_frame = await asyncio.to_thread(jpeg, self.get_top())
+                    self.top_time = time.monotonic()
+                if not self.top_frame:
+                    raise HTTPException(503, "Waiting for a fresh top-down frame.")
+                return Response(
+                    self.top_frame, media_type="image/jpeg", headers={"Cache-Control": "no-store"}
+                )
         if resource == "microscope-status":
             async with self.telemetry_lock:
                 if time.monotonic() - self.telemetry_time >= 1:
@@ -132,6 +232,7 @@ class Acquisition:
                     click_move_enabled=self.review is not None,
                     bookmarks_enabled=bool(self.options.get("bookmarks")),
                     bookmark_goto_max_um=self.options.get("bookmark_goto_max_um"),
+                    controls=self.controls.state if self.controls else None,
                     queue_enabled=bool(backend.queue_controls),
                     queue_message=backend.queue_controls.message if backend.queue_controls else "",
                 )
@@ -145,16 +246,7 @@ class Acquisition:
         if resource == "frame":
             async with self.frame_lock:
                 if time.monotonic() - self.frame_time >= 0.25:
-                    camera = self.get_camera()
-
-                    def encode():
-                        img = camera.image()
-                        if img is not None:
-                            out = BytesIO()
-                            img.save(out, format="JPEG", quality=80)
-                            return out.getvalue()
-
-                    self.frame = await asyncio.to_thread(encode)
+                    self.frame = await asyncio.to_thread(jpeg, self.get_camera())
                     self.frame_time = time.monotonic()
                 if not self.frame:
                     raise HTTPException(503, "Waiting for a fresh camera frame.")
@@ -162,7 +254,8 @@ class Acquisition:
                     self.frame, media_type="image/jpeg", headers={"Cache-Control": "no-store"}
                 )
         if resource in ("click-preview", "scan-center"):
-            camera = self.get_camera()
+            top = params.get("camera") == "top" and resource == "click-preview"
+            camera = self.get_top() if top else self.get_camera()
             size = int(params["width"]), int(params["height"])
             result = await asyncio.to_thread(
                 camera.preview, params["stack"], float(params["x"]), float(params["y"]), *size
@@ -174,12 +267,34 @@ class Acquisition:
                     )
                 x, y = await asyncio.to_thread(camera.read_xy)
                 return {"xy": [x + result["dx"], y + result["dy"]]}
-            if self.review:
-                await self.review.offer(camera, result, size)
+            review = self.top_review if top else self.review
+            if review:
+                await review.offer(camera, result, size)
             return result
         if resource == "piezo-xy" and self.review:
             return {"xy": await asyncio.to_thread(self.get_camera().read_xy)}
         raise HTTPException(404, "Acquire resource unavailable.")
+
+    async def change_overlay(self, body):
+        top = body["camera"] == "top"
+        camera = self.get_top() if top else self.get_camera()
+        numbers = (overlays.TOP_PATH, overlays.TOP_BEAM) if top else overlays.ON_AXIS
+        prefix, n = camera.epics_cfg.camera_prefix, body["n"]
+        if body.get("show"):
+            if top:
+                raise Refused("The top-down camera always shows both marks")
+            await asyncio.to_thread(overlays.choose, prefix, n)
+        else:
+            # Scans record the counts in these regions, so they stay put while one runs.
+            blocker = await self.backend.controls.motion_blocker(await self.backend.read("status"))
+            if blocker:
+                raise Refused(f"The beam mark cannot change now. {blocker}")
+            change = {k: body[k] for k in ("move", "grow", "center") if k in body}
+            await asyncio.to_thread(overlays.adjust, prefix, n, numbers, camera.config.ui.display_max_dim, **change)
+        if self.review:
+            self.review.current = self.top_review.current = None
+        self.telemetry_time = -math.inf
+        return {"message": "Beam mark updated"}
 
     async def post(self, resource, body):
         backend, ctrl = self.backend, self.backend.controls
@@ -222,8 +337,12 @@ class Acquisition:
         if resource == "queue-action" and backend.queue_controls:
             return {"message": await backend.queue_controls.run(body["action"], body["expected"])}
         if resource == "click-move" and self.review:
-            if set(body) != {"move_id"}:
+            if set(body) - {"camera"} != {"move_id"}:
                 raise ValueError("Submit only the current preview ID")
+            if self.calibrator.running:
+                raise Refused("Wait for the camera calibration to finish")
+            if body.get("camera") == "top":
+                return await self.top_review.commit(self.get_top(), ctrl, body["move_id"])
             return await self.review.commit(self.get_camera(), ctrl, body["move_id"])
         if resource == "bookmark" and self.options.get("bookmarks"):
             spec = validate_request(body)
@@ -237,6 +356,31 @@ class Acquisition:
                     value="goto piezo XYZ",
                 )
             return await ctrl.submit_named("edit_sample_bookmark", [spec], value=spec["op"])
+        if resource == "overlay":
+            return await self.change_overlay(body)
+        if resource == "top-exposure":
+            rbv = await asyncio.to_thread(self.get_top().exposure_readback)
+            return await ctrl.submit(resource, body["value"], exposure_rbv=rbv)
+        if self.controls and resource in ("shutter", "chamber", "linkam", "project"):
+            return await getattr(self.controls, resource)(body)
+        if resource == "calibrate":
+            if body.get("stop"):
+                self.calibrator.stop = True
+                return self.calibrator.state
+            await self.calibrator.start(
+                body["stack"], float(body["x"]), float(body["y"]), (int(body["width"]), int(body["height"])), body["step"])
+            return self.calibrator.state
+        if resource == "shot":
+            return await ctrl.submit_shot(body["detectors"], body.get("sample"))
+        if resource == "position":
+            device = body["device"]
+            scope = await asyncio.to_thread(microscope_status, self.get_camera())
+            current = scope["pose"].get(pose_key(device))
+            return await ctrl.submit_position(device, body["value"], current)
+        if resource == "setpoint":
+            device = body["device"]
+            current = (await self.beamline_state(max_age=0)).get(SETPOINTS.get(device))
+            return await ctrl.submit_setpoint(device, body["value"], current)
         if resource in ("jog", "exposure"):
             rbv = self.exposure if time.monotonic() - self.exposure_time < 4 else None
             return await ctrl.submit(

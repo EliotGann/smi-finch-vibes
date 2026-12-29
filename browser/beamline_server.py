@@ -63,7 +63,7 @@ def application(password, ws=None):
 
     @router.post('/api/planner-catalog')
     def planner_catalog():
-        return dict(axes=planner.catalog(), alignments=planner.registry.ALIGNMENT_ROUTINES)
+        return dict(axes=planner.catalog(), alignments=planner.scan_model.ALIGNMENT_ROUTINES)
 
     @router.post('/api/planner-coverage')
     def planner_coverage(settings: planner.Coverage):
@@ -117,6 +117,10 @@ def application(password, ws=None):
 
     @router.post('/api/qserver-{operation}')
     def queue(operation: str, data: dict):
+        service = app.state.acquisition
+        if operation == 'closeEnvironment' and service is not None and service.store is not None:
+            if (service.store.chamber() or {}).get('state') in ('pumping', 'venting'):
+                raise HTTPException(409, 'The chamber is pumping or venting. Closing the worker would end that sequence.')
         result = qserver.forward(app.state.queue_client, operation, data)
         return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 

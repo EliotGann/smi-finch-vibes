@@ -2,6 +2,7 @@
 
 from time import sleep
 
+import numpy as np
 import science
 from tiled.queries import Key
 
@@ -38,7 +39,7 @@ def revisions(catalog, uid):
     return sorted(rows, key=lambda row: row['timestamp'], reverse=True)
 
 
-def products(catalog, uid, group, revision, frame):
+def _revision(catalog, uid, group, revision):
     if not isinstance(group, list) or len(group) > 1:
         raise ValueError('Invalid processed group')
     group = [science.key(part) for part in group]
@@ -46,20 +47,87 @@ def products(catalog, uid, group, revision, frame):
     meta = next((m for m in _snapshots(scan, uid) if m['active_revision'] == revision), None)
     if meta is None:
         raise ValueError('Revision was not published for this scan')
-    node = scan[revision]
-    keys = list(node)
-    frames = node['per_frame_iq', 'I'].shape[0] if 'per_frame_iq' in keys else 0
+    return scan[revision], meta
+
+
+def _frames(ds, field):
+    array = ds[field]
+    return array.shape[array.dims.index('frame')]
+
+
+def _read(ds, field, axes, frame=None, strides=None):
+    """Slice the stored frame dimension before transfer; return named axes in viewer order."""
+    array = ds[field]
+    dims = list(array.dims)
+    index = [slice(None, None, (strides or {}).get(dim)) for dim in dims]
+    if frame is not None:
+        pos = dims.index('frame')
+        index[pos] = frame
+        dims.pop(pos)
+    if sorted(dims) != sorted(axes):
+        raise ValueError(f'Unexpected dimensions for published {field}: {dims}')
+    return np.asarray(array.read(slice=tuple(index))).transpose([dims.index(d) for d in axes])
+
+
+def _map(ds, name, frame, preview):
+    field, vertical = ('I', 'frame') if name == 'q / frame' else ('intensity', 'chi')
+    array = ds[field]
+    sizes = dict(zip(array.dims, array.shape))
+    strides = {d: max(1, (sizes[d] + limit - 1) // limit)
+               for d, limit in [('q', 512), (vertical, 384)]} if preview else {}
+    image = _read(ds, field, (vertical, 'q'), frame, strides)
+    def coord(dim):
+        step = slice(None, None, strides.get(dim))
+        if dim == 'frame' and dim not in ds:
+            return np.arange(0, sizes[dim], step.step or 1)
+        return ds[dim].read(slice=step)
+    return image, coord('q'), coord(vertical)
+
+
+def _maps(node, stack, detectors, frame):
+    if frame is not None and detectors:
+        return {name: (ds, frame) for name, ds in detectors.items()}
+    maps = {}
+    if 'merged_qchi' in node:
+        maps['q / chi'] = (node['merged_qchi'], None)
+    if stack is not None:
+        maps['q / frame'] = (stack, None)
+    return maps
+
+
+def _selection(node, frame):
+    stack = node['per_frame_iq'] if 'per_frame_iq' in node else None
+    detectors = dict(node['per_frame_qchi'].items()) if 'per_frame_qchi' in node else {}
+    lengths = [_frames(ds, 'intensity') for ds in detectors.values()]
+    if stack is not None:
+        lengths.append(_frames(stack, 'I'))
+    frames = min(lengths, default=0)
     if frame is not None and (type(frame) is not int or not 0 <= frame < frames):
         raise ValueError('Frame outside this revision')
-    iq = node['merged_iq' if frame is None else 'per_frame_iq']
-    q = iq['q'].read()
-    curves = {k: dict(x=q, y=iq[k].read(slice=frame)) for k in ('I', 'saxs_I', 'waxs_I') if k in iq}
-    maps = {}
-    if frame is None:
-        datasets = [('q / chi', node['merged_qchi'])] if 'merged_qchi' in keys else []
-    else:
-        datasets = node['per_frame_qchi'].items() if 'per_frame_qchi' in keys else []
-    for name, ds in datasets:
-        intensity = ds['intensity'].read(slice=frame)
-        maps[name] = science.image_data(intensity.T, ds['q'].read(), ds['chi'].read())
-    return dict(curves=curves, maps=maps, derived={}, frames=frames, products=keys, metadata=dict(meta))
+    return stack, detectors, frames
+
+
+def profile(catalog, uid, data):
+    node, _ = _revision(catalog, uid, data['group'], data['revision'])
+    frame, name = data.get('frame'), data['name']
+    stack, detectors, _ = _selection(node, frame)
+    maps = _maps(node, stack, detectors, frame)
+    if name not in maps:
+        raise ValueError('Map unavailable in this revision')
+    ds, index = maps[name]
+    return science.map_profile(*_map(ds, name, index, preview=False), data)
+
+
+def products(catalog, uid, group, revision, frame):
+    node, meta = _revision(catalog, uid, group, revision)
+    keys = list(node)
+    stack, detectors, frames = _selection(node, frame)
+    iq = node['merged_iq'] if frame is None else stack
+    curves = {}
+    if iq is not None:
+        q = iq['q'].read()
+        curves = {k: dict(x=q, y=_read(iq, k, ('q',), frame)) for k in ('I', 'saxs_I', 'waxs_I') if k in iq}
+    maps = {name: science.image_data(*_map(ds, name, index, preview=True))
+            for name, (ds, index) in _maps(node, stack, detectors, frame).items()}
+    return dict(curves=curves, maps=maps, derived={}, frames=frames, map_frames=bool(detectors),
+                products=keys, metadata=dict(meta))

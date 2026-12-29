@@ -19,6 +19,10 @@ From the repository root, choose the entry point:
   views plus Acquire, QueueServer, and Tiled publishing. This keeps the existing
   launch command and hardware options.
 
+- `./start-finch.sh`: the same workstation for users. It opens two Firefox windows,
+  **Control** and **Analysis**, already unlocked. `smi-finch.desktop` starts it from an icon;
+  its `Exec` line holds the path of this checkout.
+
 Both are currently single-user Linux launchers and use the sibling source trees
 described below. The split does not yet provide standalone cross-platform installs.
 
@@ -27,8 +31,9 @@ cd ~/git/smi/smi-finch-vibes
 pixi run local-browser
 ```
 
-Open <http://127.0.0.1:5017/browser> and enter the **workstation password**
-printed on your terminal. Use **Microsoft sign-in** for Tiled if your usual
+Open the link printed on your terminal; it is already unlocked. The workstation password stays the
+same after a restart (`--new-password` replaces it), so open windows keep working. It keeps other
+accounts on the same computer from controlling the beamline through this port. Use **Microsoft sign-in** for Tiled if your usual
 cached Tiled session has expired. **Lock workstation** clears the local browser
 key; **Tiled logout** explicitly clears the user's cached Tiled session. Stop
 the process with Ctrl-C. `--port` changes the loopback port.
@@ -51,16 +56,65 @@ and `../../smi-tiled/src`. Place these two checkouts beside `smi-finch-vibes`.
 Neither sibling is launched. `build.sh` uses the lockfile-installed `node_modules`
 and built library in `../frontend` (`FINCH_FRONTEND` can override this).
 
+## Beamline addresses
+
+No EPICS address or IP is kept in this repository, and a test checks that. They are in Redis (db 3,
+`swaxsconfig:finch.addresses`), next to the camera settings. To set or change them, keep a file outside
+the repository and, from `browser/`, run `pixi run settings import FILE`. `pixi run settings export FILE`
+backs up the addresses, camera settings and calibrations. The Redis host name is in
+`acquire/shared_redis.py`; its password is read from the workstation.
+
+## Control and Analysis windows
+
+`/browser?window=control` and `/browser?window=analysis` show one side each; `/browser` alone keeps
+both on one page. The windows pass work to each other through the browser (`windows.js`): a finished
+scan in the queue history or under a bookmark opens in Analysis, and a scan that names its sample
+selects it in Control. It does not matter how a window was opened: middle-click **Control** or
+**Analysis**, choose **Use two windows**, or paste the address again. A new window takes the key from
+one that is already unlocked. They must be in the same browser. If no window shows the other side,
+opening a scan opens one.
+
+- **Status bar** (`StatusBar.jsx`, `acquire/beamline_status.py`): read-only. A reading that is missing
+  shows as unknown, never as a safe state. Click an item for details.
+- **Staff tools** adds worker open/close, autostart, reload, manual plan entry and settings for 30
+  minutes. It guards against accidents only; the server does not enforce it.
+- **Stop scan** keeps the data and drops the rest of the scan. **Abort scan** puts it back at the front
+  of the queue. Both pause it first, stop the queue and turn autostart off (QueueServer behaviour).
+- **Typed positions** go to the worker as `mv` for the piezo. For the Huber they are sent as the
+  distance to go (`mvr`), because the worker's Huber axes are laboratory coordinates and the
+  readback is the motor. Only the motor's own limits apply. Jogs are at most 10 mm or 1°.
+- **Beamline settings** refuse energy changes across 4 keV and WAXS arcs from 10° through 14°.
+- While the chamber pumps or vents, sample moves stay available (`motion_blocker`);
+  beamline settings wait.
+- **Beam marks** (`acquire/overlays.py`) are the camera's own overlays, the same ones Phoebus shows.
+  On-axis, the one shown overlay is the beam position for clicks, scans and bookmarks; with none or
+  several, clicking to move is refused. Adjusting one writes its ROI (overlays 1 to 4) or the overlay
+  itself, and is refused while a plan runs. No other beam position is kept.
+- **Zoom** (`acquire/ZoomView.jsx`): scroll or use the buttons, drag to move the view. The magnified
+  part is read from the camera at full resolution. Each camera keeps its own zoom.
+- **Shutter, chamber, Linkam, project** (`acquire/user_controls.py`): these need the profile's user
+  controls. Closing the shutter during a scan asks whether to stop the scan now or pause it after the
+  present step; it closes even if the scan cannot be stopped. Pump and vent run at once on an idle
+  queue, or join the queue followed by `queue_stop`.
+- **Quick shot** runs the same `count` as `%snaps`, `%snapw` and `%snapsw`, at once, and links to the run.
+- **Lighting** belongs to the large camera. The top-down one needs the worker device `oav2_acquire_time`.
+- The **top-down camera** shows the beam path (ROI1) and beam centre (ROI4). Clicks move X and Z once it
+  is calibrated: with **Staff tools** on, choose a stack, press **Calibrate**, and click a corner or
+  distinct spot. The stage steps X and Z, the spot is tracked, and the stage returns
+  (`acquire/top_calibration.py`). The result is saved with the camera settings, one per stack. If phi
+  turns by more than 1° clicks are refused until it is calibrated again. For a camera other than SMI's, add a `top_camera` section to
+  the camera settings with the same fields as `epics`.
+
 ## Acquire
 
-Open **Control** and choose **QueueServer**, **Experiment**, or **Camera**. RunEngine is inside QueueServer.
+Open **Control** and choose **Camera**, **Experiment**, or **QueueServer**. RunEngine is inside QueueServer.
 Hover over **Pin bookmarks** to preview shared samples, or click it to keep the panel open as you switch tools.
 These tools use the browser's FastAPI process, local password and existing
 `QSERVER_HTTP_SERVER_URI` / `QSERVER_HTTP_SERVER_API_KEY`. No Panel app,
 second port, separate acquisition interpreter or Tiled sign-in is involved.
 
-- **Experiment:** the guided `acquire_from_spec` builder uses the original
-  `smi-acquire` wizard and approximate geometry model. Choose transmission or grazing
+- **Experiment:** the guided `acquire_from_spec` builder (`acquire/scan_model.py`) and an approximate
+  geometry model (`acquire/q_range.py`). Choose transmission or grazing
   incidence and preview SAXS/WAXS angular, q, and d-spacing coverage. Select changes,
   configure points or energy regions, order nested axes, and review the event count
   and exact queue item. Geometry sliders do not set hardware. For manual plan
@@ -68,10 +122,11 @@ second port, separate acquisition interpreter or Tiled sign-in is involved.
   move the stage. Review the actual plan item and confirm
   **Add acquisition to queue**. A returned UID is a queue receipt. The shared
   queue's existing autostart setting determines whether processing starts.
-- **Camera:** displays direct CA/PVA frames and exposure readback. The tab reads
-  `--live-camera-config PATH`, then `BEAM_IMAGE_CONFIG`, then the installed
-  `~/smi-acquire/config/microscope.local.yaml`. That last path is only a YAML
-  file; Finch can use a copy elsewhere without the legacy application installed.
+- **Camera:** displays direct CA/PVA frames and exposure readback. Camera
+  settings and calibrations are shared by all workstations in Redis (db 3, `swaxsconfig:finch.cameras`;
+  the version before the last change is in `swaxsconfig:finch.cameras.previous`). The first start copies
+  them from `BEAM_IMAGE_CONFIG` or `~/smi-acquire/config/microscope.local.yaml`, which is then no longer
+  read. `--live-camera-config PATH` uses a file instead, for a test bench.
   The beam outline, XY/Z readbacks, marked positions and paths use display-pixel
   calibration. In **Move**, click for a preview; with reviewed piezo moves
   enabled, click again within one image pixel of that mark to confirm.
@@ -113,7 +168,7 @@ second port, separate acquisition interpreter or Tiled sign-in is involved.
   hardware; recall uses `load_sample` with its version and travel cap.
 - **QueueServer → RunEngine:** displays the running item, controls and console output.
   `--queue-controls` enables start, stop after current, cancel stop, pause,
-  resume and reviewed idle-worker reload. The **QueueServer** tile provides
+  resume and **Reload profile and permissions** (staff; closes the idle worker, re-reads the permissions file, reopens). The **QueueServer** tile provides
   the existing live console, history editor and autostart control.
 
 Hardware writes use named worker plans. To enable the **commissioned** camera
@@ -125,7 +180,7 @@ pixi run local-browser --exposure-device oav_acquire_time --piezo-jogs --huber-j
 
 `--click-move-max-um` defaults to 10,000 µm per axis (0 selects preview only).
 The worker still enforces its installed plan and motor limits. Bookmark recall
-requires `--bookmark-goto-max-um`. `pixi run local-browser --help`
+has no limit beyond the motor limits unless `--bookmark-goto-max-um` sets one. `pixi run local-browser --help`
 lists the single-axis jog and step options. A submitted immediate command is
 tracked separately from its eventual history result. If the acknowledgement is
 lost, check history; Finch does not retry the write.
@@ -180,14 +235,26 @@ to start again at the newest entries.
    **Select newest matching scans** takes a bounded selection across pages.
    Click a scan to select it; check additional scans for comparison. On analysis
    pages, use **Collapse scans** to reclaim the column, hover to preview it, or use **Pin scans** to keep it beside the current analysis tool.
-2. **Metadata**, **Primary** and **Baseline / Config** show the selected data.
-   The first selected UID is primary. Choose the stream explicitly for per-arc
+2. **Metadata → Run documents** opens the start and stop documents. Search by
+   key or value; with multiple scans selected, you can also show only differences.
+   **Metadata → Baseline / Config** compares baseline and configuration values.
+   The first selected UID is primary. In **Primary** or **Explore**, choose the stream for per-arc
    data. In **Explore**, click a scalar point to move the detector cursor.
    Detector previews are decimated in display coordinates; ROI statistics and
-   line profiles use the original pixel values. Draw rectangles with Plotly's
-   toolbar, name them, then compute. A draft doesn't replace a cached ROI until
-   you save definitions or compute. **Grid** pages through frames.
-3. **Process** uses smi-tiled's own stream and geometry resolution. The
+   line profiles use the original pixel values. Monochrome images default to log
+   color; grey pixels are nonpositive, missing or below the low display limit.
+   In **Inspect**, drag to zoom or Shift-drag for a line. In **Line profile**,
+   drag without Shift or click two endpoints. The floating panel can pin and
+   save profiles or **Calculate for all frames**. The waterfall overview shows
+   up to 24 evenly spaced frames; use pages to inspect every calculated curve.
+   **Intensity histogram** measures the displayed frame. Choose **Rectangle ROI**
+   and drag for a region histogram and statistics. **Compute ROI scalars** saves
+   per-frame statistics; **Calculate stack histogram** then pools valid pixels
+   into common intensity bins. Use the CSV buttons to save measurements. Close
+   the panel with Escape or reopen it from the image toolbar. A draft doesn't replace a cached ROI until
+   you save definitions or compute. Set **Image view → Grid** to page through frames.
+3. **Reduce** groups **Process**, **Collection**, **Export** and **Published reductions**.
+   **Process** uses smi-tiled's own stream and geometry resolution. The
     scalar/Explore stream selector does not override this. For **Transmission**
     and **Grazing incidence**, set bin counts and use the parameter editor for
    masks, line cuts, peak definitions and advanced kwargs. Batch processing uses
@@ -207,8 +274,9 @@ to start again at the newest entries.
 6. **Published reductions** shows how many publications your login can see for
    the first selected UID, including proposal-grouped results. Open it for the
    latest revision, or choose an earlier one by timestamp and revision ID.
-   Leave Frame blank for merged curves and maps; select a frame for detector
-   maps and radial profiles. Browsing does not replace your local Process result.
+   Use **Merged** or the same frame slider and map tools as in Process. Line
+   cuts use full-resolution data from the displayed revision and frame. There
+   is no raw stream to select on this page. Browsing does not replace your local Process result.
 
 ### Technique datasets in Process
 

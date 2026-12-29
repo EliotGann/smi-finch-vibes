@@ -1,7 +1,6 @@
 """Read microscope frames and maintain the calibrated SMI OAV PVA input."""
 
 import math
-from pathlib import Path
 from threading import Lock
 import time
 from typing import Literal
@@ -9,7 +8,10 @@ from typing import Literal
 import numpy as np
 from ophyd import EpicsSignal, EpicsSignalRO
 from pydantic import BaseModel, Field
-import yaml
+
+from .addresses import BOOK
+
+ROUTE = "Pva1:NDArrayPort"
 
 
 class EpicsConfig(BaseModel):
@@ -42,13 +44,18 @@ class Display(BaseModel):
 
 class AppConfig(BaseModel):
     epics: EpicsConfig
+    top_camera: EpicsConfig | None = None
     beam: Beam = Field(default_factory=Beam)
     calibration: Calibration = Field(default_factory=Calibration)
     ui: Display = Field(default_factory=Display)
 
 
-def load_config(path):
-    return AppConfig.model_validate(yaml.safe_load(Path(path).read_text()))
+def top_camera(config):
+    """The camera above the sample, set up like the beamline's on-axis one unless given separately."""
+    prefix = BOOK.get("top_camera")
+    if config.top_camera is None and prefix and config.epics.camera_prefix + ROUTE == BOOK.get("on_axis_route"):
+        return config.epics.model_copy(update={"camera_prefix": prefix})
+    return config.top_camera
 
 
 def stride_for_max_dim(width, height, maximum):
@@ -90,8 +97,8 @@ class CameraStream:
         if cfg.image_protocol == "pva":
             from p4p.client.thread import Context
 
-            if prefix == "XF:12IDC-BI{Cam:SAM}":
-                self.signals['route'] = EpicsSignal(prefix + 'Pva1:NDArrayPort', name='oav_pva_input', string=True)
+            if prefix + ROUTE == BOOK.get("on_axis_route"):
+                self.signals['route'] = EpicsSignal(prefix + ROUTE, name='oav_pva_input', string=True)
             self.ctx = Context("pva")
             self.subscription = self.ctx.monitor(
                 prefix + cfg.image_pv, self.receive, notify_disconnect=True

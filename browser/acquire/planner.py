@@ -1,15 +1,14 @@
-"""Read-only adapters for the original SMI acquisition wizard. No worker connection."""
+"""Checks a scan drafted on the Experiment page and shows its queue item. No worker connection."""
 
 from dataclasses import asdict
 import math
 from typing import Literal
 
 from pydantic import BaseModel, Field
-from smi_acquire import codegen, interview, registry
-from smi_acquire.q_range import (QRangeConfig, d_spacing_nm_range, detector_directional_ranges,
-                                 detector_ranges, waxs_center_allowed, waxs_tile_half_width_deg)
-from smi_acquire.spec import AxisSpec
-from smi_acquire.wizard import WizardState
+
+from . import q_range, scan_model
+from .q_range import waxs_center_allowed
+from .scan_model import KINDS, Axis
 
 
 class Coverage(BaseModel):
@@ -22,19 +21,14 @@ class Coverage(BaseModel):
 
 
 def coverage(settings: Coverage):
-    config = QRangeConfig(**settings.model_dump(exclude={'q'}))
-    rows = [dict(asdict(r), axis='radial') for r in detector_ranges(config, settings.q)]
-    rows.extend(asdict(r) for r in detector_directional_ranges(config, settings.q))
-    for row in rows:
-        row['d_nm'] = d_spacing_nm_range(row['q_low'], row['q_high'])
-    return dict(rows=rows, waxs_half_width=waxs_tile_half_width_deg())
+    s = settings
+    return dict(rows=q_range.coverage(s.q, s.energy_ev, s.saxs_distance_m, s.waxs_start_deg, s.waxs_end_deg, s.waxs_tiled),
+                waxs_half_width=q_range.waxs_half_width())
 
 
 def catalog():
-    return {kind.type: dict(label=kind.label, description=kind.blurb,
-                            fields=[asdict(f) for f in interview.axis_param_schema(kind.type)],
-                            defaults=interview.default_axis(kind.type).params)
-            for kind in registry.AXIS_KINDS}
+    return {name: dict(label=kind.label, description=kind.description, fields=[asdict(f) for f in kind.fields],
+                       defaults=kind.defaults()) for name, kind in KINDS.items()}
 
 
 class Draft(BaseModel):
@@ -61,11 +55,11 @@ def numbers(values):
 
 def parse_axis(row):
     kind = row['type']
-    if kind not in registry.AXIS_KIND_BY_TYPE:
+    if kind not in KINDS:
         raise ValueError('Unknown scan axis')
     params = row['params']
     clean = {}
-    for field in interview.axis_param_schema(kind):
+    for field in KINDS[kind].fields:
         value = params.get(field.key, field.default)
         if field.kind == 'floatlist':
             numbers(value)
@@ -94,39 +88,29 @@ def parse_axis(row):
         raise ValueError('Each axis needs at least one point.')
     if clean.get('device') == 'waxs.arc' and not all(map(waxs_center_allowed, clean['values'])):
         raise ValueError('WAXS arc centers from 10° through 14° are excluded.')
-    return AxisSpec(kind, clean)
+    return Axis(kind, clean)
 
 
 def preview(draft: Draft):
     axes = [parse_axis(row) for row in draft.axes]
-    if draft.align and draft.align not in registry.ALIGNMENT_ROUTINES:
+    if draft.align and draft.align not in scan_model.ALIGNMENT_ROUTINES:
         raise ValueError('Unknown alignment routine')
-    wizard = WizardState(geometry=draft.geometry, q=draft.q, axes=axes,
-                         exposure_s=draft.exposure, project_name=draft.project,
-                         scan_name=draft.scan_name, align_routine=draft.align, align_angle=draft.align_angle)
-    spec = wizard.to_spec()
-    spec.md = draft.md
-    spec.samples.rows = [{'name': draft.name}]
-    item = codegen.to_queueserver_item(spec)
-    payload = item['args'][0]
-    context = {}
-    for axis, wire, row in zip(axes, payload['axes'], draft.axes):
-        p = axis.params
-        # Translate the wizard fields the older queue translator leaves at worker defaults.
-        for key in ('settle', 'soak', 'first_soak', 'equilibration', 'snake'):
-            if key in p:
-                wire[key] = p[key]
-        if axis.type == 'temperature':
-            wire['heater'] = draft.heater
+    context = {}  # names the worker resolves to its own devices
+    for axis, row in zip(axes, draft.axes):
         if axis.type == 'spatial':
-            context.update(piezo_x=p['motor_object']+'.x', piezo_y=p['motor_object']+'.y')
+            stage = axis.params['motor_object']
+            context.update(piezo_x=stage + '.x', piezo_y=stage + '.y')
         if axis.type in ('potential', 'rh'):
             binding = row.get('binding', '').strip()
             if not binding:
                 raise ValueError(f'Enter the worker setter name for {axis.type}.')
             context['set_' + axis.type] = binding
-        if wire.get('flux_signal'):
-            context['flux_signal'] = wire.pop('flux_signal')
-    if context:
-        payload['context'] = context
-    return dict(item=item, events=spec.events_per_sample(), warnings=spec.order_warnings())
+        if axis.params.get('flux_reseek'):
+            context['flux_signal'] = 'xbpm2.sumX'
+    item = scan_model.queue_item(
+        name=draft.name, geometry=draft.geometry, q=draft.q, exposure=draft.exposure, axes=axes, project=draft.project,
+        title=draft.scan_name, md=draft.md, align=draft.align, align_angle=draft.align_angle, context=context)
+    for axis, wire in zip(axes, item['args'][0]['axes']):
+        if axis.type == 'temperature':
+            wire['heater'] = draft.heater
+    return dict(item=item, events=scan_model.events(axes), warnings=scan_model.order_warnings(axes))

@@ -68,6 +68,33 @@ def test_analysis_has_no_beamline_operations(monkeypatch):
     assert not attempts
 
 
+def test_stack_line_matches_single_frame_and_roi_histogram(workstation):
+    _, call, ws = workstation
+    source = dict(uid='fixture-a', stream='arc20', field='camera')
+    line = dict(line=[1.5, 1.5, 4.5, 1.5], width=3)
+    one = call('profile', **source, **line, index=2)
+    call('profile-stack', **source, **line)
+    stack = finish(call)
+    assert stack['frames'] == 3
+    page = call('profile-stack-page', **source, version=stack['version'], offset=1)
+    assert page['indices'] == [1, 2]
+    np.testing.assert_allclose(page['profiles'][1], one['y'])
+    csv = call('profile-stack-download', **source, version=stack['version']).decode().splitlines()
+    assert len(csv) == 4 and csv[0].startswith('frame,0.0,')
+    np.testing.assert_allclose(list(map(float, csv[-1].split(',')[1:])), one['y'])
+    roi = call('roi-frame', **source, index=0, roi=dict(name='corner', x=1,y=1,width=2,height=2))
+    assert roi['stats']['count'] == sum(roi['histogram']['y']) == 3
+    assert roi['stats']['sum'] == 334
+    region = dict(name='corner', x=1, y=1, width=2, height=2)
+    call('roi', **source, rois=[region])
+    finish(call)
+    call('roi-stack-histogram', **source, roi=region)
+    pooled = finish(call)
+    assert sum(pooled['histogram']['y']) == 11 and not pooled['failed']
+    ws.catalog = None  # The fixture catalog has no HTTP context to close.
+    ws.reset()
+
+
 def test_find_compare_explore_and_roi(workstation):
     client, call, ws = workstation
     assert client.get("/browser").is_success

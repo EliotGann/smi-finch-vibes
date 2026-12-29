@@ -73,8 +73,8 @@ export async function request(action, data = {}, signal) {
 }
 
 // Tag each reply with its inputs. A late response cannot replace another run or stream.
-export function useData(action, data, revision = 0, period = 0) {
-  const key = JSON.stringify([action, data, revision, period]);
+export function useData(action, data, revision = 0, period = 0, delay = 0) {
+  const key = JSON.stringify([action, data, revision, period, delay]);
   const identity = JSON.stringify([action, data]);
   const [state, set] = useState({});
   useEffect(() => {
@@ -91,7 +91,8 @@ export function useData(action, data, revision = 0, period = 0) {
         if (period && !controller.signal.aborted) timer = setTimeout(read, period);
       }
     }
-    read();
+    if (delay) timer = setTimeout(read, delay);
+    else read();
     return () => {
       controller.abort();
       clearTimeout(timer);
@@ -266,8 +267,8 @@ export function Select({ label, value, options, set }) {
   );
 }
 
-export function Tree({ name, value }) {
-  const [open, set] = useState(false);
+export function Tree({ name, value, expandedDepth = 0 }) {
+  const [open, set] = useState(expandedDepth > 0);
   if (value === null || typeof value !== 'object')
     return (
       <p>
@@ -276,11 +277,11 @@ export function Tree({ name, value }) {
       </p>
     );
   return (
-    <details onToggle={(e) => set(e.currentTarget.open)}>
+    <details open={open} onToggle={(e) => set(e.currentTarget.open)}>
       <summary>
         {name} ({Object.keys(value).length})
       </summary>
-      {open && Object.entries(value).map(([k, v]) => <Tree key={k} name={k} value={v} />)}
+      {open && Object.entries(value).map(([k, v]) => <Tree key={k} name={k} value={v} expandedDepth={expandedDepth - 1} />)}
     </details>
   );
 }

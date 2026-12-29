@@ -2,8 +2,9 @@
 
 import json
 import math
-from pathlib import Path
 import re
+
+from .shared_redis import redis_client
 
 
 def validate_request(spec):
@@ -71,7 +72,7 @@ class BookmarkView:
 
     @classmethod
     def live(cls):
-        client = redis_client()
+        client = redis_client(2)
 
         def read_many(keys):
             return [
@@ -126,21 +127,3 @@ class BookmarkView:
             mounted=magazine.get("measurement_holder_id"),
             missing=len(selected) - len(rows),
         )
-
-
-def redis_client():
-    from redis import Redis
-    from redis.backoff import NoBackoff
-    from redis.retry import Retry
-
-    return Redis(
-        host="xf12id2-smi-redis1.nsls2.bnl.gov",
-        port=6380,
-        db=2,
-        ssl=True,
-        password=Path("/etc/bluesky/redis.secret").read_text().strip(),
-        socket_timeout=2,
-        socket_connect_timeout=2,
-        max_connections=3,
-        retry=Retry(NoBackoff(), 0),
-    )

@@ -4,11 +4,11 @@ import hmac
 import os
 import threading
 from collections import OrderedDict
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from time import monotonic
 from concurrent.futures import CancelledError
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 from uuid import uuid4
 from zipfile import ZipFile
 
@@ -31,6 +31,8 @@ from smi_browser.data.masks import (
     xs_ys_to_normalized_mask,
 )
 from smi_tiled.defaults import load_mask_polygons
+from smi_tiled.image_tools import detector_line_profile, pixel_summary
+import numpy as np
 
 import science as sci
 import published
@@ -49,6 +51,7 @@ class Workstation:
         self.browse_runs = OrderedDict()
         self.results = {}
         self.workflow_result = None
+        self.profile_stack = None
         self.lock = threading.RLock()
         self.cancel = threading.Event()
         self.job = {"state": "idle"}
@@ -72,6 +75,9 @@ class Workstation:
         return browse
 
     def reset(self):
+        if self.profile_stack:
+            self.profile_stack['file'].close()
+            self.profile_stack = None
         self.browse_runs.clear()
         if self.catalog is not None:
             self.catalog.context.close()
@@ -249,9 +255,10 @@ class Workstation:
                 gridded=comp.gridded,
             )
         if action in (
-            'published-revisions', 'published-products', 'products', 'frame-curves',
+            'published-revisions', 'published-products', 'published-profile', 'products', 'frame-curves',
             'analysis-axes', 'analyze', 'calibrate', 'metadata', 'live', 'baseline',
-            'scalars', 'dynamic-mask', 'mask', 'mask-edit', 'profile', 'frame', 'roi', 'save-rois',
+            'scalars', 'dynamic-mask', 'mask', 'mask-edit', 'profile', 'profile-stack',
+            'profile-stack-page', 'profile-stack-download', 'roi-frame', 'roi-stack-histogram', 'frame', 'roi', 'save-rois',
         ):
             return self.run_action(action, data)
         raise HTTPException(404, 'Unknown analysis action')
@@ -618,6 +625,8 @@ class Workstation:
             return published.revisions(self.cat(), uid)
         if action == 'published-products':
             return published.products(self.cat(), uid, data['group'], data['revision'], data.get('frame'))
+        if action == 'published-profile':
+            return published.profile(self.cat(), uid, data)
         if action == "products":
             if not self.restore(uid):
                 raise ValueError("Process this scan first")
@@ -734,29 +743,65 @@ class Workstation:
                     for x, y, n, k in zip(xs, ys, names, kinds)
                 ],
             )
-        if action == "profile":
-            from scipy.ndimage import map_coordinates
-            import numpy as np
-
-            _, read = sci.reader(
+        if action in ('profile-stack-page', 'profile-stack-download'):
+            stack = self.profile_stack
+            if not stack or stack['source'] != (uid, stream, field) or stack['version'] != data['version']:
+                raise ValueError('This stack profile is no longer available; calculate it again')
+            if action == 'profile-stack-download':
+                return stack_csv(stack)
+            offset = int(data.get('offset', 0))
+            if not 0 <= offset < stack['frames']:
+                raise ValueError('Invalid waterfall page')
+            count = min(24, stack['frames'] - offset)
+            samples = len(stack['x'])
+            indices = (np.linspace(0, stack['frames']-1, min(24, stack['frames']), dtype=int)
+                       if data.get('overview') else range(offset, offset+count))
+            rows = []
+            for i in indices:
+                stack['file'].seek(int(i) * samples * np.dtype(np.float64).itemsize)
+                rows.append(np.fromfile(stack['file'], dtype=np.float64, count=samples))
+            return dict(x=stack['x'], profiles=rows, indices=list(indices), frames=stack['frames'])
+        if action in ('profile', 'profile-stack', 'roi-frame', 'roi-stack-histogram'):
+            n, read = sci.reader(
                 run, uid, stream, field, node=browse.detector(stream, field)
             )
-            a = read(int(data["index"]))
-            x0, y0, x1, y1 = map(float, data["line"])
-            width = int(data.get("width", 1))
-            length = np.hypot(x1 - x0, y1 - y0)
-            if not np.isfinite(length) or length <= 0 or not 1 <= width <= 100:
-                raise ValueError("Specify a nonzero line and width 1–100")
-            x = np.linspace(x0, x1, 200) - 0.5
-            y = np.linspace(y0, y1, 200) - 0.5
-            offsets = np.arange(width)[:, None] - (width - 1) / 2
-            intensity = map_coordinates(
-                a.astype(float),
-                [y + offsets * (x1 - x0) / length, x - offsets * (y1 - y0) / length],
-                order=1,
-                mode="nearest",
-            )
-            return dict(x=np.linspace(0, length, 200), y=np.nanmean(intensity, axis=0))
+            if action == 'roi-stack-histogram':
+                return self.start('ROI stack histogram', lambda progress: sci.roi_stack_histogram(
+                    read, n, uid, stream, field, data['roi'], self.cancel, progress))
+            if action == 'roi-frame':
+                image = read(int(data['index']))
+                if image.ndim != 2:
+                    raise ValueError('Select a monochrome detector for ROI statistics')
+                region, = roi_slices([data['roi']], image.shape)
+                return pixel_summary(image[region])
+            line, width = data['line'], data.get('width', 1)
+            if action == 'profile':
+                return detector_line_profile(read(int(data['index'])), line, width)
+
+            def stack_profiles(progress):
+                file = TemporaryFile()
+                try:
+                    for index in range(n):
+                        if index and self.cancel.wait(0.1):
+                            raise CancelledError()
+                        progress('Sampling detector line', index, n)
+                        profile = detector_line_profile(read(index), line, width)
+                        profile['y'].tofile(file)
+                    with self.lock:
+                        progress('Sampling detector line', n, n)
+                        if self.profile_stack:
+                            self.profile_stack['file'].close()
+                        file.flush()
+                        version = uuid4().hex
+                        self.profile_stack = dict(file=file, x=profile['x'], frames=n,
+                                                  source=(uid, stream, field), version=version)
+                        file = None  # ownership transferred to the workstation
+                    return dict(uid=uid, stream=stream, field=field, line=line, width=width, frames=n, version=version)
+                finally:
+                    if file is not None:
+                        file.close()
+
+            return self.start('Stack line profile', stack_profiles)
         if action == "frame":
             n, read = sci.reader(
                 run,
@@ -770,17 +815,7 @@ class Workstation:
             frame = read(index)
             display = sci.image_data(frame)
             if frame.ndim == 2 and data.get("statistics"):
-                import numpy as np
-
-                finite = frame[np.isfinite(frame)]
-                if finite.size:
-                    counts, edges = np.histogram(finite, bins=80)
-                    positive = finite[finite > 0]
-                    display.update(
-                        limits=[finite.min(), finite.max()],
-                        positive_min=positive.min() if positive.size else None,
-                        histogram=dict(x=(edges[:-1] + edges[1:]) / 2, y=counts),
-                    )
+                display.update(pixel_summary(frame))
             return dict(**display, index=index, count=n)
         if action == "roi":
             node = browse.detector(stream, field)
@@ -810,6 +845,22 @@ class Workstation:
             sci.ScanCache(uid).write_rois(stream, field, data["rois"], shape, {})
             return {}
         raise ValueError("Unknown action")
+
+
+def stack_csv(stack):
+    # Keep this immutable result alive during download, including if the next
+    # calculation replaces it. pread does not move the waterfall page cursor.
+    source = os.fdopen(os.dup(stack['file'].fileno()), 'rb')
+    row_bytes = len(stack['x']) * np.dtype(np.float64).itemsize
+
+    def rows():
+        with source:
+            yield 'frame,' + ','.join(map(str, stack['x'])) + '\n'
+            for i in range(stack['frames']):
+                values = np.frombuffer(os.pread(source.fileno(), row_bytes, i * row_bytes), dtype=np.float64)
+                yield str(i) + ',' + ','.join(str(v) if np.isfinite(v) else '' for v in values) + '\n'
+
+    return StreamingResponse(rows(), media_type='text/csv', background=BackgroundTask(source.close))
 
 
 def export_options(data):
@@ -885,7 +936,8 @@ def create_app(password, ws, *, assets_dir, beamline_routes=None, lifespan=None)
     @app.post("/api/{action}", dependencies=[Depends(authorize)])
     def api(action: str, data: dict = Body(...)):
         try:
-            with ws.lock:
+            # These touch no workstation state, so they never wait for a slow catalog request.
+            with nullcontext() if action in ("unlock", "cycles") else ws.lock:
                 value = ws.dispatch(action, data)
                 if isinstance(value, (FileResponse, StreamingResponse)):
                     return value

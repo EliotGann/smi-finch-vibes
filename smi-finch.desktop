@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=SMI Finch
+Comment=Control and Analysis windows for SMI users
+Exec=bash -ic /home/xf12id/agent/smi-finch-vibes/start-finch.sh
+Terminal=true
+Icon=applications-science
+Categories=Science;

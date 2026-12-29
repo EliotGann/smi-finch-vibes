@@ -36,6 +36,32 @@ class ArrayClient:
         return self[slice]
 
 
+def published_example(revision):
+    class Variable:
+        def __init__(self, dims, values):
+            self.dims = dims
+            self.values = np.asarray(values)
+            self.shape = self.values.shape
+
+        def read(self, slice=None):
+            if len(self.dims) == 3:
+                assert isinstance(slice[self.dims.index('frame')], int), 'Read only the requested detector frame'
+            return self.values if slice is None else self.values[slice]
+
+    q = Variable(('q',), np.arange(600))  # display is decimated; profiles must not be
+    chi = Variable(('chi',), [-1, 0, 1])
+    offset = 100 if revision == 'older-version' else 0
+    plane = q.values[:, None] + np.arange(3) + offset
+    return {
+        'merged_iq': {'q': q, 'I': Variable(('q',), q.values)},
+        'merged_qchi': {'q': q, 'chi': chi, 'intensity': Variable(('q','chi'), plane)},
+        'per_frame_iq': {'q': q, 'I': Variable(('frame','q'), np.stack([q.values, q.values + 1]))},
+        'per_frame_qchi': {'waxs': {'q': q, 'chi': chi, 'intensity':
+            Variable(('q','chi','frame'), np.stack([plane, plane + 10], axis=-1))}},
+        revision + '-product': {},
+    }
+
+
 class DataFrameClient:
     structure_family = "table"
 

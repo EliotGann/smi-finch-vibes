@@ -74,7 +74,6 @@ def test_click_preview_uses_legacy_display_pixels_and_stack_chi():
         dict(
             epics={"camera_prefix": "TEST:", "motors": {}},
             ui={"display_max_dim": 1280, "motor_units": "um"},
-            beam={"center_px": [525, 333]},
             calibration={
                 "matrix": [[-0.138, -0.0044], [0.0043, -0.1384]],
                 "huber_matrix": [[-138, -4.9], [4.2, -138.5]],
@@ -85,6 +84,7 @@ def test_click_preview_uses_legacy_display_pixels_and_stack_chi():
     cam.stream.grab_rgb.return_value = np.zeros((2472, 3296, 3), dtype=np.uint8)
     cam.pva = False
     assert cam.image().size == (1099, 824)
+    cam.beam_center = lambda: [525, 333]
     cam.read_chi = lambda stack: 90 if stack == "piezo" else 0
     piezo = cam.preview("piezo", 535, 333, 1099, 824)
     assert (piezo["dx"], piezo["dy"]) == pytest.approx((2.249175, -72.392055))

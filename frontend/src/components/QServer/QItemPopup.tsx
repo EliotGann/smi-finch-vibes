@@ -34,6 +34,7 @@ type QItemPopupProps = {
     isItemDeleteButtonVisible?: boolean;
     handleCopyItemClick?: (name: string, kwargs: ArbitraryKwargs) => void;
     isItemRunning?: boolean;
+    onOpenRun?: (uid: string) => void;
 };
 export default function QItemPopup({
     popupItem,
@@ -41,6 +42,7 @@ export default function QItemPopup({
     isItemDeleteButtonVisible = true,
     handleCopyItemClick,
     isItemRunning,
+    onOpenRun,
 }: QItemPopupProps) {
     const [isDeleteModeVisible, setIsDeleteModeVisibile] = useState(false);
     const [areResultsVisible, setAreResultsVisible] = useState(false);
@@ -166,7 +168,7 @@ export default function QItemPopup({
                 <Fragment>
                     {popupItem.kwargs &&
                         Object.keys(popupItem.kwargs).map((kwarg) => printParameter(kwarg))}
-                    {handleCopyClick && (
+                    {handleCopyItemClick && (
                         <div className="flex justify-center py-4">
                             <Button
                                 text="Copy Plan"
@@ -225,7 +227,15 @@ export default function QItemPopup({
                         <div>
                             <div>
                                 {result.run_uids.map((uid) => (
-                                    <p key={uid}>run: {uid}</p>
+                                    <div key={uid}>
+                                        <p>run: {uid}</p>
+                                        {onOpenRun && (
+                                            <Button
+                                                text="Open in Analysis"
+                                                cb={() => onOpenRun(uid)}
+                                            />
+                                        )}
+                                    </div>
                                 ))}
                             </div>
                             <div>

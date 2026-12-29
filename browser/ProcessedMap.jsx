@@ -43,8 +43,6 @@ export function FrameStrip({
   value,
   set,
   merged = true,
-  loading,
-  displayed,
   label = 'Frame',
 }) {
   if (!count) return null;
@@ -83,7 +81,6 @@ export function FrameStrip({
         }}
       />
       <span>/ {count - 1}</span>
-      {loading && <small>Loading · showing {displayed < 0 ? 'merged' : displayed}</small>}
     </div>
   );
 }
@@ -150,7 +147,7 @@ function ProfilePlot({ result, axis, label, description }) {
 
 // In cut mode take ownership of the plot rectangle before Plotly starts zooming.
 // Use the current (possibly zoomed) linear axes, including gaps in log color.
-function mapPointer(event) {
+export function mapPointer(event) {
   const plot = event.currentTarget.querySelector('.js-plotly-plot');
   const rect = plot?.querySelector('.nsewdrag')?.getBoundingClientRect();
   const layout = plot?._fullLayout;
@@ -207,13 +204,14 @@ export default function ProcessedMap({
     () => (log ? z.map((row) => row.map((v) => (v > 0 ? Math.log10(v) : null))) : z),
     [log, z],
   );
-  const profile = useData(line ? (source.version ? 'workflow-profile' : 'result-profile') : null, {
+  const profileAction = source.profileAction || (source.version ? 'workflow-profile' : 'result-profile');
+  const profile = useData(line ? profileAction : null, {
     ...source,
     line,
     width,
     tool,
     band,
-  });
+  }, 0, 0, profileAction === 'published-profile' ? 110 : 0);
   function pointerDown(e) {
     if (tool === 'Inspect' || e.button !== 0) return;
     const p = mapPointer(e);
@@ -339,8 +337,9 @@ export default function ProcessedMap({
                 ? 'Click to move or drag to average a band.'
                 : 'Drag across the map to draw a line.'}
             </small>
-            {aligned && bounds && onBand && rangeTool !== 'Peak range' && (
+            {aligned && onBand && rangeTool !== 'Peak range' && (
               <button
+                disabled={!bounds}
                 onClick={() =>
                   onBand(tool, { x0: bounds[0], x1: bounds[1], y0: bounds[0], y1: bounds[1] })
                 }

@@ -16,6 +16,9 @@ REQUESTS = {
 }
 
 
+ENDINGS = {"stop-plan": "re/stop", "abort-plan": "re/abort"}
+
+
 def available(status):
     if status.get("worker_environment_exists") is not True or (status.get("lock") or {}).get(
         "environment"
@@ -29,12 +32,12 @@ def available(status):
     if not status.get("running_item_uid"):
         return []
     if status.get("manager_state") == "paused" and status.get("re_state") == "paused":
-        return ["resume"]
+        return ["resume", *ENDINGS]
     if status.get("manager_state") != "executing_queue":
         return []
     actions = ["cancel-stop" if status.get("queue_stop_pending") else "stop-after"]
     if status.get("re_state") == "running":
-        actions.append("pause-immediate")
+        actions.extend(["pause-immediate", *ENDINGS])
         if not status.get("pause_pending"):
             actions.append("pause-deferred")
     return actions
@@ -57,6 +60,29 @@ class QueueControls:
             await asyncio.sleep(0.5)
         raise Refused("Timed out waiting for the worker; inspect status and console")
 
+    async def _end(self, action, uid):
+        """Pause if needed, then stop or abort the plan the operator was looking at."""
+        deadline = time.monotonic() + 60
+        status = await self.get("status")
+        if status.get("re_state") != "paused":
+            await self.post(*REQUESTS["pause-immediate"])
+            self.message = "Waiting for the scan to pause"
+        while True:
+            status = await self.get("status")
+            if status.get("running_item_uid") != uid:
+                raise Refused("The scan finished before it could be stopped")
+            if status.get("manager_state") == "paused" and status.get("re_state") == "paused":
+                break
+            if time.monotonic() > deadline:
+                raise Refused("The scan did not pause within 60 s. Check the console or ask staff")
+            await asyncio.sleep(0.5)
+        await self.post(ENDINGS[action], {})
+        self.message = (
+            "Scan stopped. Data so far are kept and the queue is stopped"
+            if action == "stop-plan"
+            else "Scan aborted. It is back at the front of the queue, which is stopped"
+        )
+
     async def run(self, action, expected):
         lock = self.commissioning.lock
         if lock.locked():
@@ -73,6 +99,10 @@ class QueueControls:
             self.message = f"{action}: requested"
             try:
                 if action == "reload":
+                    active = self.commissioning.chamber_active
+                    if active is not None and await active():
+                        raise Refused("The chamber is pumping or venting. Reloading would end that sequence")
+                    before = set((self.commissioning.caps or {}).get("plans", []))
                     await self.post("environment/close", {})
                     self.message = "Reload: waiting for worker to close"
                     closed = await self._wait(False)
@@ -82,11 +112,22 @@ class QueueControls:
                         raise Refused(
                             "Worker closed; autostart or lock changed. Review before opening."
                         )
+                    # Read the permissions file while no worker is open; the new one starts with them.
+                    problem = ""
+                    try:
+                        await self.post("permissions/reload", {})
+                    except (Rejected, OSError, ValueError) as exc:
+                        problem = f" Permissions were NOT reloaded ({exc}), so new plans may be missing."
                     await self.post("environment/open", {})
                     self.message = "Reload: waiting for worker startup"
                     await self._wait(True)
                     self.commissioning.caps = None
-                    self.message = "Worker reopened; refreshing allowed plans and devices"
+                    after = set((await self.commissioning.discover())["plans"])
+                    new = ", ".join(sorted(after - before)) if before else ""
+                    self.message = f"Profile reloaded: {len(after)} plans allowed." + (
+                        f" New: {new}." if new else "") + problem
+                elif action in ENDINGS:
+                    await self._end(action, expected)
                 else:
                     await self.post(*REQUESTS[action])
                     self.message = f"{action}: accepted; check manager and RunEngine state"

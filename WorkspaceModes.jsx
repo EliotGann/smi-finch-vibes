@@ -9,9 +9,14 @@ export default function WorkspaceModes({ current, change }) {
             {name}
           </strong>
         ) : (
-          <button key={name} onClick={() => change(name)}>
+          <a key={name} href={`/browser?window=${name.toLowerCase()}`} title="Middle-click for its own tab"
+            onClick={event => {
+              if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+              event.preventDefault();
+              change(name);
+            }}>
             {name}
-          </button>
+          </a>
         ),
       )}
     </nav>

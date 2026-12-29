@@ -6,35 +6,30 @@ import {
   ScanLine,
   FileText,
   ChartLine,
-  SlidersHorizontal,
-  Grid2X2,
   Settings2,
-  Layers,
-  Download,
   ListVideo,
   BookOpen,
   Aperture,
   Camera,
+  Thermometer,
 } from 'lucide-react';
 import { DerivedLogbook } from './logbook';
+import { borrowKey, onRequest, onUnlock, shareUnlock, openRun, openWindow, role, setShowing, showSample } from './windows';
+import { useStaff } from './staff';
 import { CatalogActivity, ErrorText, request, Select, Table, Tree, useData, useLive } from './ui';
 import { Baselines, Collection, Explore, Export, TiledExport, Published, Primary, Process } from './analysis';
 
 const Acquire = BEAMLINE_BUILD ? require('./acquire/app').default : null;
+const StatusBar = BEAMLINE_BUILD ? require('./StatusBar').default : null;
 
 const pages = [
-  ['Explore', ScanLine],
+  ['Explore', ScanLine, ['Explore', 'Grid']],
   ['Derived logbook', BookOpen],
-  ['Metadata', FileText],
+  ['Metadata', FileText, ['Run documents', 'Baseline / Config']],
   ['Primary', ChartLine],
-  ['Baseline / Config', SlidersHorizontal],
-  ['Grid', Grid2X2],
-  ['Process', Settings2],
-  ['Published reductions', ChartLine],
-  ['Collection', Layers],
-  ['Export', Download],
+  ['Reduce', Settings2, ['Process', 'Collection', 'Export', 'Published reductions']],
 ];
-const controls = BEAMLINE_BUILD ? [['QueueServer', ListVideo], ['Experiment', Aperture], ['Camera', Camera]] : [];
+const controls = BEAMLINE_BUILD ? [['Camera', Camera], ['Environment', Thermometer], ['Experiment', Aperture], ['QueueServer', ListVideo]] : [];
 
 function Catalog({ search, setSearch, uids, select, locked, rev, session }) {
   const user = session.result?.user;
@@ -456,33 +451,37 @@ function ScanResults({ filters, uids, select, locked }) {
 function Metadata({ uids, metadata, rev }) {
   const { result, error } = useData(uids.length > 1 ? 'metadata-list' : null, { uids }, rev);
   const [diff, setDiff] = useState(false);
-  if (uids.length < 2) return <Tree name="Run documents" value={metadata} />;
-  if (!result) return <p>{error || 'Loading comparison…'}</p>;
-  function flatten(obj, prefix = '', out = {}) {
+  const [search, setSearch] = useState('');
+  const term = search.trim().toLowerCase();
+  const compare = uids.length > 1;
+  function flatten(obj, prefix = '', out = Object.create(null)) {
     for (const [k, v] of Object.entries(obj || {})) {
       const path = prefix ? `${prefix}.${k}` : k;
-      if (v && typeof v === 'object' && !Array.isArray(v)) flatten(v, path, out);
+      if (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length) flatten(v, path, out);
       else out[path] = v;
     }
     return out;
   }
-  const records = uids.map((u) => flatten(result[u])),
-    keys = new Set(records.flatMap((r) => Object.keys(r)));
-  return (
-    <>
-      <label>
+  const showTable = compare || term !== '';
+  const records = showTable ? uids.map(u => flatten(compare ? result?.[u] : metadata)) : [];
+  const keys = [...new Set(records.flatMap(Object.keys))].filter(k => {
+    const values = records.map(r => JSON.stringify(r[k]));
+    return (!compare || !diff || new Set(values).size > 1) &&
+      (k.toLowerCase().includes(term) || values.some(v => v?.toLowerCase().includes(term)));
+  });
+  return <>
+      <label>Search run documents <input type="search" value={search} placeholder="Key or value…"
+        onChange={e => setSearch(e.target.value)} /></label>
+      {compare && <label>
         <input type="checkbox" checked={diff} onChange={(e) => setDiff(e.target.checked)} />
         Differing metadata only
-      </label>
-      <Table
-        rows={[...keys]
-          .filter((k) => !diff || new Set(records.map((r) => JSON.stringify(r[k]))).size > 1)
-          .map((k) =>
-            Object.fromEntries([['field', k], ...uids.map((u, i) => [u, records[i][k]])]),
-          )}
-      />
-    </>
-  );
+      </label>}
+      {compare && !result ? <p>{error || 'Loading comparison…'}</p> : !showTable ?
+        <Tree name="Run documents" value={metadata} expandedDepth={2} /> :
+        keys.length ? <Table key={`${term}/${diff}`} rows={keys.map(k => Object.fromEntries([
+          ['field', k], ...uids.map((u,i) => [compare ? u : 'value', records[i][k]])
+        ]))} /> : <p>No matching fields.</p>}
+  </>;
 }
 
 function SidePanel({ id, label, defaultPinned = false, hidden, summary, children }) {
@@ -557,7 +556,9 @@ function SidePanel({ id, label, defaultPinned = false, hidden, summary, children
 
 function Workspace({ lock }) {
   const [bookmarkSlot, setBookmarkSlot] = useState(null);
-  const [page, setPage] = useState(() => BEAMLINE_BUILD && window.location.hash === '#experiment' ? 'Experiment' : 'Explore'),
+  const [staff, toggleStaff] = useStaff();
+  const [page, setPage] = useState(() => !BEAMLINE_BUILD || role === 'analysis' ? 'Explore'
+    : window.location.hash === '#experiment' ? 'Experiment' : role === 'control' ? 'Camera' : 'Explore'),
     [inspect, showInspector] = useState(false);
   const [search, setSearch] = useState({ filters: [], page: 0 }),
     [uids, setUids] = useState([]),
@@ -693,28 +694,70 @@ function Workspace({ lock }) {
     }
   }
   const control = controls.some(([name]) => name === page);
+  const section = pages.find(([name, , views]) => (views || [name]).includes(page));
+  const sectionName = section?.[0];
   const lastAnalysis = useRef('Explore');
+  const lastView = useRef({});
   function changePage(p) {
-    if (pages.some(([name]) => name === p)) lastAnalysis.current = p;
+    const destination = pages.find(([name, , views]) => (views || [name]).includes(p));
+    if (destination) {
+      lastAnalysis.current = p;
+      lastView.current[destination[0]] = p;
+    }
     setPage(p);
     if (p !== 'Explore') setLive(false);
   }
+  useEffect(() => {
+    if (role === 'control') return;
+    const show = (id) => {
+      select([id]);
+      changePage('Explore');
+      setLive(false);
+    };
+    const follow = () => {
+      changePage('Explore');
+      setLive(true);
+    };
+    const stops = [onRequest('analysis', 'open-run', show), onRequest('analysis', 'follow', follow)];
+    const run = window.location.hash.match(/^#run=(.+)$/)?.[1];
+    if (run) show(decodeURIComponent(run));
+    if (window.location.hash === '#follow') follow();
+    if (run || window.location.hash === '#follow')
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    return () => stops.forEach((stop) => stop());
+  }, []);
+  useEffect(() => setShowing(control ? 'control' : 'analysis'), [control]);
+  const sampleId = meta.result?.metadata?.start?.sample_id;
   return (
     <>
       <FinchHeader
-        title="SMI Finch"
+        title={{ control: 'SMI Control', analysis: 'SMI Analysis', both: 'SMI Finch' }[role]}
         logoUrl=""
         rightSlot={
           <>
-            <WorkspaceModes current={control ? 'Control' : 'Analysis'}
-              change={mode => changePage(mode === 'Control' ? 'QueueServer' : lastAnalysis.current)} />
+            {role === 'both' ? <WorkspaceModes current={control ? 'Control' : 'Analysis'}
+              change={mode => changePage(mode === 'Control' ? 'Camera' : lastAnalysis.current)} /> : null}
+            {!BEAMLINE_BUILD ? null : role === 'both' ? <button className="other-window"
+                title="Analysis opens in a new window and this one becomes Control"
+                onClick={() => {
+                  openWindow('analysis');
+                  window.location.search = '?window=control';
+                }}>Use two windows</button> :
+              <button className="other-window" onClick={() => openWindow(role === 'control' ? 'analysis' : 'control')}>
+                Open {role === 'control' ? 'Analysis' : 'Control'} window
+              </button>}
             <div className="header-actions">
+              {BEAMLINE_BUILD && role !== 'analysis' && <button className="staff-switch" aria-pressed={staff} onClick={toggleStaff}>
+                {staff ? 'Hide staff tools' : 'Staff tools'}
+              </button>}
+              {role !== 'control' && <>
               <button className="refresh-data" onClick={() => refresh((n) => n + 1)}>
                 Refresh data
               </button>
               <button aria-expanded={inspect} onClick={() => showInspector(!inspect)}>
                 {inspect ? 'Hide' : 'Show'} inspector
               </button>
+              </>}
               {session.result && !session.result.user && !challenge && (
                 <>
                   <span>Tiled sign-in required</span>
@@ -747,19 +790,20 @@ function Workspace({ lock }) {
                   <button onClick={lock}>Lock workstation</button>
                 </div>
               </details>
-              <button
+              {role !== 'control' && <button
                 disabled={!search.ready}
                 onClick={() => {
-                  setPage('Explore');
+                  changePage('Explore');
                   setLive(!live);
                 }}
               >
                 {live ? 'Stop following' : 'Follow newest scan'}
-              </button>
+              </button>}
             </div>
           </>
         }
       />
+      {BEAMLINE_BUILD && <StatusBar navigate={role === 'analysis' ? null : changePage} />}
       <CatalogActivity />
       {challenge && (
         <p>
@@ -818,8 +862,8 @@ function Workspace({ lock }) {
       <ErrorText value={failure || session.error || meta.error || data.error} />
       <div className="workspace">
         <div className="workspace-rail">
-        {BEAMLINE_BUILD && <div ref={setBookmarkSlot} />}
-        <SidePanel id="scan-panel" label="scans" defaultPinned hidden={control || page === 'Derived logbook'} summary={<>
+        {BEAMLINE_BUILD && role !== 'analysis' && <div ref={setBookmarkSlot} />}
+        {role !== 'control' && <SidePanel id="scan-panel" label="scans" defaultPinned hidden={control || page === 'Derived logbook'} summary={<>
             <span>{uids.length} selected</span>
             {uid && (
               <small title={uid}>
@@ -842,27 +886,33 @@ function Workspace({ lock }) {
               locked={live}
               rev={revision}
             />
-        </SidePanel>
+        </SidePanel>}
         <nav className="page-rail" aria-label={control ? 'Control tools' : 'Analysis tools'}>
-          {(control ? controls : pages).map(([name, Icon]) => (
+          {(control ? controls : pages).map(([name, Icon, views]) => (
             <button
               key={name}
-              aria-current={page === name ? 'page' : undefined}
-              onClick={() => changePage(name)}
+              aria-current={(control ? page : sectionName) === name ? 'page' : undefined}
+              onClick={() => changePage(lastView.current[name] || views?.[0] || name)}
             >
               <Icon size={18} aria-hidden="true" />
               {name}
-              {name === 'Published reductions' && publications.result?.length > 0 && ` (${publications.result.length})`}
             </button>
           ))}
         </nav>
         </div>
-        {BEAMLINE_BUILD && control ? <Acquire page={page} navigate={changePage} SidePanel={SidePanel} bookmarkSlot={bookmarkSlot} /> : <main>
-          <h2>{page}</h2>
+        {BEAMLINE_BUILD && control ? <Acquire page={page} navigate={changePage} SidePanel={SidePanel} bookmarkSlot={bookmarkSlot} staff={staff} openRun={openRun} /> : <main>
+          <h2>{sectionName}</h2>
+          {sectionName === 'Explore' ? <Select label="Image view" options={['Single image', 'Grid']}
+            value={page === 'Grid' ? 'Grid' : 'Single image'} set={value => changePage(value === 'Grid' ? 'Grid' : 'Explore')} /> :
+            section?.[2] && <nav aria-label={`${sectionName} views`}>
+              {section[2].map(view => <button key={view} aria-current={page === view ? 'page' : undefined}
+                onClick={() => changePage(view)}>{view}{view === 'Published reductions' && publications.result?.length > 0 && ` (${publications.result.length})`}</button>)}
+            </nav>}
           {!control && page !== 'Derived logbook' && uid && (
             <p>
               {uid} · {uids.length} selected{' '}
-              {streams.length > 0 && (
+              {BEAMLINE_BUILD && sampleId && <button onClick={() => showSample(sampleId)}>Show sample in Control</button>}
+              {(needs || page === 'Export') && streams.length > 0 && (
                 <Select
                   label="Stream"
                   options={streams}
@@ -883,7 +933,7 @@ function Workspace({ lock }) {
             <p>Select a scan in the Scans panel.</p>
           ) : (
             <>
-              {page === 'Metadata' && (
+              {page === 'Run documents' && (
                 <Metadata uids={uids} metadata={meta.result?.metadata || {}} rev={revision} />
               )}
               {page === 'Primary' && (
@@ -917,6 +967,7 @@ function Workspace({ lock }) {
                   rev={liveRev}
                   start={start}
                   savedRois={data.result?.rois}
+                  job={job}
                   masks={masks}
                   setMasks={setMasks}
                   notify={notify}
@@ -950,7 +1001,7 @@ function Workspace({ lock }) {
                         ? list
                         : [...list, { uid: u, label: u, pin: false }],
                     );
-                    setPage('Collection');
+                    changePage('Collection');
                   }}
                 />
               )}
@@ -983,13 +1034,27 @@ function Workspace({ lock }) {
 function App() {
   const [unlocked, set] = useState(false),
     [password, pw] = useState(''),
-    [error, fail] = useState('');
+    [error, fail] = useState(''),
+    [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (sessionStorage.getItem('smi.local'))
-      request('unlock')
-        .then(() => set(true))
-        .catch(() => sessionStorage.removeItem('smi.local'));
+    if (unlocked) return;
+    return onUnlock((key) => {
+      sessionStorage.setItem('smi.local', key);
+      request('unlock').then(() => set(true)).catch(() => sessionStorage.removeItem('smi.local'));
+    });
+  }, [unlocked]);
+  useEffect(() => {
+    borrowKey().then(() => {
+      if (sessionStorage.getItem('smi.local'))
+        return request('unlock')
+          .then(() => set(true))
+          .catch(() => sessionStorage.removeItem('smi.local'));
+    });
   }, []);
+  useEffect(() => {
+    if (unlocked) sessionStorage.setItem('smi.unlocked', 'yes');
+    else sessionStorage.removeItem('smi.unlocked');
+  }, [unlocked]);
   if (unlocked)
     return (
       <Workspace
@@ -1006,15 +1071,19 @@ function App() {
       <form
         onSubmit={async (e) => {
           e.preventDefault();
-          sessionStorage.setItem('smi.local', password);
+          sessionStorage.setItem('smi.local', password.trim());
+          setBusy(true);
           try {
             await request('unlock');
             pw('');
             fail('');
+            shareUnlock();
             set(true);
           } catch (err) {
             sessionStorage.removeItem('smi.local');
             fail(err.message);
+          } finally {
+            setBusy(false);
           }
         }}
       >
@@ -1022,7 +1091,7 @@ function App() {
           Workstation password{' '}
           <input type="password" required value={password} onChange={(e) => pw(e.target.value)} />
         </label>
-        <button>Unlock</button>
+        <button disabled={busy}>{busy ? 'Unlocking…' : 'Unlock'}</button>
         <ErrorText value={error} />
       </form>
     </main>

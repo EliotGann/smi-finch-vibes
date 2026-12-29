@@ -14,7 +14,7 @@ import httpx
 import uvicorn
 import qserver
 
-from examples import fixture_app
+from examples import fixture_app, published_example
 
 
 def until(check, timeout=20):
@@ -114,8 +114,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
     import published
     rows = [dict(group=[], revision=k, timestamp=t) for k, t in [('latest-version', '2026-12-03'), ('older-version', '2026-12-02')]]
     monkeypatch.setattr(published, 'revisions', lambda catalog, uid: rows)
-    monkeypatch.setattr(published, 'products', lambda catalog, uid, group, revision, frame: dict(
-        frames=1, maps={}, curves={}, derived={}, metadata={}, products=[revision + '-product']))
+    monkeypatch.setattr(published, '_revision', lambda catalog, uid, group, revision: (published_example(revision), {}))
     queue_requests = []
     queued_items = []
     immediate_items = []
@@ -210,7 +209,14 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
     service.camera.preview.side_effect = camera_preview
     monkeypatch.setattr('acquire.service.microscope_status',lambda _: dict(shutter='Open',attenuation=12.5,
         pose=dict(piezo_x=100,piezo_y=50,piezo_chi=0,stage_chi=0),center=[64,48],beam_size=[7,3],
-        size=[128,96],matrix=[[1,0],[0,1]],units='um',max_points=1000))
+        size=[128,96],matrix=[[1,0],[0,1]],units='um',max_points=1000,
+        overlays=[dict(n=4, name='Beam', shown=True, center=[64,48], size=[7,3], pixels=[7,3])]))
+    monkeypatch.setattr('acquire.service.beamline_status', lambda store: dict(
+        ring_current=400., ring_mode='Operations', beam_monitor=55., energy=16100., attenuation=12.5, waxs_arc=0.,
+        shutters=dict(front_end='open', photon='closed', fast='open'),
+        chamber=dict(state='pumped', pressure=.002), detectors=dict(saxs='Idle', waxs='Acquire'),
+        scan=None, proposal='pass-123', project='film', timestamp=0))
+    monkeypatch.setattr(service, 'get_top', lambda: service.camera)
     records={'schema_version':1,'magazine':{'holder_ids':['h','other'],'measurement_holder_id':'h'},
              'holder:h':{'id':'h','name':'Fixture bar','sample_ids':['s']},
              'holder:other':{'id':'other','name':'Second bar','sample_ids':['a']},
@@ -226,7 +232,8 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
     fixture_search = sci.tb.fetch_page_fast
 
     def delayed_search(*args, **kwargs):
-        searches.append((kwargs['offset'], kwargs['limit']))
+        if not any(f[1] in ('sample_id', 'sample_name') for f in args[1]):
+            searches.append((kwargs['offset'], kwargs['limit']))
         assert release_search.wait(20)
         if not any(f[1] == 'data_session' for f in args[1]):
             offset, limit = kwargs['offset'], kwargs['limit']
@@ -258,7 +265,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
         def click(text):
             until(
                 lambda: js(
-                    'const b=[...document.querySelectorAll("button")].find(b=>(b.textContent===arguments[0] || b.getAttribute("aria-label")===arguments[0])&&!b.disabled);if(!b)return false;b.click();return true;',
+                    'const b=[...document.querySelectorAll("button, .workspace-modes a")].find(b=>(b.textContent.trim()===arguments[0] || b.getAttribute("aria-label")===arguments[0])&&!b.disabled);if(!b)return false;b.click();return true;',
                     text,
                 )
             )
@@ -268,6 +275,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
 
         try:
             until(lambda: server.started)
+            firefox("SetWindowRect", {"width": 1600, "height": 1200})
             firefox("Navigate", {"url": f"http://127.0.0.1:{port}/browser"})
             js(
                 'window.addEventListener("error",e=>document.body.dataset.lastError=e.message);'
@@ -299,9 +307,15 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             until(lambda: contains('fixture task'))
             assert js('return document.querySelectorAll(".logbook-scroll tbody tr").length === 105 && document.querySelector(".logbook-scroll").scrollTop > 0')
             click('Control')
+            until(lambda: contains('Cameras and sample position'))
+            click('QueueServer')
             def in_queue(script):
                 return js('const doc=document.querySelector("iframe")?.contentDocument;' + script)
 
+            until(lambda: in_queue('return [...doc?.querySelectorAll("[role=tab]") || []].map(b=>b.textContent).join()') == 'Queue,RunEngine,History')
+            assert in_queue('return ![...doc.querySelectorAll("button")].some(b=>b.textContent==="Close worker environment");')
+            js('document.querySelector(".staff-switch").click()')
+            firefox('AcceptAlert', {})
             until(lambda: in_queue('return doc?.querySelector("[role=tab][aria-selected=true]")?.textContent === "Add Item";'))
             assert in_queue('return [...doc.querySelectorAll("button")].find(b=>b.textContent==="Close worker environment").disabled;')
             assert in_queue('''const frame=document.querySelector("iframe"), main=doc.querySelector(".queue-layout");
@@ -372,7 +386,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             in_queue('[...doc.querySelectorAll("button")].find(b=>b.textContent==="Confirm close").click();')
             until(lambda: ('POST', '/api/environment/close') in queue_requests)
             until(lambda: in_queue('return doc.body.innerText.includes("Worker environment closed.");'))
-            assert js('return [...document.querySelectorAll(".page-rail button")].map(b => b.textContent)') == ['QueueServer', 'Experiment', 'Camera']
+            assert js('return [...document.querySelectorAll(".page-rail button")].map(b => b.textContent)') == ['Camera', 'Environment', 'Experiment', 'QueueServer']
             def tile_above_tools(panel):
                 return js('''const tile=document.querySelector(`[aria-controls="${arguments[0]}"]`).getBoundingClientRect();
                     const rail=document.querySelector('.page-rail').getBoundingClientRect();
@@ -448,7 +462,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             until(lambda: js('return !!document.querySelector(".scope-frame img")?.naturalWidth'))
             def tap(offset=2):
                 js('''const img=document.querySelector('.scope-frame img'), r=img.getBoundingClientRect();
-                      img.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1,clientX:r.left+r.width/2+arguments[0],clientY:r.top+r.height/2}));''', offset)
+                      img.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1,clientX:r.left+r.width/2+arguments[0]*r.width/img.naturalWidth,clientY:r.top+r.height/2}));''', offset)
             tap()
             until(lambda: js('return !!document.querySelector(".move-mark")'))
             assert not immediate_items
@@ -494,15 +508,12 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
                 js(f'{selector}.click()',prefix)
                 assert 'shared queue' in firefox('GetAlertText', {})['value']
                 firefox('AcceptAlert', {})
-            for shutter in ('shopen', 'shclose'):
-                confirm_queue('Queue '+shutter)
-                until(lambda: queued_items[-1]['name']==shutter)
             for mode,plan in [('Line X','scan'),('Grid','grid_scan'),('Sample points','count')]:
                 js('const s=document.querySelector(".microscope select");s.value=arguments[0];s.dispatchEvent(new Event("change",{bubbles:true}));',mode)
                 until(lambda: js('return !!document.querySelector(".scan-footprint polygon")'))
                 confirm_queue('Queue '+{'Grid':'grid','Line X':'line','Sample points':'sample counts'}[mode])
                 until(lambda:queued_items[-1]['name']==plan)
-                assert queued_items[-2]['name']=='load_sample' and queued_items[-1]['kwargs']['md']=={'sample_name':'Film XY'}
+                assert queued_items[-2]['name']=='load_sample' and queued_items[-1]['kwargs']['md']=={'sample_name':'Film XY','sample_id':'s','holder_id':'h'}
             click('Experiment')
             js('document.querySelector("[aria-controls=bookmark-panel]").click();')
             until(lambda: js('return ![...document.querySelectorAll("button")].find(b=>b.textContent==="Move to now…").disabled'))
@@ -512,14 +523,14 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             assert len(immediate_items) == before_recall and contains('Interactive scan builder')
             js('[...document.querySelectorAll("button")].find(b=>b.textContent==="Move to now…").click()')
             firefox('AcceptAlert', {})
-            until(lambda: contains('On-axis camera') and len(immediate_items) == before_recall+1)
+            until(lambda: contains('Cameras and sample position') and len(immediate_items) == before_recall+1)
             assert immediate_items[-1]['name'] == 'load_sample' and immediate_items[-1]['args'] == ['h','s',1.,10]
             click('Analysis')
             click('Explore')
             assert not contains("Microsoft sign-in") and not contains("Tiled logout")
             assert js("""return document.querySelector('header .workspace-modes [aria-current]').textContent==='Analysis'
-                && document.querySelectorAll('.page-rail button svg').length===10
-                && document.querySelector('.workspace-modes button').textContent==='Control'
+                && document.querySelectorAll('.page-rail button svg').length===5
+                && document.querySelector('.workspace-modes a').textContent.trim()==='Control'
                 && document.querySelector('.scan-sidebar').getBoundingClientRect().right <= document.querySelector('.workspace main').getBoundingClientRect().left;""")
             until(lambda: contains('25 of 503 runs loaded'))
             js('document.querySelector("button.scan").click()')
@@ -641,15 +652,60 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             assert js('return !document.querySelector("#scan-panel").hidden')
             assert len(searches) == prior_searches
             until(lambda: js('return document.querySelector(".js-plotly-plot")!==null'))
+            click('Metadata')
+            assert not js('return [...document.querySelectorAll("main label")].some(l=>l.textContent.trim().startsWith("Stream"))')
+            js('''const input=document.querySelector('main input[type=search]');
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'film');
+                input.dispatchEvent(new Event('input',{bubbles:true}));''')
+            until(lambda: contains('start.project_name') and not contains('start.data_session'))
             click('Baseline / Config')
             until(lambda: contains("temperature"))
             click('Explore')
             until(lambda: contains("12 × 16 pixels"))
             assert js('return document.querySelector(".image-overlay").hidden')
+            def image_gesture(shift=False):
+                x,y,w,h = js('''const el=document.querySelector('.gesture-canvas .nsewdrag');
+                    el.scrollIntoView({block:'center'});
+                    const r=el.getBoundingClientRect(); return [r.left,r.top,r.width,r.height]''')
+                mouse = [dict(type='pointerMove', x=int(x+w*.25), y=int(y+h*.35)), dict(type='pointerDown', button=0),
+                         dict(type='pointerMove',x=int(x+w*.72),y=int(y+h*.65),duration=100),dict(type='pointerUp',button=0)]
+                actions=[dict(type='pointer',id='mouse',parameters={'pointerType':'mouse'},actions=mouse)]
+                if shift:
+                    actions.append(dict(type='key',id='keyboard',actions=[dict(type='keyDown',value='\ue008'),dict(type='pause'),dict(type='pause'),dict(type='keyUp',value='\ue008')]))
+                firefox('PerformActions', {'actions':actions})
+
+            until(lambda: js('return !!document.querySelector(".gesture-canvas .nsewdrag")'))
+            range_before = js('return document.querySelector(".detector-plot").wrappedJSObject._fullLayout.xaxis.range')
+            image_gesture(shift=True)
+            until(lambda: contains('Save profile CSV'))
+            assert js('return document.querySelector(".detector-plot").wrappedJSObject._fullLayout.xaxis.range') == range_before
+            click('Calculate for all frames')
+            until(lambda: contains('3 calculated') and contains('Stack waterfall'))
+            click('Close image tool')
+            # Shift is momentary: the next unmodified drag in Inspect zooms.
+            image_gesture()
+            until(lambda: js('return document.querySelector(".detector-plot").wrappedJSObject._fullLayout.xaxis.range') != range_before)
+            assert choose('Image tool','Line profile')
+            zoomed = js('return document.querySelector(".detector-plot").wrappedJSObject._fullLayout.xaxis.range')
+            image_gesture()
+            until(lambda: contains('Save profile CSV'))
+            assert js('return document.querySelector(".detector-plot").wrappedJSObject._fullLayout.xaxis.range') == zoomed
+            click('Close image tool')
+            assert choose('Image tool','Rectangle ROI')
+            image_gesture()
+            until(lambda: contains('Save histogram CSV') and contains('ROI 1 · frame'))
+            click('Compute ROI scalars')
+            until(lambda: contains('Save stack statistics CSV'))
+            click('Calculate stack histogram')
+            until(lambda: contains('Save stack histogram CSV'))
+            click('Close image tool')
             click("ROIs")
             until(lambda: contains("Compute ROI scalars"))
             click("Close")
-            click('Grid')
+            assert choose('Image view', 'Grid')
+            log_input = '''[...document.querySelectorAll('.image-toolbar label')].find(l=>l.textContent.includes('Log color')).querySelector('input')'''
+            assert js(f'return {log_input}.checked;')
+            js(f'{log_input}.click();')  # test manual limits in linear counts
             until(lambda: contains("12 × 16 pixels"))
             js(
                 'const s=[...document.querySelectorAll("label")].find(l=>l.textContent.startsWith("Images per page")).querySelector("select");s.value="2";s.dispatchEvent(new Event("change",{bubbles:true}))'
@@ -667,6 +723,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
                     'return [...document.querySelectorAll(".detector-plot")].every(p=>Math.abs(p.wrappedJSObject.data[0].zmin-50)<1)'
                 )
             )
+            assert js('const p=document.querySelector(".detector-plot").wrappedJSObject; return p.data[0].z[0][1]===null && p.layout.plot_bgcolor==="#999";')
             js(
                 'const w=window.wrappedJSObject;w.Plotly.relayout(document.querySelector(".detector-plot").wrappedJSObject,w.JSON.parse(arguments[0]))',
                 json.dumps({"xaxis.range": [2, 6], "yaxis.range": [3, 7]}),
@@ -677,7 +734,8 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
                     return axes.every(a=>Math.abs(a.xaxis.range[0]-2)<0.001 && Math.abs(a.yaxis.range[1]-7)<0.001);"""
                 )
             )
-            click('Process')
+            click('Reduce')
+            assert contains('Process')
             # Simulate a pre-workflow Python process serving the rebuilt JS bundle.
             with monkeypatch.context() as old:
                 old.setattr(ws, 'workflow_action', ws.run_action)
@@ -762,8 +820,17 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             click("Unpin")
             click("Published reductions (2)")
             until(lambda: contains("latest-version-product"))
+            assert not js('return [...document.querySelectorAll("main label")].some(el => el.textContent.trim().startsWith("Stream") && el.querySelector("select"))')
+            click('Next frame')
+            until(lambda: contains('waxs') and js('return document.querySelector(".map-heading h3")?.textContent === "waxs"'))
+            click('Next frame')
+            click('Horizontal')
+            until(lambda: js('''const trace=document.querySelector('.profile-plot .js-plotly-plot')?.wrappedJSObject.data?.[0];
+                return trace?.x.length===600 && trace.y[0]===11;'''))
+            assert not contains('Add to recipe')
             assert choose('Published revision', 'older-version')
             until(lambda: contains("older-version-product"))
+            assert js('return document.querySelector("[aria-label=\\"Frame slider\\"]").value') == '-1'
             click("Export")
             until(lambda: contains("Publish to Tiled"))
             assert contains("smi/processed/fixture-a")

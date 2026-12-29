@@ -44,11 +44,11 @@ def test_attenuation_uses_feedback_not_setpoints(monkeypatch, bad_foil, expected
 
     def batch(pvs, **kwargs):
         values = {pv: "Not Open" for pv in pvs}
-        values["XF:12ID:m65.RBV"] = "8.0"
-        values["XF:12IDA-PPS:2{PSh}Pos-Sts"] = "Open"
-        values["XF:12IDC-OP:2{Fltr:1-3}Pos-Sts"] = "Open"
+        values["sim:bragg"] = "8.0"
+        values["sim:photon"] = "Open"
+        values["sim:foil:1-3"] = "Open"
         if bad_foil:
-            values["XF:12IDC-OP:2{Fltr:2-12}Pos-Sts"] = None
+            values["sim:foil:2-12"] = None
         return [values[pv] for pv in pvs]
 
     def factor(foils, energy):

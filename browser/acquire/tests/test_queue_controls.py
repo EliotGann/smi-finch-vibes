@@ -36,7 +36,7 @@ def test_pause_resume_preserves_item_and_queue(pause):
         await run("start", sim.state["queue_revision"])
         uid = sim.state["running_uid"]
         await run(pause, uid)
-        assert sim.state["re"] == "paused" and sim.state["queue_actions"] == ["resume"]
+        assert sim.state["re"] == "paused" and sim.state["queue_actions"][0] == "resume"
         with pytest.raises(Refused):
             await run("resume", "a-different-plan")
         await run("resume", uid)
@@ -52,10 +52,35 @@ def test_reload_waits_for_close_and_preserves_queue():
         before = list(sim.state["queue"])
         await sim.queue_controls.run("reload", sim.state["queue_revision"])
         assert sim.state["idle"] and sim.state["queue"] == before
-        assert list(sim.log)[-2:] == [
+        assert list(sim.log)[-3:] == [
             "Simulator accepted environment/close",
+            "Simulator accepted permissions/reload",
             "Simulator accepted environment/open",
         ]
+
+    asyncio.run(scenario())
+
+
+def test_reload_names_new_plans_and_reports_refused_permissions():
+    async def scenario():
+        sim = Simulator()
+        sim.controls.caps = {"plans": ["mv"]}
+        await sim.queue_controls.run("reload", sim.state["queue_revision"])
+        assert "New: mvr." in sim.queue_controls.message and "NOT" not in sim.queue_controls.message
+        sim.demo.deny_permissions = True
+        await sim.queue_controls.run("reload", sim.state["queue_revision"])
+        assert sim.state["idle"] and "NOT reloaded" in sim.queue_controls.message
+
+    asyncio.run(scenario())
+
+
+def test_reload_waits_for_the_chamber():
+    async def scenario():
+        sim = Simulator()
+        sim.controls.chamber_active = AsyncMock(return_value=True)
+        with pytest.raises(Refused, match="chamber"):
+            await sim.queue_controls.run("reload", sim.state["queue_revision"])
+        assert sim.state["idle"] and len(sim.log) == 1
 
     asyncio.run(scenario())
 

@@ -78,22 +78,22 @@ function ConsoleTail() {
 function useWorkstationState() {
   const standalone = window.parent === window;
   const local = usePoll(standalone ? 'state' : null, 2000);
-  const [shared, setShared] = useState([null, '']);
+  const [shared, setShared] = useState([null, '', false]);
   useEffect(() => {
     if (standalone) return;
     function receive(event) {
       if (event.origin === window.location.origin && event.source === window.parent && event.data?.type === 'finch:queue-state') {
-        setShared([event.data.state, event.data.error]);
+        setShared([event.data.state, event.data.error, event.data.staff]);
       }
     }
     window.addEventListener('message', receive);
     return () => window.removeEventListener('message', receive);
   }, [standalone]);
-  return standalone ? local : shared;
+  return standalone ? [...local, true] : shared;
 }
 
 function Controls() {
-  const [snapshot, snapshotError] = useWorkstationState();
+  const [snapshot, snapshotError, staff] = useWorkstationState();
   const status = useQueueGetStatusQuery({ refetchInterval: 3000, retry: false });
   const open = useQueueOpenEnvironmentMutation();
   const close = useQueueCloseEnvironmentMutation();
@@ -174,7 +174,8 @@ function Controls() {
   return <>
     <header className="queue-toolbar">
       <p>Live: {workstation_target} · Manager: {manager_state} · Worker: {worker_environment_state}</p>
-      <button type="button" role="switch" aria-label="Queue autostart" aria-checked={enabled === true}
+      {!staff && exists === false && <p role="alert">The worker is closed, so nothing can run. Ask beamline staff to open it.</p>}
+      {staff && <><button type="button" role="switch" aria-label="Queue autostart" aria-checked={enabled === true}
         disabled={!known || autostart.isPending || status.data.lock?.environment}
         onClick={() => {
           const prompt = enabled ? 'Disable autostart for the shared queue? This does not stop a running plan.'
@@ -192,10 +193,14 @@ function Controls() {
           <button disabled={confirm === 'open' ? !canOpen : !canClose} onClick={() => send(confirm)}>Confirm {confirm}</button>
           <button onClick={() => setConfirm(null)}>Cancel</button>
         </>}
-      </div>
+      </div></>}
       {notice && <p role="status">{notice}</p>}
     </header>
-    <QueueServer className="queue-layout" autoOpenEnvironment={false} detailTabs={{
+    <QueueServer className="queue-layout" autoOpenEnvironment={false}
+      hiddenPanels={staff ? [] : ['Add Item', 'Settings']}
+      onOpenRun={window.parent === window ? undefined
+        : uid => window.parent.postMessage({ type: 'finch:open-run', uid }, window.location.origin)}
+      detailTabs={{
       addItemIntro: <p className="queue-intro">Building a scan? <a href="/browser#experiment" target="_top"
         onClick={event => {
           if (window.parent === window || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -204,7 +209,7 @@ function Controls() {
         }}>Open the Experiment scan builder</a></p>,
       queue: <div className="queue-details">{queueDetails}</div>,
       runEngine: <div className="engine-console">
-        <div className="queue-details">{snapshot?.connected ? <QueuePanel state={snapshot} /> : <p>{unavailable}</p>}</div>
+        <div className="queue-details">{snapshot?.connected ? <QueuePanel state={snapshot} staff={staff} /> : <p>{unavailable}</p>}</div>
         <h2>Console output</h2><ConsoleTail />
       </div>,
       history: <div className="queue-details">{!snapshot?.connected ? <p>{unavailable}</p> : snapshot.errors.history

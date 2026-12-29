@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import SampleRuns from './SampleRuns';
 
 function HolderOptions({ holders }) {
   return holders.map((h) => (
@@ -146,7 +147,7 @@ function SampleEditor({ sample, holders, mounted, disabled, submit }) {
 
 function recallBlocker(state, sample, mounted, blocked) {
   if (!state?.bookmarks_enabled || !state.bookmark_goto_max_um)
-    return 'Launch with --bookmarks and --bookmark-goto-max-um to enable recall.';
+    return 'Launch with --bookmarks to enable recall.';
   if (!state.connected || !state.idle || blocked)
     return state.idle_blocker || 'Waiting for an idle, connected worker.';
   if (!state.capabilities?.plans.includes('load_sample'))
@@ -390,7 +391,7 @@ export default function Bookmarks({ request, state, bookmarks, experiment, camer
               onClick={() => {
                 if (
                   !window.confirm(
-                    `Move piezo XYZ now to ${selected.name} on ${selected.holder}? Maximum step: ${state.bookmark_goto_max_um} µm per axis.`,
+                    `Move piezo XYZ now to ${selected.name} on ${selected.holder}?${state.bookmark_goto_max_um < 1e6 ? ` Maximum step: ${state.bookmark_goto_max_um} µm per axis.` : ''}`,
                   )
                 )
                   return;
@@ -402,6 +403,7 @@ export default function Bookmarks({ request, state, bookmarks, experiment, camer
             </button>
           </div>
           {why && <small>{why}</small>}
+          <SampleRuns key={selected.id} sample={selected} />
           {action === 'edit' && (
             <SampleEditor
               key={`${selected.id}:${selected.updated}`}

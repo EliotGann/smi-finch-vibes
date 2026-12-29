@@ -17,7 +17,7 @@ import tiled_browser as tb
 from smi_browser.cache import ScanCache, get_or_fetch_image_frame, get_or_fetch_scalars
 from smi_browser.data.frames import orient_frame
 from smi_browser.data.scalars import derive_virtual_columns, scalars_to_dataframe
-from smi_browser.models.roi import compute_roi_scalars, merge_roi_scalars
+from smi_browser.models.roi import compute_roi_scalars, merge_roi_scalars, roi_slices
 from smi_browser.calibrate import (
     fit_ring_peaks,
     fit_beam_offset_qspace,
@@ -265,6 +265,37 @@ def roi_job(run, uid, stream, field, rois, cancel, progress, node=None):
     )
     ScanCache(uid).write_rois(stream, field, rois, shape, columns, failed)
     return {"frames": n, "failed": failed}
+
+
+def roi_stack_histogram(read, n, uid, stream, field, roi, cancel, progress):
+    """Pool cropped frames into common bins using the saved stack extrema."""
+    saved = ScanCache(uid).read_rois(stream).get(field, {})
+    counts = saved.get('columns', {}).get(roi['name'] + ':count')
+    if roi not in saved.get('rois', []) or counts is None or len(counts) != n:
+        raise ValueError('Compute ROI scalars for this rectangle and stack first')
+    valid = counts > 0
+    if not np.any(valid):
+        raise ValueError('No finite pixels in this ROI across the stack')
+    columns = saved['columns']
+    edges = np.histogram_bin_edges([], bins=80, range=(columns[roi['name']+':min'][valid].min(),
+                                                       columns[roi['name']+':max'][valid].max()))
+    region, = roi_slices([roi], saved['shape'])
+    bins = np.zeros(80, dtype=np.int64)
+    for i in range(n):
+        if i and cancel.wait(.1):
+            raise CancelledError()
+        progress('ROI histogram frames', i, n)
+        if valid[i]:
+            image = read(i)
+            if tuple(image.shape) != tuple(saved['shape']):
+                raise ValueError('Detector shape changed; recompute ROI scalars')
+            frame_counts, _ = np.histogram(image[region], bins=edges)
+            if frame_counts.sum() != counts[i]:
+                raise ValueError('ROI pixels changed; recompute ROI scalars')
+            bins += frame_counts
+    progress('ROI histogram frames', n, n)
+    return dict(uid=uid, stream=stream, field=field, roi=roi, frames=n, failed=saved['failed'],
+                histogram=dict(x=(edges[:-1]+edges[1:])/2, y=bins))
 
 
 def reduction(uid, geometry, settings, progress):

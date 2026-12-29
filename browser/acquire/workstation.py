@@ -7,9 +7,11 @@ import time
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+import numpy as np
 from PIL import Image
 from tornado.httpclient import AsyncHTTPClient, HTTPRequest, HTTPClientError
 
+from .addresses import BOOK
 from .commissioning import Refused, Rejected, idle_blocker
 from .queue_controls import available
 
@@ -64,7 +66,7 @@ class QueueMonitor:
         except (OSError, HTTPClientError, ValueError) as exc:
             state.update(connected=False, idle=False, errors={"status": read_error(exc)})
             return
-        blocker = idle_blocker(status)
+        blocker = await self.controls.motion_blocker(status) if self.controls else idle_blocker(status)
         state.update(
             queue_actions=available(status),
             stop_pending=status.get("queue_stop_pending"),
@@ -138,11 +140,12 @@ def live_transport(uri, key):
         root += "/api"
     client = AsyncHTTPClient(force_instance=True, max_buffer_size=8 * 1024 * 1024)
 
-    async def request(path, body=None):
+    async def request(path, body=None, method=None):
         request = HTTPRequest(
             f"{root}/{path}",
             headers={"Authorization": f"ApiKey {key}", "Content-Type": "application/json"},
-            method="GET" if body is None else "POST",
+            method=method or ("GET" if body is None else "POST"),
+            allow_nonstandard_methods=method == "GET",
             body=None if body is None else json.dumps(body),
             follow_redirects=False,
             connect_timeout=2,
@@ -157,8 +160,9 @@ def live_transport(uri, key):
             raise Rejected(reason.replace(key, "[redacted]")[:500])
         return data
 
-    async def get(path):
-        return await request(path)
+    async def get(path, body=None):
+        # The server reads the task of task/result from the body of a GET.
+        return await request(path, body, "GET" if body is not None else None)
 
     async def post(path, body):
         try:
@@ -177,11 +181,111 @@ def live_transport(uri, key):
     return get, immediate, post, client.close
 
 
+class TopCamera:
+    """The view from above: sample X and Z. Clicks need a calibration made with this camera."""
+
+    def __init__(self, config, calibrations):
+        from .camera import CameraStream, top_camera
+
+        self.config, self.calibrations = config, calibrations
+        cfg = top_camera(self.config)
+        if cfg is None:
+            raise ValueError("No top_camera section in the camera settings")
+        self.epics_cfg = cfg
+        self.pva = cfg.image_protocol == "pva"
+        self.stream = CameraStream(cfg)
+
+    def close(self):
+        self.stream.close()
+
+    def image(self):
+        return display_image(self.stream, self.pva, self.config.ui.display_max_dim)
+
+    def exposure_readback(self):
+        return self.stream.exposure_readback()
+
+    def detail(self, region):
+        return display_image(self.stream, self.pva, self.config.ui.display_max_dim, region)
+
+    def status(self):
+        from . import overlays
+
+        exposure = self.exposure_readback()
+        return dict(
+            exposure=exposure if math.isfinite(exposure) else None,
+            calibrated=self.calibrations.read(),
+            overlays=overlays.read(self.epics_cfg.camera_prefix, (overlays.TOP_PATH, overlays.TOP_BEAM),
+                                   self.config.ui.display_max_dim))
+
+    def fresh_since(self, moment):
+        return not self.pva or self.stream.frame_stamp() >= moment
+
+    def turn(self):
+        """Huber phi, which turns the piezo axes as seen from above. None where it is not known."""
+        from .readbacks import read_numbers
+
+        motor = self.epics_cfg.stage_motors.get("phi")
+        pv = motor + ".RBV" if motor else (
+            BOOK.get("huber_phi") if self.epics_cfg.camera_prefix == BOOK.get("top_camera") else None)
+        return read_numbers({"phi": pv})["phi"] if pv else None
+
+    def read_xy(self, stack="piezo"):
+        from .readbacks import read_numbers
+
+        cfg = self.epics_cfg
+        motors = (cfg.piezo_motors or cfg.motors) if stack == "piezo" else cfg.stage_motors
+        if not motors.get("x") or not motors.get("z"):
+            raise ValueError(f"No {stack} X and Z readbacks in the camera settings")
+        found = read_numbers({a: motors[a] + ".RBV" for a in "xz"})
+        if None in found.values():
+            raise ValueError(f"{stack} X or Z cannot be read")
+        return [found["x"], found["z"]]
+
+    def preview(self, stack, x, y, width, height):
+        from . import overlays
+        from .top_calibration import UNITS, click_offset
+
+        record = self.calibrations.read().get(stack)
+        if record is None:
+            raise ValueError(f"Staff must calibrate this camera for the {stack} first")
+        image = self.image()
+        if image is None or image.size != (width, height) or not (0 <= x < width and 0 <= y < height):
+            raise ValueError("Image dimensions changed or frame unavailable; click the current frame")
+        marks = overlays.read(self.epics_cfg.camera_prefix, (overlays.TOP_BEAM,), self.config.ui.display_max_dim)
+        if not marks:
+            raise ValueError("The beam centre (ROI4) cannot be read")
+        turn = self.turn()
+        dx, dz = click_offset(record, (x, y), marks[0]["center"], turn)
+        return dict(stack=stack, x=x, y=y, center=marks[0]["center"], chi=turn or 0.0, dx=dx, dy=dz, units=UNITS[stack])
+
+
+def display_image(stream, pva, max_dim, region=None):
+    """The frame as shown, or one region of it (in shown pixels) at the camera's own resolution."""
+    from .camera import stride_for_max_dim
+
+    rgb = stream.grab_rgb()
+    if rgb is None or (pva and time.monotonic() - stream.frame_stamp() > 5):
+        return None
+    stride = stride_for_max_dim(rgb.shape[1], rgb.shape[0], max_dim)
+    if region is not None:
+        x, y, width, height = (v * stride for v in region)
+        if min(x, y) < 0 or min(width, height) < 1 or x >= rgb.shape[1] or y >= rgb.shape[0]:
+            raise ValueError("Region outside the image")
+        # Whole shown pixels, also at the edge the shown image rounds up to.
+        rgb = np.pad(rgb[y : y + height, x : x + width], [
+            (0, max(0, y + height - rgb.shape[0])), (0, max(0, x + width - rgb.shape[1])), (0, 0)], mode="edge")
+        stride = stride_for_max_dim(rgb.shape[1], rgb.shape[0], max_dim)
+        # The browser stretches this to the region, so its size must divide evenly.
+        while rgb.shape[1] % stride or rgb.shape[0] % stride:
+            stride -= 1
+    return Image.fromarray(np.ascontiguousarray(rgb[::stride, ::stride]))
+
+
 class LiveCamera:
     def __init__(self, config):
-        from .camera import CameraStream, load_config
+        from .camera import CameraStream
 
-        self.config = load_config(config)
+        self.config = config
         cfg = self.config.epics
         self.epics_cfg = cfg
         self.chi_signals = {}
@@ -193,6 +297,9 @@ class LiveCamera:
     def exposure_readback(self):
         return self.stream.exposure_readback()
 
+    def detail(self, region):
+        return display_image(self.stream, self.pva, self.config.ui.display_max_dim, region)
+
     def close(self):
         self.stream.close()
         for signals in (self.chi_signals, self.xy_signals):
@@ -200,15 +307,8 @@ class LiveCamera:
                 signal.destroy()
 
     def image(self):
-        from .camera import stride_for_max_dim
-
-        rgb = self.stream.grab_rgb()
-        if rgb is None or (self.pva and time.monotonic() - self.stream.frame_stamp() > 5):
-            self.display_size = None
-            return None
-        stride = stride_for_max_dim(rgb.shape[1], rgb.shape[0], self.config.ui.display_max_dim)
-        image = Image.fromarray(rgb[::stride, ::stride])
-        self.display_size = image.size
+        image = display_image(self.stream, self.pva, self.config.ui.display_max_dim)
+        self.display_size = image.size if image else None
         return image
 
     def read_chi(self, stack):
@@ -244,6 +344,15 @@ class LiveCamera:
             raise ValueError(f"Invalid {stack} XY readback")
         return xy
 
+    def beam_center(self):
+        from . import overlays
+
+        marks = overlays.read(self.epics_cfg.camera_prefix, overlays.ON_AXIS, self.config.ui.display_max_dim)
+        beam = overlays.active(marks)
+        if beam is None:
+            raise ValueError("Choose one beam mark first")
+        return beam["center"]
+
     def preview(self, stack, x, y, width, height):
         from .camera import click_delta
         from numpy.linalg import LinAlgError
@@ -260,11 +369,11 @@ class LiveCamera:
             raise ValueError("Invalid stack or image coordinates")
         cfg = self.config
         field = "matrix" if stack == "piezo" else "huber_matrix"
-        if getattr(cfg.calibration, field) is None or cfg.beam.center_px is None:
-            raise ValueError("No saved calibration matrix or beam center in the selected YAML")
-        center = cfg.beam.center_px
+        if getattr(cfg.calibration, field) is None:
+            raise ValueError("No saved on-axis calibration")
+        center = self.beam_center()
         if not (0 <= center[0] < width and 0 <= center[1] < height):
-            raise ValueError("Configured beam center is outside this image")
+            raise ValueError("The beam mark is outside this image")
         chi = self.read_chi("huber")
         if stack == "piezo":
             chi += self.read_chi("piezo")
@@ -289,7 +398,8 @@ class LiveCamera:
 class ReviewedXY:
     """At most one current preview per launcher. Only the opaque ID comes back from the UI."""
 
-    def __init__(self, limit):
+    def __init__(self, limit, axes="xy"):
+        self.axes = axes
         if not math.isfinite(limit) or not 0 < limit <= 10000:
             raise ValueError("--click-move-max-um must be in (0, 10000]")
         self.limit = limit
@@ -326,7 +436,9 @@ class ReviewedXY:
         stack = p['stack']
         latest = await asyncio.to_thread(camera.preview, stack, p["x"], p["y"], *size)
         if not math.isclose(latest["chi"], p["chi"], abs_tol=0.001, rel_tol=0):
-            raise Refused("Chi changed since preview; click again")
+            raise Refused("The sample turned since preview; click again")
+        if latest.get("center") != p.get("center"):
+            raise Refused("The beam mark changed since preview; click again")
         return await controls.submit_named(
-            f"move_{stack}_xy", args, value=f"ΔX {args[2]:+.4f}, ΔY {args[3]:+.4f} {'mm' if stack == 'huber' else 'µm'}"
+            f"move_{stack}_{self.axes}", args, value=f"ΔX {args[2]:+.4f}, Δ{self.axes[1].upper()} {args[3]:+.4f} {'mm' if stack == 'huber' else 'µm'}"
         )

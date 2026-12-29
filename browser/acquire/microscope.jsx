@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { request as workstationRequest } from '../ui';
+import ZoomView from './ZoomView';
 import { project, scanDraft } from './scanGeometry';
+
+const PLACE = 'Place beam mark';
 
 function queueStatus(state) {
   if (!state?.connected) return ['unknown', 'Disconnected'];
@@ -54,11 +57,11 @@ export function Microscope({
   error,
   point,
   previewHint,
-  axisPad,
   motionStatus,
   preview,
   confirmMove,
   cancelMove,
+  placeMark,
 }) {
   const [mode, setMode] = useState('Move'),
     [placed, setPlaced] = useState(null),
@@ -71,6 +74,7 @@ export function Microscope({
     [ny, setNy] = useState('5');
   const [detectors, setDetectors] = useState('pil2M'),
     [dims, setDims] = useState(null);
+  const scanning = !['Move', PLACE].includes(mode);
   const byId = new Map(samples.map(s => [s.id, s]));
   const selected = marked.map(s => byId.get(s.id)).filter((s, i) => s && s.updated === marked[i].updated);
   const records = samples.filter(s => s.holder_id === mounted || s.holder_id === bookmarks.selected?.holder_id || marked.some(m => m.id === s.id));
@@ -92,7 +96,7 @@ export function Microscope({
   const [w, h] = dims || [1, 1];
   const drafts = [];
   let problem = '';
-  if (mode !== 'Move') {
+  if (scanning) {
     try {
       if (!aligned || !project(scope, [0, 0]))
         throw Error('Waiting for current image, calibration and position readbacks.');
@@ -206,7 +210,11 @@ export function Microscope({
       x: ((e.clientX - r.left) * img.naturalWidth) / r.width,
       y: ((e.clientY - r.top) * img.naturalHeight) / r.height,
     };
-    if (mode === 'Move') {
+    if (mode === PLACE) {
+      const mark = scope?.overlays?.filter(m => m.shown);
+      if (mark?.length !== 1) setNotice('Choose one beam mark first.');
+      else if (window.confirm(`Move the beam mark “${mark[0].name}” here? This changes it for everyone.`)) placeMark([p.x, p.y]);
+    } else if (mode === 'Move') {
       if (
         point?.move_id &&
         point.width === p.width &&
@@ -243,32 +251,6 @@ export function Microscope({
       <div className="microscope-strip">
         <strong className={`queue-badge ${color}`}>Queue: {label}</strong>
         <strong>
-          <svg className="shutter-icon" aria-hidden="true" viewBox="0 0 32 16">
-            {scope?.shutter === 'Open' ? (
-              <>
-                <path d="M0 8h32" stroke="#318344" strokeWidth="2" />
-                <path d="M12 0h8v4h-8z M12 12h8v4h-8z" />
-              </>
-            ) : ['Closed', 'Not Open'].includes(scope?.shutter) ? (
-              <path d="M12 0h8v16h-8z" />
-            ) : (
-              <text x="12" y="13">
-                ?
-              </text>
-            )}
-          </svg>
-          Photon shutter: {scope?.shutter || 'Unknown'}
-        </strong>
-        {['shopen', 'shclose'].map((name) => (
-          <button
-            key={name}
-            disabled={busy || !state?.connected || !allowed.includes(name)}
-            onClick={() => enqueue([{ name, item_type: 'plan' }])}
-          >
-            Queue {name}
-          </button>
-        ))}
-        <strong>
           Attenuation (1/T):{' '}
           {Number.isFinite(scope?.attenuation)
             ? `${Number(scope.attenuation.toPrecision(4))}×`
@@ -286,7 +268,7 @@ export function Microscope({
             setNotice('');
           }}
         >
-          {['Move', 'Sample points', 'Line X', 'Line Y', 'Grid'].map((t) => (
+          {['Move', PLACE, 'Sample points', 'Line X', 'Line Y', 'Grid'].map((t) => (
             <option key={t}>{t}</option>
           ))}
         </select>
@@ -294,13 +276,14 @@ export function Microscope({
       <div className="microscope-layout">
         <div>
           {url ? (
-            <div className="scope-frame">
+            <ZoomView camera="on-axis" size={[w, h]}>
               <img
                 className="camera"
                 src={url}
                  alt="Latest on-axis camera frame"
                  title={mode === 'Move' ? [previewHint, confirmMove && 'Click the same pixel to move; Esc cancels.'].filter(Boolean).join(' · ') : undefined}
                 tabIndex={0}
+                draggable={false}
                 onClick={imageClick}
                 onLoad={(e) => {
                   const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
@@ -355,12 +338,11 @@ export function Microscope({
                   </g>
                 )}
               </svg>
-            </div>
+            </ZoomView>
           ) : (
             <p>{error || 'Waiting for a frame…'}</p>
           )}
         </div>
-        {axisPad}
       </div>
       <small className="camera-readbacks">
         Piezo XY ({scope?.units || '—'}):{' '}
@@ -370,7 +352,7 @@ export function Microscope({
         {scope?.timestamp && <> · Read at {new Date(scope.timestamp * 1000).toLocaleTimeString()}</>} {scopeError}
         {' '}{motionStatus}
       </small>
-      {mode !== 'Move' && (
+      {scanning && (
         <fieldset>
           <legend>
             {mode === 'Sample points'

@@ -1,0 +1,477 @@
+"""Control and Analysis as two Firefox windows over simulated services; nothing leaves the host."""
+
+import base64
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import threading
+from types import SimpleNamespace
+
+import httpx
+import numpy as np
+import pytest
+from PIL import Image, ImageDraw, ImageFilter
+import uvicorn
+
+from acquire import overlays, readbacks
+from acquire import service as acquire_service
+from acquire.bookmark_view import BookmarkView
+from acquire.commissioning import Commissioning
+from acquire.queue_controls import QueueControls
+from acquire.service import Acquisition
+from acquire.user_controls import UserControls
+from acquire.workstation import QueueMonitor
+from beamline_server import application
+from examples import fixture_app
+import qserver
+from test_browser import firefox, until  # noqa: F401 - pytest fixture
+
+POSE = dict(piezo_x=1200.0, piezo_y=-340.0, piezo_z=5000.0, piezo_th=0.0, piezo_chi=0.0,
+            stage_x=0.5, stage_y=1.25, stage_z=0.0, stage_theta=0.1, stage_chi=0.0)
+
+
+def picture(seed, colour):
+    noise = np.random.default_rng(seed).integers(40, 90, (96, 128), np.uint8)
+    image = Image.fromarray(noise).resize((960, 720)).filter(ImageFilter.GaussianBlur(6)).convert("RGB")
+    ImageDraw.Draw(image).rectangle((180, 380, 800, 430), fill=colour)
+    return image
+
+
+class Beamline:
+    """Queue, cameras, positions and samples behind the real HTTP routes."""
+
+    def __init__(self, monkeypatch):
+        self.clicked = []
+        self.sent, self.posted, self.background, self.chamber = [], [], 0, "pumped"
+        self.running = False
+        names = [*(f"sample_piezo_{a}" for a in ("x", "y", "z", "th", "chi")),
+                 *(f"stage_{a}" for a in ("x", "y", "z", "theta", "chi")),
+                 "waxs", "energy", "attenuation", "oav_acquire_time", "oav2_acquire_time", "pil2M", "pil900KW"]
+        plans = ("mv", "mvr", "count", "load_sample", "move_piezo_xy", "move_piezo_xz", "acquire_from_spec",
+                 "start_pump", "start_vent", "linkam_set", "linkam_off", "camera_snapshot")
+        self.allowed = {
+            "plans/allowed": {"plans_allowed": {p: {"name": p} for p in plans}},
+            "devices/allowed": {"devices_allowed": {n: {"is_movable": True} for n in names}},
+        }
+        monitor = QueueMonitor(self.get)
+        monitor.controls = Commissioning(self.get, self.immediate, exposure="oav_acquire_time",
+                                         piezo_jogs=True, huber_jogs=True)
+        monitor.controls.chamber_active = self.chamber_active
+        monitor.queue_controls = QueueControls(self.get, self.post, monitor.controls)
+        self.service = Acquisition(monitor, dict(click_move_max_um=10000, bookmarks=True, bookmark_goto_max_um=10000))
+        self.service.controls = UserControls(monitor, self.get, self.post)
+        self.shutter = "closed"
+        self.service.get_camera = lambda: self
+        self.epics_cfg = SimpleNamespace(camera_prefix="side:")
+        self.config = SimpleNamespace(ui=SimpleNamespace(display_max_dim=1280))
+        self.pvs = {}
+        for prefix, shown, boxes in [("side:", 4, {2: (300, 300, 60, 30), 4: (465, 396, 30, 8)}),
+                                     ("top:", 4, {1: (100, 398, 760, 10), 4: (470, 390, 25, 25)})]:
+            self.pvs.update({prefix + "cam1:SizeX_RBV": 960, prefix + "cam1:SizeY_RBV": 720,
+                             prefix + "Pva1:NDArrayPort_RBV": "PS1", prefix + "Trans1:Type": "None"})
+            for n, box in boxes.items():
+                self.pvs.update({f"{prefix}Over1:{n}:{f}_RBV": v for f, v in zip(overlays.FIELDS.values(), box)})
+                self.pvs[f"{prefix}Over1:{n}:Use_RBV"] = "Yes" if n == shown else "No"
+                self.pvs[f"{prefix}Over1:{n}:Name_RBV"] = f"Mark {n}"
+        monkeypatch.setattr(readbacks, "read_many", lambda pvs: {k: self.pvs.get(pv) for k, pv in pvs.items()})
+        monkeypatch.setattr(overlays, "put", self.put)
+        self.service.get_top = lambda: self.top
+        self.calibrated, self.asked = {}, []
+
+        async def start(*args):
+            self.asked.append(args)
+            self.calibrated = {"piezo": dict(made="today")}
+        monkeypatch.setattr(self.service.calibrator, "start", start)
+        self.top = SimpleNamespace(
+            image=lambda: picture(2, "#b7b7b7"), detail=self.detail, exposure_readback=lambda: 0.05, config=self.config,
+            epics_cfg=SimpleNamespace(camera_prefix="top:"),
+            preview=self.top_preview, read_xy=lambda stack: [1200.0, 5000.0],
+            status=lambda: dict(exposure=0.05, calibrated=self.calibrated, overlays=overlays.read("top:", (1, 4), 1280)))
+        records = {
+            "schema_version": 1, "magazine": {"holder_ids": ["h"], "measurement_holder_id": "h"},
+            "holder:h": {"id": "h", "name": "Bar 1", "sample_ids": ["film"]},
+            "sample:film": {"id": "film", "name": "Film A", "holder_id": "h", "updated": 1.0, "md": {},
+                            "nominal": dict(frame="lab", piezo_x=1150, piezo_y=-300, piezo_z=5000)},
+        }
+        self.service.bookmarks = BookmarkView(lambda keys: [records.get(k) for k in keys])
+        monkeypatch.setattr(acquire_service, "microscope_status", self.microscope)
+        monkeypatch.setattr(acquire_service, "beamline_status", self.beamline)
+        monkeypatch.setenv("QSERVER_HTTP_SERVER_API_KEY", "fixture-key")
+        monkeypatch.setenv("QSERVER_HTTP_SERVER_URI", "https://queue.invalid")
+        client = httpx.Client(transport=httpx.MockTransport(self.http))
+        forward = qserver.forward
+        monkeypatch.setattr(qserver, "forward", lambda _, op, body: forward(client, op, body))
+
+    def microscope(self, camera):
+        marks = overlays.read("side:", overlays.ON_AXIS, 1280)
+        beam = overlays.active(marks)
+        return dict(
+            shutter="Not Open", attenuation=12.5, pose=POSE, center=beam and beam["center"],
+            beam_size=beam and beam["size"], overlays=marks, size=[960, 720], matrix=[[1, 0], [0, 1]],
+            units="um", max_points=1000)
+
+    def put(self, pv, value):
+        if pv.endswith(":Use"):
+            value = "Yes" if value else "No"
+        else:
+            pv = pv.replace("ROI", "Over1:").replace("MinX", "PositionX").replace("MinY", "PositionY")
+        self.pvs[pv + "_RBV"] = value
+
+    def image(self):
+        return picture(1, "#d9c27a")
+
+    def detail(self, region):
+        self.region = region
+        x, y, width, height = region
+        return picture(1, "#d9c27a").crop((x, y, x + width, y + height)).resize((width * 3, height * 3))
+
+    def exposure_readback(self):
+        return 0.02
+
+    def preview(self, stack, x, y, width, height):
+        self.clicked.append([x, y])
+        return dict(stack=stack, x=x, y=y, center=[480, 400], chi=0.0, dx=480 - x, dy=400 - y, units="um")
+
+    def top_preview(self, stack, x, y, width, height):
+        return dict(stack=stack, x=x, y=y, center=[482, 402], chi=0.0, dx=482 - x, dy=402 - y, units="um")
+
+    def read_xy(self, stack="piezo"):
+        return [POSE["piezo_x"], POSE["piezo_y"]]
+
+    def close(self):
+        pass
+
+    async def chamber_active(self):
+        return self.chamber == "pumping"
+
+    def beamline(self, store):
+        return dict(
+            ring_current=400.2, ring_mode="Operations", beam_monitor=55.1, energy=16100.0, attenuation=12.5,
+            waxs_arc=0.0, shutters=dict(front_end="open", photon=self.shutter, fast="open"),
+            linkam=dict(temperature=24.6, setpoint=25.0, rate=10.0, heating=True),
+            chamber=dict(state=self.chamber, pressure=0.0018), detectors=dict(saxs="Idle", waxs="Idle"),
+            scan=dict(plan="acquire", sample_name="Film A", scan_id=7) if self.running else None,
+            proposal="pass-123", project="film", timestamp=0)
+
+    def status(self):
+        return dict(
+            manager_state="executing_queue" if self.running else "idle",
+            re_state="running" if self.running else "idle", worker_environment_exists=True,
+            worker_environment_state="executing_plan" if self.running else "idle",
+            running_item_uid="now" if self.running else None, items_in_queue=0,
+            worker_background_tasks=self.background, queue_autostart_enabled=False,
+            plan_queue_mode={"ignore_failures": False}, plan_queue_uid=str(self.running),
+            plan_history_uid=str(len(self.sent)))
+
+    def payload(self, path):
+        past = dict(name="count", item_uid="past", item_type="plan", user="smi", user_group="gui", kwargs={"num": 1},
+                    result=dict(exit_status="completed", run_uids=["fixture-b"], scan_ids=[2], time_start=1796300000,
+                                time_stop=1796300060, msg="", traceback=""))
+        return {
+            **self.allowed, "status": self.status(), "history/get": {"items": [past, *self.sent]},
+            "queue/get": {"items": [], "plan_queue_uid": str(self.running),
+                          "running_item": dict(name="acquire", item_uid="now") if self.running else {}},
+            "re/runs/active": {"run_list": []},
+            "console_output_update": {"last_msg_uid": "1", "console_output_msgs": []},
+        }[path]
+
+    async def get(self, path, body=None):
+        if path == "task/result":
+            return dict(status="completed", result=dict(success=True, return_value=""))
+        return self.payload(path)
+
+    async def post(self, path, body):
+        self.posted.append(path)
+        if path == "function/execute":
+            self.posted[-1] = name = body["item"]["name"]
+            self.shutter = {"shutter_open_now": "open", "shutter_close_now": "closed"}.get(name, self.shutter)
+            return {"task_uid": name}
+        if path == "queue/item/add/batch":
+            self.batch = body["items"]
+
+    async def immediate(self, item):
+        saved = dict(item, item_uid=f"sent-{len(self.sent)}", result=dict(
+            exit_status="completed", run_uids=["fixture-a"] if item["name"] == "count" else [], scan_ids=[], time_start=1796300100, time_stop=1796300101,
+            msg="", traceback=""))
+        self.sent.append(saved)
+        return {"item": saved}
+
+    def http(self, request):
+        return httpx.Response(200, json={"success": True, **self.payload(request.url.path.removeprefix("/api/"))})
+
+
+def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: F811
+    monkeypatch.setenv("SMI_BROWSER_CACHE_DIR", str(tmp_path / "data"))
+    password = secrets.token_hex(16)
+    app, ws = fixture_app(monkeypatch, password, application)
+    ws.catalog["fixture-a"].metadata["start"]["sample_id"] = "film"
+    beamline = Beamline(monkeypatch)
+    app.state.acquisition = beamline.service
+
+    def js(code, *args):
+        return firefox("ExecuteScript", dict(script=code, args=args, newSandbox=True, sandbox="default"))["value"]
+
+    def press(text, dialog=None):
+        """Press a button, and answer the dialog it should raise."""
+        find = """const b=[...document.querySelectorAll('button')].find(b =>
+            (b.textContent.trim() === arguments[0] || b.getAttribute('aria-label') === arguments[0]) && !b.disabled);"""
+        until(lambda: js(find + "return !!b", text))
+        js(find + "setTimeout(() => b.click())", text)
+        if dialog:
+            until(lambda: alert(dialog))
+            firefox("AcceptAlert", {})
+
+    def alert(text):
+        try:
+            return text in firefox("GetAlertText", {})["value"]
+        except AssertionError:
+            return False
+
+    def fill(label, value):
+        js("""const input=document.querySelector(`[aria-label="${arguments[0]}"]`);
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,arguments[1]);
+            input.dispatchEvent(new Event('input',{bubbles:true}));""", label, value)
+
+    def shows(text):
+        return js("return document.body.innerText.includes(arguments[0])", text)
+
+    def in_queue(code):
+        return js("const doc=document.querySelector('iframe')?.contentDocument; if(!doc) return null;" + code)
+
+    def shot(name):
+        if folder := os.environ.get("FINCH_SCREENSHOTS"):
+            data = firefox("TakeScreenshot", {"full": False})["value"]
+            Path(folder, name + ".png").write_bytes(base64.b64decode(data))
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        home = f"http://127.0.0.1:{sock.getsockname()[1]}/browser"
+        server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+        worker = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        worker.start()
+        try:
+            until(lambda: server.started)
+            firefox("SetWindowRect", dict(width=2560, height=1400))
+            firefox("Navigate", {"url": f"{home}?window=control#key={password}"})
+            until(lambda: shows("Cameras and sample position"))
+            assert password not in js("return location.href")
+            assert not js("return !!document.querySelector('#scan-panel')")
+            until(lambda: js("return document.querySelectorAll('.camera-page img').length === 2"))
+            until(lambda: shows("400 mA") and shows("16.1 keV") and shows("Idle"))
+            assert js("return document.querySelectorAll('.status-shutters .gate.open').length") == 2
+            assert js("return document.documentElement.scrollWidth <= innerWidth + 1")
+            assert js("""return [...document.querySelectorAll('.camera-side > *, .zoom-view')]
+                .every(el => el.getBoundingClientRect().bottom <= innerHeight)""")
+            shot("control")
+            press("Show the top-down camera large")
+            until(lambda: shows("Look only"))
+            until(lambda: js("return document.querySelectorAll('.camera-main > div .beam-path, .camera-main > div .beam-mark rect').length === 2"))
+            assert shows("Now 0.05 s") and not shows("Now 0.02 s")
+            fill("Top-down exposure (s)", "0.1")
+            press("Set")
+            until(lambda: beamline.sent and beamline.sent[-1]["args"] == ["oav2_acquire_time", 0.1])
+            shot("top-down")
+            # Staff calibrate by clicking a feature; then a click previews and a second one moves X and Z.
+            click = """const img=document.querySelector('.camera-main > div .camera'), r=img.getBoundingClientRect();
+                setTimeout(() => img.dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1,
+                    clientX: r.left + r.width / 2, clientY: r.top + r.height / 2})));"""
+            assert not js("return [...document.querySelectorAll('button')].some(b => b.textContent.startsWith('Calibrate'))")
+            press("Staff tools", "Show staff tools")
+            press("Calibrate piezo")
+            until(lambda: shows("Click a corner"))
+            js(click)
+            until(lambda: alert("up to ±1000 µm"))
+            firefox("AcceptAlert", {})
+            until(lambda: beamline.asked)
+            assert beamline.asked[0][0] == "piezo" and beamline.asked[0][3:] == ((960, 720), 1000)
+            until(lambda: shows("Calibrated for the piezo today"))
+            js(click)
+            until(lambda: js("return !!document.querySelector('.camera-main > div .move-mark')"))
+            sent = len(beamline.sent)
+            until(lambda: js("return !document.querySelector('.axis-pair button').disabled"))
+            js(click)
+            until(lambda: len(beamline.sent) > sent)
+            assert beamline.sent[-1]["name"] == "move_piezo_xz"
+            assert beamline.sent[-1]["args"] == pytest.approx([1200, 5000, 2, 42], abs=0.5)
+            until(lambda: js("return !document.querySelector('.axis-pair button').disabled"))
+            press("Hide staff tools")
+            press("Show the on-axis camera large")
+
+            # The beam mark is the camera overlay: choosing one moves the mark, and nudging writes it.
+            centre = "return document.querySelector('.microscope .beam-mark ellipse')?.getAttribute('cx')"
+            until(lambda: js(centre) == "480")
+            press("Mark 2")
+            until(lambda: js(centre) == "330")
+            press("Beam mark right")
+            until(lambda: js(centre) == "335")
+            assert beamline.pvs["side:Over1:2:PositionX_RBV"] == 305
+
+            # Zoomed in, a click still means the pixel under the pointer, and a drag is not a click.
+            for _ in range(4):
+                press("Zoom in")
+            until(lambda: js("return document.querySelector('.zoom-detail')?.naturalWidth > 0"))
+            shot("zoomed")
+            seen = js("""const img = document.querySelector('.microscope .camera'), r = img.getBoundingClientRect();
+                const v = document.querySelector('.microscope .zoom-view').getBoundingClientRect();
+                const x = v.left + v.width * .7, y = v.top + v.height * .4;
+                img.dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1, clientX: x, clientY: y}));
+                return [(x - r.left) * 960 / r.width, (y - r.top) * 720 / r.height];""")
+            until(lambda: beamline.clicked)
+            assert beamline.clicked[-1] == pytest.approx(seen, abs=0.2) and 480 < seen[0] < 560
+            left, top = js("""const r = document.querySelector('.microscope .zoom-view').getBoundingClientRect();
+                return [Math.round(r.left), Math.round(r.top)]""")
+            before = js("return document.querySelector('.microscope .scope-frame').style.left")
+
+            def mouse(*steps):
+                firefox("PerformActions", {"actions": [{"type": "pointer", "id": "mouse", "parameters": {
+                    "pointerType": "mouse"}, "actions": list(steps)}]})
+
+            def move(x):
+                return {"type": "pointerMove", "origin": "viewport", "x": left + x, "y": top + 200, "duration": 50}
+
+            down, up = ({"type": kind, "button": 0} for kind in ("pointerDown", "pointerUp"))
+            mouse(move(300), down, move(250), move(200), up)
+            assert js("return document.querySelector('.microscope .scope-frame').style.left") != before
+            mouse(move(320), down, up)
+            until(lambda: len(beamline.clicked) > 1)
+            assert len(beamline.clicked) == 2  # the real click, not the drag
+            press("Whole image")
+            until(lambda: not js("return !!document.querySelector('.zoom-detail')"))
+
+            # A typed position and a beamline setting, each confirmed; crossing 4 keV sends nothing.
+            fill("X target (µm)", "1500")
+            press("Move X", "from 1200 to 1500")
+            until(lambda: len(beamline.sent) == 3)
+            assert beamline.sent[-1]["args"] == ["sample_piezo_x", 1500]
+            fill("Energy target (eV)", "3000")
+            press("Move Energy", "Change Energy")
+            until(lambda: shows("Ask beamline staff"))
+            assert len(beamline.sent) == 3
+
+            # A pump leaves sample moves available; another background task does not.
+            beamline.chamber, beamline.background = "pumping", 1
+            until(lambda: shows("Pumping"))
+            press("↑ Up")
+            until(lambda: len(beamline.sent) == 4)
+            beamline.chamber = "pumped"
+            until(lambda: js("return document.querySelector('.axis-pair button').disabled"))
+            beamline.background = 0
+
+            # The shutter, then the chamber and Linkam on their own page.
+            press("Open shutter")
+            until(lambda: shows("Shutter open"))
+            assert beamline.posted[-1] == "shutter_open_now"
+            beamline.running = True
+            press("Close shutter")
+            until(lambda: shows("After this step, and pause the scan"))
+            assert beamline.posted[-1] == "shutter_open_now"
+            press("Keep open")
+            press("Environment")
+            until(lambda: shows("24.6 °C"))
+            press("Vent after the queue, then pause", "safe for air")
+            until(lambda: shows("Vent added"))
+            assert [i["name"] for i in beamline.batch] == ["start_vent", "queue_stop"]
+            beamline.running = False
+            press("Vent now", "safe for air")
+            until(lambda: beamline.sent[-1]["name"] == "start_vent")
+            until(lambda: js("return document.querySelectorAll('.trend polyline').length === 2"))
+            shot("environment")
+            until(lambda: shows("vent: Done"))
+            press("Turn off")
+            until(lambda: beamline.sent[-1]["name"] == "linkam_off")
+
+            # Users see the queue without the staff tools, and can stop a scan.
+            press("QueueServer")
+            tabs = "return [...doc.querySelectorAll('[role=tab]')].map(t => t.textContent).join()"
+            until(lambda: in_queue(tabs) == "Queue,RunEngine,History")
+            assert not in_queue("return doc.body.innerText.includes('Close worker environment')")
+            beamline.running = True
+            in_queue("[...doc.querySelectorAll('[role=tab]')][1].click()")
+            stop = "[...doc.querySelectorAll('button')].find(b => b.textContent === 'Stop scan, keep data')"
+            until(lambda: in_queue(f"return {stop} && !{stop}.disabled"))
+            shot("scan-running")
+            beamline.running = False
+
+            # A finished scan opens in Analysis, in a second window that needs no password.
+            until(lambda: in_queue("return doc.querySelectorAll('aside li').length > 1"))
+            in_queue("[...doc.querySelectorAll('aside li')].filter(b => b.textContent.includes('count')).pop().click()")
+            opener = "[...doc.querySelectorAll('button')].find(b => b.textContent === 'Open in Analysis')"
+            until(lambda: in_queue(f"return !!{opener}"))
+            shot("history")
+            control = firefox("GetWindowHandle", {})["value"]
+            # A separate tab, as from a middle click or a pasted address: it starts without the key.
+            js("window.open('/browser?window=analysis', '_blank', 'noopener')")
+            handles = until(lambda: len(h := firefox("GetWindowHandles", {})) > 1 and h)
+            analysis = next(h for h in handles if h != control)
+            firefox("SwitchToWindow", {"handle": analysis})
+            until(lambda: shows("SMI Analysis") and shows("Scan results"))
+            assert not shows("Staff tools") and not shows("Pin bookmarks")
+            firefox("SwitchToWindow", {"handle": control})
+            in_queue(f"{opener}.click()")
+            firefox("SwitchToWindow", {"handle": analysis})
+            until(lambda: shows("fixture-b · 1 selected"))
+
+            # From a sample to its scans, and from a scan back to its sample.
+            firefox("SwitchToWindow", {"handle": control})
+            press("Camera")
+            js("document.querySelector('[aria-controls=bookmark-panel]').click()")
+            until(lambda: js("const s=document.querySelector('.bookmark-list .scan'); s?.click(); return !!s"))
+            until(lambda: js("return document.querySelectorAll('.sample-runs li').length === 1"))
+            shot("bookmark")
+            js("document.querySelector('.sample-runs button').click()")
+            firefox("SwitchToWindow", {"handle": analysis})
+            until(lambda: shows("fixture-a · 1 selected"))
+            shot("analysis")
+            # A quick shot, recorded as the chosen sample, opens from where it was taken.
+            firefox("SwitchToWindow", {"handle": control})
+            press("Quick shot Both")
+            until(lambda: beamline.sent[-1]["name"] == "count")
+            assert beamline.sent[-1]["args"] == [["pil2M", "pil900KW"]]
+            assert beamline.sent[-1]["kwargs"] == {"num": 1, "md": {"sample_name": "snapshot"}}
+            press("Open in Analysis")
+            firefox("SwitchToWindow", {"handle": analysis})
+            press("Show sample in Control")
+            firefox("SwitchToWindow", {"handle": control})
+            until(lambda: shows("Selected Film A in Bookmarks."))
+
+            # Unlocking one window unlocks another that is waiting.
+            for handle in (control, analysis):
+                firefox("SwitchToWindow", {"handle": handle})
+                js("document.querySelector('.account').open = true")
+                press("Lock workstation")
+                until(lambda: shows("Workstation password"))
+            fill_password = """const input=document.querySelector('input[type=password]');
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,arguments[0]);
+                input.dispatchEvent(new Event('input',{bubbles:true}));"""
+            js(fill_password, password)
+            press("Unlock")
+            until(lambda: shows("SMI Analysis") and not shows("Workstation password"))
+            firefox("SwitchToWindow", {"handle": control})
+            until(lambda: shows("SMI Control") and not shows("Workstation password"))
+
+            # The plain address in two windows also links, by what each one shows.
+            for handle, side in ((control, "Control"), (analysis, "Analysis")):
+                firefox("SwitchToWindow", {"handle": handle})
+                firefox("Navigate", {"url": home})
+                until(lambda: shows("Use two windows"))
+                js("[...document.querySelectorAll('.workspace-modes a')].find(a => a.textContent.trim() === arguments[0])?.click()", side)
+            assert js("return document.querySelector('.workspace-modes a').getAttribute('href')") == "/browser?window=control"
+            firefox("SwitchToWindow", {"handle": control})
+            until(lambda: shows("Cameras and sample position"))
+            js("document.querySelector('[aria-controls=bookmark-panel]').click()")
+            until(lambda: js("const s=document.querySelector('.bookmark-list .scan'); s?.click(); return !!s"))
+            until(lambda: js("return document.querySelectorAll('.sample-runs li').length === 1"))
+            js("document.querySelector('.sample-runs button').click()")
+            firefox("SwitchToWindow", {"handle": analysis})
+            until(lambda: shows("fixture-a · 1 selected"))
+            firefox("SwitchToWindow", {"handle": control})
+            assert shows("Cameras and sample position")
+        except BaseException:
+            print(js("return document.body.innerText")[:3000], json.dumps(beamline.sent)[:1500])
+            shot("failure")
+            raise
+        finally:
+            server.should_exit = True
+            worker.join(12)

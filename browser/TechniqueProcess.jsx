@@ -323,7 +323,6 @@ function Products({ technique, uids, notify }) {
             frameName && {
               count: data.length,
               merged: !!mergedName,
-              loading,
               value: (stack || data.name) === mergedName ? -1 : index,
               displayed: data.stack ? -1 : displayed.index,
               set: (i) => {

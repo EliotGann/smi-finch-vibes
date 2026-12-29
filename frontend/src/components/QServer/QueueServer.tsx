@@ -25,6 +25,8 @@ export type QueueServerProps = {
     autoOpenEnvironment?: boolean;
     tabbed?: boolean;
     consoleWidget?: React.ReactElement;
+    hiddenPanels?: string[];
+    onOpenRun?: (uid: string) => void;
     detailTabs?: {
         addItemIntro: React.ReactNode;
         queue: React.ReactElement;
@@ -33,19 +35,23 @@ export type QueueServerProps = {
         settingsFooter?: React.ReactNode;
     };
 };
+const noPanels: string[] = [];
 const panelNames = ['Add Item', 'Queue', 'RunEngine', 'History', 'Settings'];
 export default function QueueServer({
     className,
     autoOpenEnvironment = true,
     tabbed = false,
     consoleWidget,
+    hiddenPanels = noPanels,
+    onOpenRun,
     detailTabs,
 }: QueueServerProps) {
     const [isQItemPopupVisible, setIsQItemPopupVisible] = useState(false);
     const [popupItem, setPopupItem] = useState<PopupItem | null>(null);
     const [isItemDeleteButtonVisible, setIsItemDeleteButtonVisible] = useState(true);
     const [copiedPlan, setCopiedPlan] = useState<CopiedPlan | null>(null);
-    const [activeTab, setActiveTab] = useState(0);
+    const [selectedTab, setActiveTab] = useState(0);
+    const activeTab = hiddenPanels.includes(panelNames[selectedTab]) ? 1 : selectedTab;
     const [isSidepanelExpanded, setIsSidepanelExpanded] = useState(false);
     const [minimizeAllWidgets, setMinimizeAllWidgets] = useState(false);
 
@@ -151,7 +157,10 @@ export default function QueueServer({
                     handleQItemPopupClose={handleQItemPopupClose}
                     popupItem={popupItem}
                     isItemDeleteButtonVisible={isItemDeleteButtonVisible}
-                    handleCopyItemClick={handleCopyItemClick}
+                    handleCopyItemClick={
+                        hiddenPanels.includes('Add Item') ? undefined : handleCopyItemClick
+                    }
+                    onOpenRun={onOpenRun}
                     isItemRunning={popupItem.item_uid === runningItem?.item_uid}
                 />
             )}
@@ -189,7 +198,7 @@ export default function QueueServer({
 
             <div className="flex-grow  rounded-md">
                 <MainPanel
-                    tabs={tabbed || detailTabs ? { active: activeTab, select: setActiveTab, labels: detailTabs ? panelNames : undefined } : undefined}
+                    tabs={tabbed || detailTabs ? { active: activeTab, select: setActiveTab, labels: detailTabs ? panelNames : undefined, hidden: hiddenPanels } : undefined}
                     minimizeAllWidgets={minimizeAllWidgets}
                     expandPanel={handleSidepanelExpandClick}
                 >

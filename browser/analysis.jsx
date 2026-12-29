@@ -6,6 +6,7 @@ import CompareIQ from './comparison';
 import GeometryOptions from './parameters';
 import TechniqueProcess from './TechniqueProcess';
 import ProcessedMap, { FrameStrip, useFrameData } from './ProcessedMap';
+import { GestureCanvas, LineMeasurements, PixelSummary, RoiMeasurements } from './ImageMeasurements';
 
 export function Primary({ columns, frame, setFrame, compact = false, compare = [], stream, rev }) {
   const keys = Object.keys(columns),
@@ -236,11 +237,11 @@ export function Detector({
   scale = 'Viridis',
   onFrame,
   reportRange,
-  onPoint,
+  tool,
+  onSelection,
   polygons = [],
   points = [],
   contrast = [],
-  histogram = false,
   dynamic = false,
   rois = [],
   view = {},
@@ -258,7 +259,7 @@ export function Detector({
     rev,
   );
   useEffect(() => {
-    if (result) onFrame?.(result.index, result.count, result.limits, result.positive_min);
+    if (result) onFrame?.(result);
   }, [result]);
   useEffect(() => {
     if (result?.limits) {
@@ -291,13 +292,14 @@ export function Detector({
         onView={onView}
       />
     );
-  const z = log ? result.z.map((row) => row.map((v) => (v > 0 ? Math.log10(v) : null))) : result.z;
+  const z = result.z.map(row => row.map(v => v > 0 && (contrast[0] == null || v >= contrast[0])
+    ? (log ? Math.log10(v) : v) : null));
   return (
     <>
       <p>
         {uid} · frame {result.index + 1}/{result.count} · {result.shape.join(' × ')} pixels
       </p>
-      <Plot
+      <GestureCanvas tool={tool} onSelection={onSelection}><Plot
         fill
         traces={[
           {
@@ -305,6 +307,8 @@ export function Detector({
             x: result.x,
             y: result.y,
             z,
+            customdata: result.z,
+            hovertemplate: 'Column %{x}, row %{y}: %{customdata} counts<extra></extra>',
             zmin:
               contrast[0] !== '' && contrast[0] != null
                 ? log
@@ -360,6 +364,8 @@ export function Detector({
         ]}
         layout={{
           uirevision: `${uid}/${stream}/${field}`,
+          dragmode: onSelection && tool !== 'Inspect' ? false : 'zoom',
+          plot_bgcolor: '#999',
           shapes: rois.map((r) => ({
             type: 'rect',
             x0: r.x - r.width / 2,
@@ -372,6 +378,7 @@ export function Detector({
             range: view.x,
             autorange: !view.x,
             constrain: 'domain',
+            showgrid: false, zeroline: false,
             title: { text: 'Display column (px)' },
           },
           yaxis: {
@@ -379,20 +386,14 @@ export function Detector({
             autorange: !view.y,
             constrain: 'domain',
             scaleanchor: 'x',
+            showgrid: false, zeroline: false,
             title: { text: 'Display row (px)' },
           },
         }}
         onBox={onBox}
-        onClick={onPoint}
         onView={onView}
-      />
+      /></GestureCanvas>
       <ErrorText value={mask.error} />
-      {histogram && result.histogram && (
-        <Plot
-          traces={[{ type: 'bar', ...result.histogram }]}
-          layout={{ height: 210, title: { text: 'Detector pixel intensities' } }}
-        />
-      )}
     </>
   );
 }
@@ -403,6 +404,7 @@ export function Explore({
   columns,
   images,
   savedRois,
+  job,
   frame,
   setFrame,
   grid,
@@ -418,7 +420,7 @@ export function Explore({
 }) {
   const fields = Object.keys(images),
     [choice, choose] = useState(''),
-    [log, setLog] = useState(false),
+    [log, setLog] = useState(true),
     [scale, setScale] = useState('Viridis');
   const [follow, setFollow] = useState(true),
     [reported, setReported] = useState({}),
@@ -458,11 +460,11 @@ export function Explore({
     ? gridCells(uids, countFor, currentPage * tileCount, tileCount, maxFrames)
     : uids.map((uid) => [uid, frame]);
   const [contrast, setContrast] = useState(['', '']),
-    [hist, setHist] = useState(false),
     [dynamic, setDynamic] = useState(false),
     [locked, setLocked] = useState(false);
-  const [view, setView] = useState({}),
-    [profiles, setProfiles] = useState([]);
+  const [view, setView] = useState({});
+  const [roiIndex, setRoiIndex] = useState(0);
+  const [stack, setStack] = useState(null);
   const [ranges, setRanges] = useState({});
   function reportRange(id, result) {
     setRanges((prev) => {
@@ -499,9 +501,14 @@ export function Explore({
   }, [frame, field, currentPage, log]);
   const [tool, setTool] = useState('Inspect'),
     [points, setPoints] = useState([]),
+    [polygonPoints, setPolygonPoints] = useState([]),
     [width, setWidth] = useState(1),
     [mask, setMask] = useState(null);
   const context = { uid: uids[0], stream, field };
+  useEffect(() => {
+    if (job?.label === 'Stack line profile' && job.state === 'complete') setStack(job.result);
+  }, [job]);
+  const currentStack = stack?.uid === uids[0] && stack?.stream === stream && stack?.field === field ? stack : null;
   const [roiEdited, setRoiEdited] = useState(false);
   useEffect(() => {
     if (!roiEdited && field && savedRois) setRois(savedRois[field] || []);
@@ -512,9 +519,11 @@ export function Explore({
     setGridPage(0);
     setReported({});
     setPoints([]);
+    setPolygonPoints([]);
     setMask(null);
     setView({});
-    setProfiles([]);
+    setRoiIndex(0);
+    setOverlay('');
   }, [uids[0], stream, field]);
   async function maskAction(action, args) {
     try {
@@ -523,37 +532,32 @@ export function Explore({
       notify(e.message);
     }
   }
-  async function line() {
-    try {
-      const sample = await request('profile', {
-        ...context,
-        index: frame,
-        line: points.slice(-2).flat(),
-        width,
-      });
-      setProfiles((p) => [
-        ...p,
-        {
-          ...sample,
-          name: `Frame ${frame}: ${points
-            .slice(-2)
-            .map((pt) => pt.map((v) => v.toFixed(1)).join(','))
-            .join(' → ')} (${width} px band)`,
-        },
-      ]);
-    } catch (e) {
-      notify(e.message);
+  function selectTool(v) {
+    setTool(v);
+    setOverlay(v === 'Intensity histogram' ? v : '');
+  }
+  function selection(mode, a, b, dragged) {
+    if (mode === 'Rectangle ROI') {
+      if (dragged) box({x0:a.x,y0:a.y,x1:b.x,y1:b.y});
+    } else if (mode === 'Mask polygon') setPolygonPoints(prev => [...prev,[b.x,b.y]]);
+    else {
+      const next = dragged ? [[a.x,a.y],[b.x,b.y]] :
+        points.length === 1 ? [points[0],[b.x,b.y]] : [[b.x,b.y]];
+      setPoints(next);
+      if (next.length === 2) setOverlay('Line profiles');
     }
   }
   function box(s) {
     setRoiEdited(true);
     const width = Math.abs(s.x1 - s.x0),
       height = Math.abs(s.y1 - s.y0);
-    if (width && height)
-      setRois((r) => [
-        ...r,
-        { name: `ROI ${r.length + 1}`, x: (s.x0 + s.x1) / 2, y: (s.y0 + s.y1) / 2, width, height },
-      ]);
+    if (width && height) {
+      let number = rois.length + 1;
+      while (rois.some(r => r.name === `ROI ${number}`)) number++;
+      setRoiIndex(rois.length);
+      setOverlay('ROIs');
+      setRois([...rois, { name: `ROI ${number}`, x: (s.x0 + s.x1) / 2, y: (s.y0 + s.y1) / 2, width, height }]);
+    }
   }
   return (
     <section className="image-workbench" ref={stage}>
@@ -569,7 +573,7 @@ export function Explore({
           {expanded ? 'Exit full screen' : 'Full screen'}
         </button>
         {!grid &&
-          ['Linked scalars', 'ROIs'].map((k) => (
+          (reported.rgb ? ['Linked scalars'] : live ? ['Linked scalars', 'Intensity histogram'] : ['Linked scalars', 'ROIs', 'Line profiles', 'Intensity histogram']).map((k) => (
             <button
               key={k}
               aria-expanded={overlay === k}
@@ -619,12 +623,6 @@ export function Explore({
           />
           Keep limits across frames
         </label>
-        {!grid && (
-          <label>
-            <input type="checkbox" checked={hist} onChange={(e) => setHist(e.target.checked)} />
-            Intensity histogram
-          </label>
-        )}
         {!grid && !live && stream === 'primary' && (
           <label>
             <input
@@ -678,20 +676,19 @@ export function Explore({
           />
         </label>
       )}
-      {!grid && !live && (
+      {!grid && !live && !reported.rgb && (
         <div className="actions">
           <Select
             label="Image tool"
             value={tool}
-            set={(v) => {
-              setTool(v);
-              setPoints([]);
-            }}
-            options={['Inspect', 'Line profile', 'Mask polygon']}
+            set={selectTool}
+            options={['Inspect', 'Line profile', 'Rectangle ROI', 'Intensity histogram', 'Mask polygon']}
           />
+          {['Inspect','Intensity histogram'].includes(tool) && <small>Drag to zoom · Shift-drag a line profile.</small>}
+          {tool === 'Rectangle ROI' && <small>Drag a rectangle to measure its pixels.</small>}
           {tool === 'Line profile' && (
             <>
-              <span>Click the two endpoints on the image.</span>
+              <span>Drag a line or click two endpoints. Choose Inspect to zoom.</span>
               <label>
                 Width (px)
                 <input
@@ -699,19 +696,18 @@ export function Explore({
                   min="1"
                   max="100"
                   value={width}
-                  onChange={(e) => setWidth(+e.target.value)}
+                  onChange={(e) => { if (e.target.value && e.target.validity.valid) setWidth(+e.target.value); }}
                 />
               </label>
-              <button disabled={points.length < 2} onClick={line}>
-                Sample line
+              <button disabled={points.length < 2} onClick={() => setOverlay('Line profiles')}>
+                Show profile
               </button>
               <button
                 onClick={() => {
-                  setProfiles([]);
                   setPoints([]);
                 }}
               >
-                Clear profiles
+                Clear line
               </button>
               {points.length === 2 && (
                 <small>
@@ -748,7 +744,7 @@ export function Explore({
               {mask && (
                 <>
                   <button
-                    disabled={points.length < 3}
+                    disabled={polygonPoints.length < 3}
                     onClick={() => {
                       maskAction('mask-edit', {
                         polygons: [
@@ -756,12 +752,12 @@ export function Explore({
                           {
                             name: `region-${Date.now()}`,
                             kind: 'static',
-                            x: points.map((p) => p[0]),
-                            y: points.map((p) => p[1]),
+                            x: polygonPoints.map((p) => p[0]),
+                            y: polygonPoints.map((p) => p[1]),
                           },
                         ],
                       });
-                      setPoints([]);
+                      setPolygonPoints([]);
                     }}
                   >
                     Add polygon from clicks
@@ -905,20 +901,12 @@ export function Explore({
               onView={syncView}
               reportRange={reportRange}
               contrast={windowCounts || []}
-              histogram={hist && !grid}
               dynamic={dynamic && !grid && !live && stream === 'primary'}
               rois={!grid && uid === uids[0] ? rois : []}
               polygons={tool === 'Mask polygon' ? mask?.polygons : undefined}
-              points={points}
-              onPoint={
-                uid === uids[0] && !live && !grid && tool !== 'Inspect'
-                  ? (p) =>
-                      setPoints((prev) => [
-                        ...(tool === 'Line profile' ? prev.slice(-1) : prev),
-                        [p.x, p.y],
-                      ])
-                  : undefined
-              }
+              points={!grid && uid === uids[0] ? (tool === 'Mask polygon' ? polygonPoints : points) : []}
+              tool={tool === 'Intensity histogram' ? 'Inspect' : tool}
+              onSelection={uid === uids[0] && !grid && !live ? selection : undefined}
               rev={rev}
               log={log}
               scale={scale}
@@ -928,20 +916,13 @@ export function Explore({
               onBox={!grid && !live && uids.length === 1 && tool === 'Inspect' ? box : undefined}
               onFrame={
                 uid === uids[0] && !grid
-                  ? (index, count, limits, positive) =>
-                      setReported({ index, count, limits, positive })
+                  ? ({ index, count, rgb, stats, histogram }) => setReported({ index, count, rgb, stats, histogram })
                   : undefined
               }
             />
           </div>
         ))}
       </div>
-      {!grid && tool === 'Line profile' && profiles.length > 0 && (
-        <Plot
-          traces={profiles.map((p) => ({ ...p, type: 'scatter', mode: 'lines' }))}
-          layout={{ xaxis: { title: { text: 'Distance (px)' } } }}
-        />
-      )}
       {!grid && (
         <div className="image-overlay" hidden={!overlay}>
           <div className="overlay-heading">
@@ -950,6 +931,9 @@ export function Explore({
               Close
             </button>
           </div>
+          {overlay === 'Intensity histogram' && <PixelSummary data={reported} label={`${field} · frame ${reported.index ?? frame}`} />}
+          {!live && !reported.rgb && <div hidden={overlay !== 'Line profiles'}><LineMeasurements key={field} context={context} points={points} width={width}
+            index={frame} visible={overlay === 'Line profiles'} stack={currentStack} start={start} busy={job?.state === 'running'} /></div>}
           <div hidden={overlay !== 'Linked scalars'}>
             <Primary
               compact
@@ -962,7 +946,14 @@ export function Explore({
             />
           </div>
           <div hidden={overlay !== 'ROIs'}>
-            <p>Choose Draw rectangle in the image toolbar. Statistics use original pixel values.</p>
+            <p>Draw a rectangle to measure original pixel values. Saved stack statistics also appear in Primary.</p>
+            <button disabled={live || !field || reported.rgb} onClick={() => selectTool('Rectangle ROI')}>Draw rectangle</button>
+            {overlay === 'ROIs' && rois.length > 0 && !live && <>
+              <label>Measure region <select value={Math.min(roiIndex,rois.length-1)} onChange={e => setRoiIndex(+e.target.value)}>
+                {rois.map((r,i) => <option key={i} value={i}>{r.name}</option>)}
+              </select></label>
+              <RoiMeasurements context={context} roi={rois[Math.min(roiIndex,rois.length-1)]} index={frame} columns={columns} saved={savedRois?.[field]} rev={rev} job={job} start={start} />
+            </>}
             {rois.map((r, i) => (
               <fieldset key={i} onChange={() => setRoiEdited(true)}>
                 <label>
@@ -1433,7 +1424,6 @@ function StandardProcess({
               count: data.result.frame_count,
               value: frame === '' ? -1 : Number(frame),
               displayed: data.displayed.frame ?? -1,
-              loading: data.loading,
               set: (i) => setFrame(i < 0 ? '' : String(i)),
             }}
             settings={settings}
@@ -1714,10 +1704,10 @@ function ResultPlots({ data, frames, onBand, settings, source }) {
   }));
   return (
     <>
-      {!data.map_frames && frames?.count > 0 && (
+      {frames?.count > 0 && (!data.map_frames || !Object.keys(data.maps).some(name => name !== 'q / frame')) && (
         <>
-          <FrameStrip {...frames} label="I(q) frame" />
-          <small>Only 1D frames are available. The maps show the full reduction.</small>
+          <FrameStrip {...frames} label={data.map_frames ? 'Frame' : 'I(q) frame'} />
+          {!data.map_frames && <small>Only 1D frames are available. The maps show the full reduction.</small>}
         </>
       )}
       {traces.length > 0 && (
@@ -1749,7 +1739,6 @@ function ResultPlots({ data, frames, onBand, settings, source }) {
         </>
       )}
       {Object.entries(data.maps).map(([name, { x, y, z }]) => (
-        !source ? <Plot key={name} traces={[{type:'heatmap',x,y,z}]} layout={{title:{text:name}}}/> :
         <ProcessedMap
           key={`${source.uid}/${name}/${source.rev}`}
           x={x}
@@ -1761,9 +1750,9 @@ function ResultPlots({ data, frames, onBand, settings, source }) {
           xlabel={name === 'qxy / qz' ? 'qxy (nm⁻¹)' : 'q (nm⁻¹)'}
           ylabel={name === 'qxy / qz' ? 'qz (nm⁻¹)' : name === 'q / frame' ? 'Frame' : 'χ (°)'}
           rangeTool={
-            name === 'q / frame' ? 'Peak range' : name === 'q / chi' ? 'Calibration window' : null
+            !onBand ? null : name === 'q / frame' ? 'Peak range' : name === 'q / chi' ? 'Calibration window' : null
           }
-          onBand={(kind, s) => onBand(name, kind, s)}
+          onBand={onBand && ((kind, s) => onBand(name, kind, s))}
           layout={{
             title: { text: name },
             shapes:
@@ -1853,28 +1842,35 @@ export function TiledExport({ uids, start, rev, busy }) {
 
 export function Published({ uid, revisions, signedIn }) {
   const [choice, setChoice] = useState('');
-  const [frame, setFrame] = useState('');
   const rows = revisions.result || [];
   const id = row => [...row.group, row.revision].join('/');
   const selected = rows.find(row => id(row) === choice) || rows[0];
-  const response = useData(selected ? 'published-products' : null, {
-    uid, group: selected?.group, revision: selected?.revision, frame: frame === '' ? null : Number(frame),
-  });
   if (!signedIn) return <p>Sign in to Tiled to browse published reductions.</p>;
   if (!selected) return revisions.error ? <ErrorText value={revisions.error} /> :
     <p>{revisions.loading ? 'Checking smi/processed…' : 'No published reduction for this scan.'}</p>;
   return <>
-    <label>Published revision <select aria-label="Published revision" value={id(selected)} onChange={e => { setChoice(e.target.value); setFrame(''); }}>
+    <label>Published revision <select aria-label="Published revision" value={id(selected)} onChange={e => setChoice(e.target.value)}>
       {rows.map((row, i) => <option key={id(row)} value={id(row)}>
         {row.timestamp} · {row.revision.slice(0, 8)}{i === 0 ? ' (latest)' : ''}
       </option>)}
     </select></label>
-    <label>Frame (blank = merged) <input type="number" min="0" max={response.result ? response.result.frames - 1 : undefined}
-      value={frame} onChange={e => setFrame(e.target.value)} /></label>
-    <ErrorText value={revisions.error || response.error} />
-    {response.loading && <p>Loading published data…</p>}
+    <PublishedResult key={id(selected)} uid={uid} group={selected.group} revision={selected.revision} />
+  </>;
+}
+
+function PublishedResult({ uid, group, revision }) {
+  const [frame, setFrame] = useState(-1);
+  const selection = { uid, group, revision };
+  const response = useFrameData('published-products', selection, { frame: frame < 0 ? null : frame }, revision);
+  const displayed = response.displayed.frame;
+  return <>
+    <ErrorText value={response.error} />
+    {response.error && frame >= 0 && <button onClick={() => setFrame(-1)}>Return to merged</button>}
+    {!response.result && response.loading && <p>Loading published data…</p>}
     {response.result && <>
-      <ResultPlots data={response.result} />
+      <ResultPlots data={response.result}
+        source={{ ...selection, frame: displayed, profileAction: 'published-profile', rev: revision }}
+        frames={{ count: response.result.frames, value: frame, displayed: displayed ?? -1, set: setFrame }} />
       <Tree name="Publication metadata" value={response.result.metadata} />
       <p>Stored products: {response.result.products.join(', ')}</p>
     </>}

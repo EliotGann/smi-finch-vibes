@@ -14,6 +14,10 @@ export function project(scope, target) {
   return scope.matrix.map(([a, b], i) => scope.center[i] + a * u + b * v);
 }
 
+function sampleMetadata(sample) {
+  return { sample_name: sample.name, sample_id: sample.id, holder_id: sample.holder_id };
+}
+
 export function scanDraft(mode, center, width, height, nx, ny, detectors, limit, sample) {
   if (mode === 'Sample points' && !sample)
     throw Error('Check the samples to measure in the Redis list.');
@@ -34,7 +38,7 @@ export function scanDraft(mode, center, width, height, nx, ny, detectors, limit,
         item_type: 'plan',
         name: 'count',
         args: [detectors],
-        kwargs: { num: 1, md: { sample_name: sample.name } },
+        kwargs: { num: 1, md: sampleMetadata(sample) },
       },
     };
   }
@@ -56,7 +60,7 @@ export function scanDraft(mode, center, width, height, nx, ny, detectors, limit,
     ? [detectors, 'sample_piezo_y', y0, y1, ny, 'sample_piezo_x', x0, x1, nx]
     : [detectors, 'sample_piezo_x', x0, x1, 'sample_piezo_y', y0, y1];
   const kwargs = grid ? {} : { num: nx };
-  if (sample) kwargs.md = { sample_name: sample.name };
+  if (sample) kwargs.md = sampleMetadata(sample);
   return {
     n,
     x0,

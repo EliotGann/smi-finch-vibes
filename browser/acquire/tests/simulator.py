@@ -19,6 +19,7 @@ class DemoQueue:
         self.uid = str(uuid4())
         self.running = None
         self.open = True
+        self.deny_permissions = False
         self.stop_pending = self.paused = self.pause_pending = False
 
     def _next(self):
@@ -78,6 +79,9 @@ class DemoQueue:
         elif path == "re/resume":
             self.paused = False
             self.end = self.clock() + self.remaining
+        elif path == "permissions/reload":
+            if self.deny_permissions:
+                raise Rejected("HTTP 403: request rejected")
         elif path in ("environment/open", "environment/close"):
             self.open = path.endswith("open")
         else:

@@ -17,7 +17,7 @@ if [[ $beamline == true ]]; then
     "$finch/node_modules/.bin/esbuild" qserver.jsx \
     --tsconfig="$finch/tsconfig.json" --alias:@="$finch/src" --alias:src="$finch/src" \
     --bundle --format=esm --minify --jsx=automatic --loader:.png=dataurl \
-    --define:process.env.NODE_ENV='"production"' --outfile=dist/qserver.js
+    --define:process.env.NODE_ENV='"production"' --define:BEAMLINE_BUILD=true --outfile=dist/qserver.js
 fi
 cp "$finch/dist/finch.css" "$out/"
 cp "$finch/LICENSE" "$out/Finch-LICENSE"

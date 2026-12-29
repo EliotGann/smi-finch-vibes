@@ -3,9 +3,16 @@ import { createPortal } from 'react-dom';
 import Bookmarks from './Bookmarks';
 import { useBookmarks } from './useBookmarks';
 import { Experiment } from './experiment';
+import BeamMarks from './BeamMarks';
+import Lighting from './Lighting';
+import QuickShot from './QuickShot';
+import { Environment, Shutter } from './panels';
+import ZoomView from './ZoomView';
 import { Microscope } from './microscope';
+import { AxisTargets, BeamlineTargets } from './Positions';
+import { onRequest } from '../windows';
 
-async function request(path, signal, method = 'GET', body) {
+export async function request(path, signal, method = 'GET', body) {
   const response = await fetch(`/api/acquire/${path}`, {
     method,
     signal,
@@ -100,20 +107,65 @@ function AxisPad({ stack, jogs, allowed, send }) {
   );
 }
 
-function Camera({ state, bookmarks }) {
+function TopView({ url, marks = [], point, click, hint }) {
+  const [size, setSize] = useState([1, 1]);
+  return <ZoomView camera="top" size={size}>
+    <img className="camera" src={url} alt="Latest top-down camera frame" draggable={false} title={hint}
+      onClick={e => {
+        const r = e.currentTarget.getBoundingClientRect(), { naturalWidth: width, naturalHeight: height } = e.currentTarget;
+        if (width) click({ width, height, x: ((e.clientX - r.left) * width) / r.width, y: ((e.clientY - r.top) * height) / r.height });
+      }}
+      onLoad={e => {
+        const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+        setSize(old => (old[0] === w && old[1] === h ? old : [w, h]));
+      }} />
+    <svg aria-label="Beam path and beam centre" viewBox={`0 0 ${size.join(' ')}`}>
+      {marks.map(({ n, center: [x, y], size: [w, h] }) => <g key={n} className={n === 1 ? 'beam-path' : 'beam-mark'}>
+        <rect x={x - w / 2} y={y - h / 2} width={w} height={h} />
+        {n !== 1 && <path d={`M${x - 12} ${y}h24M${x} ${y - 12}v24`} />}
+      </g>)}
+      {point && <g className="move-mark">
+        <line x1={point.center[0]} y1={point.center[1]} x2={point.x} y2={point.y} /><circle cx={point.x} cy={point.y} r="9" />
+      </g>}
+    </svg>
+  </ZoomView>;
+}
+
+function TopTools({ staff, stack, scope, ready, picking, setPicking, step, setStep, stop }) {
+  const record = scope?.calibrated?.[stack], calibration = scope?.calibration;
+  const unit = stack === 'huber' ? 'mm' : 'µm';
+  return <div className="top-tools">
+    <small>{record ? `Click to preview a move in X and Z; click the same place again to go. Calibrated for the ${stack} ${record.made}.`
+      : `Look only: not calibrated for the ${stack} yet.`}</small>
+    {staff && !calibration?.running && <>
+      <label>Largest step ({unit}) <input type="number" min="0" step="any" value={step} onChange={e => setStep(e.target.value)} /></label>
+      <button aria-pressed={picking} disabled={!ready || !(+step > 0)} onClick={() => setPicking(!picking)}>
+        {picking ? 'Cancel: do not calibrate' : `Calibrate ${stack}`}</button>
+      {picking && <strong role="status">Click a corner or distinct spot on the sample.</strong>}
+    </>}
+    {calibration?.running && <button onClick={stop}>Stop calibrating</button>}
+    {calibration?.message && <span role="status">{calibration.message}</span>}
+  </div>;
+}
+
+function Camera({ state, bookmarks, staff }) {
+  const [topLarge, setTopLarge] = useState(false);
+  const [topUrl, topError] = usePoll('top-frame', topLarge ? 300 : 1000, true);
+  const [topScope] = usePoll('top-status', topLarge ? 1500 : 5000);
+  const [picking, setPicking] = useState(false), [step, setStep] = useState('1000');
+  const [beamline] = usePoll('beamline-status', 2000);
+  const [markNotice, setMarkNotice] = useState('');
   const [url, error] = usePoll('frame', 300, true);
   const [scope, scopeError] = usePoll('microscope-status', 2000);
   const [message, setMessage] = useState(''),
     [pending, setPending] = useState(false);
-  const [seconds, setSeconds] = useState('');
   const [previewStack, setPreviewStack] = useState('piezo'),
     [previewText, setPreviewText] = useState('');
   const [previewBusy, setPreviewBusy] = useState(false);
   const [review, setReview] = useState(null);
   const [point, setPoint] = useState(null);
   const [receipt, setReceipt] = useState(null);
-  const previewVersion = useRef(0),
-    sliderChanged = useRef(false);
+  const previewVersion = useRef(0);
   function cancelPreview() {
     previewVersion.current++;
     setReview(null);
@@ -138,13 +190,13 @@ function Camera({ state, bookmarks }) {
     try {
       const p = await (
         await request(
-          'click-preview?' + new URLSearchParams({ stack: previewStack, x, y, width, height }),
+          'click-preview?' + new URLSearchParams({ stack: previewStack, x, y, width, height, camera: topLarge ? 'top' : 'on-axis' }),
         )
       ).json();
       if (version !== previewVersion.current) return;
       setPoint({ ...p, width, height });
       setPreviewText(
-        `${p.stack} at pixel (${p.x.toFixed(1)}, ${p.y.toFixed(1)}), beam (${p.center.join(', ')}), χ ${p.chi.toFixed(3)}°: Δx ${p.dx.toFixed(4)}, Δy ${p.dy.toFixed(4)} ${p.units}${p.move_note ? ' · ' + p.move_note : ''}`,
+        `${p.stack} at pixel (${p.x.toFixed(1)}, ${p.y.toFixed(1)}), beam (${p.center.join(', ')}), χ ${p.chi.toFixed(3)}°: Δx ${p.dx.toFixed(4)}, Δ${topLarge ? 'z' : 'y'} ${p.dy.toFixed(4)} ${p.units}${p.move_note ? ' · ' + p.move_note : ''}`,
       );
       if (p.move_id) setReview(p);
     } catch (err) {
@@ -168,12 +220,12 @@ function Camera({ state, bookmarks }) {
   const allowed = (plan, device) =>
     ready && caps?.plans.includes(plan) && caps.movable.includes(device);
   async function moveXY() {
-    if (!review || !ready || !url || previewBusy) return;
+    if (!review || !ready || !(topLarge ? topUrl : url) || previewBusy) return;
     cancelPreview();
     setPending(true);
     try {
       const cmd = await (
-        await request('click-move', undefined, 'POST', { move_id: review.move_id })
+        await request('click-move', undefined, 'POST', { move_id: review.move_id, camera: topLarge ? 'top' : 'on-axis' })
       ).json();
       setReceipt(cmd);
       setMessage('');
@@ -183,31 +235,47 @@ function Camera({ state, bookmarks }) {
       setPending(false);
     }
   }
-  const exposureBlocker = !state?.connected
-    ? 'Waiting for QueueServer connection'
-    : !caps
-      ? 'Allowed plans and devices unavailable'
-      : !caps.exposure
-        ? 'No exposure device bound'
-        : !caps.plans.includes('mv')
-          ? 'mv is not allowed'
-          : !caps.movable.includes(caps.exposure)
-            ? `${caps.exposure} is not listed as movable`
-            : pending
-              ? 'Sending request'
-              : !state.idle
-                ? state.idle_blocker || 'Worker not ready'
-                : !ready
-                  ? `Previous command: ${command.state}; check history`
-                  : state.exposure_rbv == null
-                    ? 'Exposure readback unavailable'
-                    : !(+seconds >= 0.0001 && +seconds <= 2)
-                      ? 'Enter 0.0001 to 2 seconds'
-                      : '';
-  async function send(action, value, device) {
+  async function calibrate(body) {
+    setPicking(false);
+    try {
+      await request('calibrate', undefined, 'POST', body);
+      setMessage('');
+    } catch (err) {
+      setMessage(err.message);
+    }
+  }
+  function topClick(p) {
+    if (picking) {
+      const unit = previewStack === 'huber' ? 'mm' : 'µm';
+      if (window.confirm(`Calibrate here? The ${previewStack} moves X and Z by up to ±${step} ${unit}, then returns. Check that nothing is in the way.`))
+        calibrate({ ...p, stack: previewStack, step: +step });
+      else setPicking(false);
+    } else if (review && point && Math.hypot(point.x - p.x, point.y - p.y) <= 2) moveXY();
+    else preview(p);
+  }
+  const exposureBlocker = device =>
+    !state?.connected ? 'Waiting for the queue connection'
+      : !caps ? 'Allowed plans and devices unavailable'
+        : !device ? 'No exposure device set'
+          : !caps.plans.includes('mv') || !caps.movable.includes(device) ? 'The worker does not offer this camera’s exposure yet'
+            : pending ? 'Sending request'
+              : !state.idle ? state.idle_blocker || 'Worker not ready'
+                : !ready ? `Previous command: ${command.state}; check history` : '';
+  async function changeMark(body) {
+    cancelPreview();
+    setMarkNotice('Changing…');
+    try {
+      const reply = await request('overlay', undefined, 'POST', { camera: topLarge ? 'top' : 'on-axis', ...body });
+      setMarkNotice((await reply.json()).message);
+    } catch (err) {
+      setMarkNotice(err.message);
+    }
+  }
+  const send = (action, value, device) => post(action, { value, device });
+  async function post(action, body) {
     setPending(true);
     try {
-      const cmd = await (await request(action, undefined, 'POST', { value, device })).json();
+      const cmd = await (await request(action, undefined, 'POST', body)).json();
       setReceipt(cmd);
       setMessage('');
     } catch (err) {
@@ -216,17 +284,17 @@ function Camera({ state, bookmarks }) {
       setPending(false);
     }
   }
-  const exposureEnabled =
-    ready && allowed('mv', caps?.exposure) && Number.isFinite(state?.exposure_rbv);
-  function releaseSlider(e) {
-    if (!sliderChanged.current) return;
-    sliderChanged.current = false;
-    if (exposureEnabled)
-      send('exposure', Number((10 ** Number(e.currentTarget.value)).toFixed(6)));
-  }
   return (
     <section>
       {state?.mode === 'simulation' && <p>Synthetic image</p>}
+      <Shutter status={beamline} state={state} post={async (path, body) => {
+        try {
+          await request(path, undefined, 'POST', body);
+          setMessage('');
+        } catch (err) {
+          setMessage(err.message);
+        }
+      }} />
       <div className="camera-tools">
         {live && (
           <label>
@@ -236,50 +304,37 @@ function Camera({ state, bookmarks }) {
               disabled={previewBusy}
               onChange={(e) => {
                 setPreviewStack(e.target.value);
+                setPicking(false);
+                setStep(e.target.value === 'huber' ? '1' : '1000');
                 cancelPreview();
               }}
             >
-              <option value="piezo">Piezo XY</option>
-               <option value="huber">Huber XY</option>
+              <option value="piezo">Piezo</option>
+               <option value="huber">Huber</option>
             </select>
           </label>
         )}
-      <label>
-        Lighting
-        <input
-          type="range"
-          min="-4"
-          max={Math.log10(2)}
-          step="0.001"
-          disabled={!exposureEnabled}
-          value={Math.log10(
-            Math.max(0.0001, Math.min(2, Number(seconds) || state?.exposure_rbv || 0.0001)),
-          )}
-          aria-valuetext={`${seconds || state?.exposure_rbv || 'unknown'} seconds`}
-          onChange={(e) => {
-            sliderChanged.current = true;
-            setSeconds(String(Number((10 ** Number(e.target.value)).toFixed(6))));
-          }}
-          onPointerUp={releaseSlider}
-          onKeyUp={releaseSlider}
-          onBlur={releaseSlider}
-          onPointerCancel={() => {
-            sliderChanged.current = false;
-            setSeconds('');
-          }}
-        />
-        <small>
-          Requested: {seconds || state?.exposure_rbv || '—'} s · Readback:{' '}
-          {state?.exposure_rbv ?? '—'} s
-        </small>
-      </label>
+      {topLarge
+        ? <Lighting key="top" camera="Top-down" readback={topScope?.exposure} blocker={exposureBlocker(caps?.top_exposure)}
+            send={value => send('top-exposure', value)} />
+        : <Lighting key="on-axis" camera="On-axis" readback={state?.exposure_rbv} blocker={exposureBlocker(caps?.exposure)}
+            send={value => send('exposure', value)} />}
       </div>
+      <div className="camera-page">
+      <div className="camera-main">
+      {topLarge && (topUrl ? <TopView url={topUrl} marks={topScope?.overlays} point={point}
+          click={topClick} hint={previewText} />
+        : <p>{topError || 'Waiting for a top-down frame…'}</p>)}
+      {topLarge && <TopTools {...{ staff, ready, picking, setPicking, step, setStep }} stack={previewStack} scope={topScope}
+        stop={() => calibrate({ stop: true })} />}
+      {topLarge && <small role="status">{message || previewText || (command && `${command.plan} ${command.value}: ${command.state} ${command.outcome || ''} ${command.message || ''}`)}</small>}
+      <div hidden={topLarge}>
       <Microscope
         bookmarks={bookmarks}
         {...{ state, scope, scopeError, request, url, error, point, preview }}
         cancelMove={cancelPreview}
+        placeMark={center => changeMark({ n: scope.overlays.find(m => m.shown).n, center })}
         previewHint={previewText}
-        axisPad={<AxisPad stack={previewStack} jogs={caps?.jogs} allowed={allowed} send={send} />}
         motionStatus={<span role="status" title={command?.uid || undefined}>
           {message || (command && `${command.plan} ${command.device || ''} ${command.value}: ${command.state} ${command.outcome || ''} ${command.message || ''}`)}
           {state?.confirmation && ` · Exposure RBV: ${state.confirmation}`}
@@ -290,26 +345,26 @@ function Camera({ state, bookmarks }) {
           ready && caps?.plans.includes(`move_${previewStack}_xy`) && !previewBusy && review ? moveXY : null
         }
       />
-      <fieldset>
-        <legend>Camera exposure</legend>
-        <label>
-          Requested exposure (s){' '}
-          <input
-            type="number"
-            min="0.0001"
-            max="2"
-            step="any"
-            value={seconds}
-            onChange={(e) => setSeconds(e.target.value)}
-          />
-        </label>
-        <button disabled={Boolean(exposureBlocker)} onClick={() => {
-          if (window.confirm(`Set camera exposure to ${+seconds} s now?`)) send('exposure', +seconds);
-        }}>
-          Set exposure
+      </div>
+      </div>
+      <aside className="camera-side" aria-label="Second camera and positions">
+        <button className="camera-inset" onClick={() => { cancelPreview(); setPicking(false); setTopLarge(!topLarge); }}
+          aria-label={`Show the ${topLarge ? 'on-axis' : 'top-down'} camera large`}>
+          {(topLarge ? url : topUrl)
+            ? <img src={topLarge ? url : topUrl} alt={`${topLarge ? 'On-axis' : 'Top-down'} camera`} />
+            : <span>{(topLarge ? error : topError) || 'Waiting for a frame…'}</span>}
+          <span>{topLarge ? 'On-axis' : 'Top-down'} · click to enlarge</span>
         </button>
-        {exposureBlocker && <small>{exposureBlocker}</small>}
-      </fieldset>
+        <QuickShot caps={caps} ready={ready} command={command} sample={bookmarks.selected}
+          take={body => post('shot', body)} />
+        <BeamMarks key={topLarge ? 'top' : 'on-axis'} top={topLarge} marks={(topLarge ? topScope : scope)?.overlays}
+          change={changeMark} notice={markNotice} />
+        <AxisPad stack={previewStack} jogs={caps?.jogs} allowed={allowed} send={send} />
+        <AxisTargets stack={previewStack} jogs={caps?.jogs} pose={scope?.pose}
+          allowed={allowed} move={send} />
+        <BeamlineTargets status={beamline} setpoints={caps?.setpoints} allowed={allowed} move={send} />
+      </aside>
+      </div>
     </section>
   );
 }
@@ -381,10 +436,12 @@ const queueButtons = [
   ['pause-deferred', 'Pause at checkpoint'],
   ['pause-immediate', 'Pause immediately'],
   ['resume', 'Resume plan'],
-  ['reload', 'Reload idle environment'],
+  ['stop-plan', 'Stop scan, keep data'],
+  ['abort-plan', 'Abort scan, put back in queue'],
+  ['reload', 'Reload profile and permissions'],
 ];
 
-export function QueuePanel({ state }) {
+export function QueuePanel({ state, staff }) {
   const [busy, setBusy] = useState(false),
     [notice, setNotice] = useState('');
   async function issue(action) {
@@ -417,7 +474,7 @@ export function QueuePanel({ state }) {
       </p>
       {state.queue_enabled ? (
         <>
-          {queueButtons.map(([action, label]) => (
+          {queueButtons.filter(([action]) => staff || action !== 'reload').map(([action, label]) => (
             <button
               key={action}
               disabled={busy || !!state.errors.queue || !state.queue_actions?.includes(action)}
@@ -426,6 +483,7 @@ export function QueuePanel({ state }) {
               {label}
             </button>
           ))}
+          {staff && !state.queue_actions?.includes('reload') && <small>Reload needs an open, idle worker with queue autostart off.</small>}
           <output aria-live="polite">{notice}</output>
           {state.queue_message !== notice && <small>{state.queue_message}</small>}
         </>
@@ -438,24 +496,30 @@ export function QueuePanel({ state }) {
   );
 }
 
-export default function Acquire({ page, navigate, SidePanel, bookmarkSlot }) {
+export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff, openRun }) {
   const [state, error] = usePoll('state', 1000);
   const catalog = useBookmarks(request, state?.command);
   const [selected, select] = useState(null), [marked, setMarked] = useState([]);
   const [draftSample, setDraftSample] = useState(null), [receipt, setReceipt] = useState('');
   const queueFrame = useRef(null);
   function publishQueueState() {
-    queueFrame.current?.contentWindow?.postMessage({ type: 'finch:queue-state', state, error }, window.location.origin);
+    queueFrame.current?.contentWindow?.postMessage({ type: 'finch:queue-state', state, error, staff }, window.location.origin);
   }
-  useEffect(publishQueueState, [state, error]);
+  useEffect(publishQueueState, [state, error, staff]);
+  useEffect(() => onRequest('control', 'show-sample', id => {
+    const sample = catalog.samples?.find(s => s.id === id);
+    if (sample) select(sample);
+    setReceipt(sample ? `Selected ${sample.name} in Bookmarks.` : 'That sample is not in the present bookmarks.');
+  }), [catalog.samples]);
   useEffect(() => {
     function openExperiment(event) {
-      if (event.origin === window.location.origin && event.source === queueFrame.current?.contentWindow &&
-          event.data === 'finch:open-experiment') navigate('Experiment');
+      if (event.origin !== window.location.origin || event.source !== queueFrame.current?.contentWindow) return;
+      if (event.data === 'finch:open-experiment') navigate('Experiment');
+      if (event.data?.type === 'finch:open-run') openRun(event.data.uid);
     }
     window.addEventListener('message', openExperiment);
     return () => window.removeEventListener('message', openExperiment);
-  }, [navigate]);
+  }, [navigate, openRun]);
   const bookmarks = { ...catalog, selected, select, marked, setMarked };
   return (
     <>
@@ -465,7 +529,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot }) {
           camera={() => navigate('Camera')} notify={setReceipt} /></div>
       </SidePanel>, bookmarkSlot)}
       <main>
-        <h2>{page === 'Camera' ? 'On-axis camera' : page}</h2>
+        <h2>{{ Camera: 'Cameras and sample position', Environment: 'Chamber and heating' }[page] || page}</h2>
         {receipt && <p role="status">{receipt}</p>}
         {page === 'Camera' && state?.command?.plan === 'load_sample' && <p role="status">
           Sample recall: {state.command.state} {state.command.outcome} {state.command.message}
@@ -483,7 +547,8 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot }) {
           <div hidden={page !== 'Experiment'}>
             <Experiment state={state} draftSample={draftSample} openAddItem={() => navigate('QueueServer')} />
           </div>
-          {page === 'Camera' && <Camera state={state} bookmarks={bookmarks} />}
+          {page === 'Environment' && <Environment state={state} staff={staff} request={request} />}
+          {page === 'Camera' && <Camera state={state} bookmarks={bookmarks} staff={staff} />}
         </div>
       </main>
     </>

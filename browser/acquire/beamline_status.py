@@ -1,0 +1,89 @@
+"""One read-only snapshot of the beamline for the status bar. Nothing here writes."""
+
+import json
+from time import time
+
+from . import readbacks
+from .addresses import BOOK, LINKAM, STATUS
+from .readbacks import attenuation, foils, number, photon_energy
+from .shared_redis import redis_client
+
+VENTED_TORR, PUMPED_TORR = 700, 0.007
+
+
+class StatusStore:
+    """Flags the worker publishes, and the metadata every new run will carry."""
+
+    def __init__(self, connect=None):
+        self.connect = connect or redis_client
+        self.clients = {}
+
+    def read(self, db, *keys):
+        try:
+            if db not in self.clients:
+                self.clients[db] = self.connect(db)
+            return [json.loads(v) if v is not None else None for v in self.clients[db].mget(keys)]
+        except Exception:
+            return [None] * len(keys)  # shown as unknown
+
+    def chamber(self):
+        return self.read(3, "swaxsstatus:chamber")[0]
+
+    def close(self):
+        for client in self.clients.values():
+            client.close()
+
+
+def position(raw, opened, closed):
+    return "open" if raw in opened else "closed" if raw in closed else "unknown"
+
+
+def pressure_torr(raw):
+    """The gauge reports text, with its own forms for under and over range."""
+    text = str(raw or "").strip()
+    return 1e-3 if text.startswith("LO") else number(text.lstrip("<>"))
+
+
+def chamber_state(pressure, published):
+    state = (published or {}).get("state")
+    if state in ("pumping", "venting", "failed", "cancelled"):
+        return state
+    if pressure is None:
+        return "unknown"
+    return "vented" if pressure >= VENTED_TORR else "pumped" if pressure <= PUMPED_TORR else "between"
+
+
+def beamline_status(store):
+    raw = readbacks.read_many({**{name: BOOK.get(name) for name in STATUS}, **foils()})
+    linkam = readbacks.read_numbers({name: BOOK.get(f"linkam_{name}") for name in LINKAM})
+    chamber, busy = store.read(3, "swaxsstatus:chamber", "swaxsstatus:re_busy")
+    proposal, project = store.read(1, "swaxsmetadatadata_session", "swaxsmetadataproject_name")
+    energy, pressure, fast = photon_energy(raw), pressure_torr(raw["pressure"]), number(raw["fast"])
+    return dict(
+        ring_current=number(raw["ring_current"]),
+        ring_mode=raw["ring_mode"],
+        beam_monitor=number(raw["beam_monitor"]),
+        energy=energy,
+        attenuation=attenuation(raw, energy),
+        waxs_arc=number(raw["waxs_arc"]),
+        shutters=dict(
+            front_end=position(raw["front_end"], ("Open",), ("Closed",)),
+            photon=position(raw["photon"], ("Open",), ("Not Open", "Closed")),
+            # The controller output is 0 V when open and 7 V when closed.
+            fast="unknown" if fast is None else "open" if abs(fast) < 0.1
+            else "closed" if abs(fast - 7) < 0.1 else "unknown",
+        ),
+        chamber=dict(
+            state=chamber_state(pressure, chamber),
+            pressure=pressure,
+            **{k: (chamber or {}).get(k) for k in ("step", "error", "warning", "elapsed_s")},
+        ),
+        linkam=dict(linkam, heating=linkam["heating"] == 1),
+        detectors=dict(saxs=raw["saxs_detector"], waxs=raw["waxs_detector"]),
+        scan={k: busy.get(k) for k in ("plan", "scan_id", "sample_name", "since")} if busy else None,
+        proposal=proposal,
+        project=project,
+        problem="The beamline addresses are not in Redis, so readings are unknown. Ask staff to import them."
+        if BOOK.missing else None,
+        timestamp=time(),
+    )

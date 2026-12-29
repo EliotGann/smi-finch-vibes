@@ -1,0 +1,59 @@
+"""EPICS addresses by name. They are kept in Redis with the camera settings, never in this repository."""
+
+import json
+import time
+
+from .shared_redis import redis_client
+
+DB = 3
+KEY = "swaxsconfig:finch.addresses"
+STATUS = ("ring_current", "ring_mode", "front_end", "photon", "fast", "beam_monitor", "pressure",
+          "waxs_arc", "saxs_detector", "waxs_detector", "bragg")
+LINKAM = ("temperature", "setpoint", "rate", "heating")
+OTHERS = ("foil", "huber_phi", "on_axis_route", "top_camera")
+NAMES = (*STATUS, *(f"linkam_{name}" for name in LINKAM), *OTHERS)
+
+
+def check(addresses):
+    """A complete table of plain names, or an explanation."""
+    if not isinstance(addresses, dict):
+        raise ValueError('Expected {"addresses": {name: address}}')
+    missing, unknown = sorted(set(NAMES) - set(addresses)), sorted(set(addresses) - set(NAMES))
+    if missing or unknown:
+        raise ValueError(f"Missing: {', '.join(missing) or 'none'}. Unknown: {', '.join(unknown) or 'none'}")
+    for name, value in addresses.items():
+        if not isinstance(value, str) or not value or value != "".join(value.split()):
+            raise ValueError(f"{name} is not an address")
+    if addresses["foil"].count("%s") != 1:
+        raise ValueError("foil needs one %s where the bank and foil number go")
+    return addresses
+
+
+class Book:
+    def __init__(self, connect=redis_client):
+        self.connect, self.table, self.tried = connect, None, None
+
+    def load(self):
+        """Read once; while there is nothing to read, look again every ten seconds."""
+        if self.table is None and (self.tried is None or time.monotonic() - self.tried > 10):
+            self.tried = time.monotonic()
+            try:
+                client = self.connect(DB)
+                try:
+                    raw = client.get(KEY)
+                finally:
+                    client.close()
+                self.table = check(json.loads(raw)) if raw else None
+            except Exception:
+                self.table = None  # every reading then shows as unknown
+        return self.table or {}
+
+    def get(self, name):
+        return self.load().get(name)
+
+    @property
+    def missing(self):
+        return not self.load()
+
+
+BOOK = Book()

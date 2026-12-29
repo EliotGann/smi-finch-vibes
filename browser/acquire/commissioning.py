@@ -17,6 +17,18 @@ PIEZO_DEFAULTS = {
 }
 
 
+# Coordinated beamline settings, with the readback that shows them.
+SETPOINTS = {"waxs": "waxs_arc", "energy": "energy", "attenuation": "attenuation"}
+# Largest jog. Typed positions have no such limit: only the motor's own limits apply.
+JOG_LIMITS = {"um": 10000, "mm": 10, "deg": 1}
+MIRROR_CHANGE_EV = 4000
+WAXS_BLOCKED_DEG = (10, 14)
+# The worker's name for the exposure of the camera above the sample.
+TOP_EXPOSURE = "oav2_acquire_time"
+SHOTS = {"saxs": ["pil2M"], "waxs": ["pil900KW"], "both": ["pil2M", "pil900KW"], "cameras": None}
+BACKGROUND_TASKS = "Worker has background tasks"
+
+
 class Refused(ValueError):
     """No plan was submitted."""
 
@@ -37,10 +49,29 @@ def idle_blocker(status):
     if status.get("ip_kernel_state") not in (None, "idle", "disabled"):
         return f"IPython kernel: {status['ip_kernel_state']}"
     if status.get("worker_background_tasks"):
-        return "Worker has background tasks"
+        return BACKGROUND_TASKS
     if (status.get("lock") or {}).get("environment"):
         return "Worker environment is locked"
     return None
+
+
+def pose_key(device):
+    return device.removeprefix("sample_")
+
+
+def check_setpoint(device, value, current):
+    """Refuse beamline settings that need staff; the worker and motors keep their own limits."""
+    if device == "waxs" and WAXS_BLOCKED_DEG[0] <= value <= WAXS_BLOCKED_DEG[1]:
+        raise Refused("The beamstop cannot protect the detector from 10° through 14°")
+    if device == "attenuation" and value < 1:
+        raise Refused("Attenuation is 1 (none) or more")
+    if device == "energy":
+        if not 2050 < value < 24001:
+            raise Refused("Energy must be between 2050 and 24001 eV")
+        if current is None:
+            raise Refused("The present energy is unknown, so this change cannot be checked")
+        if value == MIRROR_CHANGE_EV or (value > MIRROR_CHANGE_EV) != (current > MIRROR_CHANGE_EV):
+            raise Refused("Crossing 4 keV needs mirror changes. Ask beamline staff")
 
 
 def device_names(tree, prefix=""):
@@ -101,7 +132,7 @@ class Commissioning:
         self.jog_limits = {}
         if piezo_jogs:
             for device, (initial, unit) in self.jogs.items():
-                limit = {'um': 10000, 'mm': 10}.get(unit, initial)
+                limit = JOG_LIMITS.get(unit, initial)
                 if initial > limit:
                     raise ValueError(f'{device}: default jog exceeds {limit} {unit}')
                 self.jog_limits[device] = limit
@@ -111,6 +142,19 @@ class Commissioning:
         self.finished_at = None
         self.caps = None
         self.lock = asyncio.Lock()
+        self.chamber_active = None
+
+    async def motion_blocker(self, status):
+        """As idle_blocker, but a chamber pump or vent alone does not stop sample moves."""
+        blocker = idle_blocker(status)
+        if (
+            blocker == BACKGROUND_TASKS
+            and status["worker_background_tasks"] == 1
+            and self.chamber_active is not None
+            and await self.chamber_active()
+        ):
+            return None
+        return blocker
 
     async def discover(self):
         plans, devices = await asyncio.gather(
@@ -120,9 +164,11 @@ class Commissioning:
         self.caps = dict(
             plans=sorted(plans["plans_allowed"]),
             devices=sorted(names),
-            movable=[k for k in (*self.jogs, self.exposure) if names.get(k)],
+            movable=[k for k in (*self.jogs, self.exposure, TOP_EXPOSURE, *SETPOINTS) if names.get(k)],
+            setpoints=[k for k in SETPOINTS if names.get(k)],
             jogs=[dict(device=k, step=s, units=u, maximum=self.jog_limits.get(k)) for k, (s, u) in self.jogs.items()],
             exposure=self.exposure,
+            top_exposure=TOP_EXPOSURE,
             axis=self.axis,
             step=self.step,
             units=self.units,
@@ -136,8 +182,8 @@ class Commissioning:
     async def submit(self, action, value, *, exposure_rbv=None, jog_device=None):
         if type(value) not in (float, int) or not math.isfinite(value):
             raise Refused("Enter a finite numeric value")
-        if action == "exposure":
-            plan, device = "mv", self.exposure
+        if action in ("exposure", "top-exposure"):
+            plan, device = "mv", self.exposure if action == "exposure" else TOP_EXPOSURE
             if not 0.0001 <= value <= 2:
                 raise Refused("Exposure must be between 0.0001 and 2 seconds")
             if exposure_rbv is None or not math.isfinite(exposure_rbv):
@@ -158,14 +204,59 @@ class Commissioning:
             raise Refused("This control has no commissioned device binding")
         return await self.submit_named(plan, [device, value], device=device, value=value)
 
-    async def submit_named(self, plan, args, *, device=None, value=None):
+    async def submit_setpoint(self, device, value, current):
+        if type(value) not in (float, int) or not math.isfinite(value):
+            raise Refused("Enter a finite numeric value")
+        if device not in SETPOINTS:
+            raise Refused("Unknown beamline setting")
+        check_setpoint(device, value, current)
+        blocker = idle_blocker(await self.get("status"))
+        if blocker:  # unlike sample moves, these also wait for a chamber pump or vent
+            raise Refused(blocker)
+        return await self.submit_named("mv", [device, value], device=device, value=value)
+
+    async def submit_shot(self, detectors, sample):
+        """One image as a normal run, like the profile's %snaps, %snapw and %snapsw."""
+        if detectors not in SHOTS:
+            raise Refused("Choose SAXS, WAXS or both")
+        md = {"sample_name": "snapshot"}
+        if sample is not None:
+            if set(sample) != {"id", "name", "holder_id"} or not all(
+                isinstance(v, str) and 0 < len(v) <= 128 for v in sample.values()
+            ):
+                raise Refused("Select the sample again")
+            md = {"sample_name": sample["name"], "sample_id": sample["id"], "holder_id": sample["holder_id"]}
+        blocker = idle_blocker(await self.get("status"))
+        if blocker:
+            raise Refused(blocker)
+        if detectors == "cameras":
+            return await self.submit_named(
+                "camera_snapshot", [], kwargs={"label": "snapshot", "md": md}, value=detectors)
+        return await self.submit_named("count", [SHOTS[detectors]], kwargs={"num": 1, "md": md}, value=detectors)
+
+    async def submit_position(self, device, value, current):
+        if type(value) not in (float, int) or not math.isfinite(value):
+            raise Refused("Enter a finite numeric value")
+        if device not in self.jog_limits:
+            raise Refused("Select a sample axis")
+        if current is None:
+            raise Refused("The present position is unknown")
+        if device.startswith("stage_"):
+            # The worker's Huber axes are laboratory coordinates. The readback is the motor, so
+            # only a displacement means the same thing in both.
+            plan, amount = "mvr", value - current
+        else:
+            plan, amount = "mv", value
+        return await self.submit_named(plan, [device, amount], device=device, value=value)
+
+    async def submit_named(self, plan, args, *, kwargs=None, device=None, value=None):
         if self.lock.locked() or self.pending:
             raise Refused("A previous command is not yet resolved; check history")
         async with self.lock:
             caps = await self.discover()
             if plan not in caps["plans"] or (device is not None and device not in caps["movable"]):
                 raise Refused("Required plan or movable device is not allowed for this login")
-            blocker = idle_blocker(await self.get("status"))
+            blocker = await self.motion_blocker(await self.get("status"))
             if blocker:
                 raise Refused(blocker)
             tag = str(uuid4())
@@ -175,6 +266,8 @@ class Commissioning:
                 state="sending", plan=plan, device=device, value=value, tag=tag, uid=None
             )
             item = dict(item_type="plan", name=plan, args=args, meta={"smi_acquire_command": tag})
+            if kwargs:
+                item["kwargs"] = kwargs
             try:
                 receipt = await self.execute_item(item)
                 uid = receipt["item"]["item_uid"]
@@ -210,6 +303,7 @@ class Commissioning:
                     uid=uid,
                     state="finished",
                     outcome=result["exit_status"],
+                    run_uids=result.get("run_uids") or [],
                     message=(result.get("msg") or "")[:2000],
                 )
                 self.finished_at = time.monotonic()
@@ -219,6 +313,7 @@ class Commissioning:
         if (
             not self.finished_at
             or self.command["plan"] != "mv"
+            or self.command["device"] != self.exposure
             or self.command.get("outcome") != "completed"
         ):
             return None

@@ -59,7 +59,7 @@ def test_wrong_units_over_cap_expired_and_changed_geometry_never_submit(monkeypa
         p = dict(base)
         await review.offer(camera, p, (100, 80))
         camera.preview.return_value = dict(base, chi=2.0)
-        with pytest.raises(Refused, match="Chi changed"):
+        with pytest.raises(Refused, match="turned since"):
             await review.commit(camera, controls, p["move_id"])
         await review.offer(camera, p, (100, 80))
         with monkeypatch.context() as m:
