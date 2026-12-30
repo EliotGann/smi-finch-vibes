@@ -1,10 +1,11 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { HolderOptions, putOnStage } from './Bookmarks';
 import ImportSamples from './ImportSamples';
+import { useData } from '../ui';
 import SampleEditor from './SampleEditor';
 import { hasPosition, version } from './sampleData';
 
-const LOOSE = 'loose', ALL = 'all', STEP = 200;
+const LOOSE = 'loose', ALL = 'all', NEW = 'new', STEP = 200;
 
 function HolderCard({ holder, samples, mounted, count, open, toggle, put, act, bookmarks }) {
   const [over, setOver] = useState(false), [name, setName] = useState(null);
@@ -58,8 +59,10 @@ export default function Samples({ bookmarks, request, enabled }) {
     || own.some((s) => s.holder_id === h.id));
   const text = useMemo(() => new Map(own.map((s) => [s.id,
     [s.name, s.holder, s.md.notes, s.md.project_name, s.md.proposal, ...Object.values(s.md.columns || {})].join(' ').toLowerCase()])), [own]);
+  // Counted in the catalog, so only with a reading login. A sample measured before it was listed is not known here.
+  const measured = useData(proposal ? 'measured' : null, { session: proposal }, 0, 60000), scans = measured.result;
   const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  const rows = own.filter((s) => (show === ALL || (show === LOOSE ? !s.holder_id : s.holder_id === show)) && words.every((w) => text.get(s.id).includes(w)));
+  const rows = own.filter((s) => (show === ALL || (show === LOOSE ? !s.holder_id : show === NEW ? !scans?.[s.id] : s.holder_id === show)) && words.every((w) => text.get(s.id).includes(w)));
   const chosen = rows.filter((s) => picked.has(s.id));
   const columns = useMemo(() => [...new Set(own.flatMap((s) => Object.keys(s.md.columns || {})))].slice(0, 30), [own]);
   const loose = own.filter((s) => !s.holder_id).length;
@@ -122,6 +125,7 @@ export default function Samples({ bookmarks, request, enabled }) {
           <select aria-label="Show samples" value={show} onChange={(e) => { setShow(e.target.value); setLimit(STEP); }}>
             <option value={ALL}>All samples ({own.length})</option>
             <option value={LOOSE}>Not on a holder ({loose})</option>
+            {scans && <option value={NEW}>Not measured yet ({own.filter((s) => !scans[s.id]).length})</option>}
             {ownHolders.map((h) => <option key={h.id} value={h.id}>On {h.name}</option>)}
           </select>
           <label className="check"><input type="checkbox" checked={everyone} onChange={(e) => setEveryone(e.target.checked)} />
@@ -145,11 +149,11 @@ export default function Samples({ bookmarks, request, enabled }) {
         </div>
         {editing && samples.some((s) => s.id === editing) && <SampleEditor key={editing} sample={samples.find((s) => s.id === editing)} edit={edit} close={() => setEditing(null)} />}
         <div className="sample-table"><table>
-          <thead><tr><th>Sample</th><th>Holder</th><th>Position</th><th>Project</th>{everyone && <th>Proposal</th>}<th>Details</th>{columns.map((c) => <th key={c}>{c}</th>)}<th /></tr></thead>
+          <thead><tr><th>Sample</th><th>Holder</th><th>Position</th><th title={scans ? 'Scans that carry this sample' : 'Log in to read data, in the Analysis window'}>Measured</th><th>Project</th>{everyone && <th>Proposal</th>}<th>Details</th>{columns.map((c) => <th key={c}>{c}</th>)}<th /></tr></thead>
           <tbody>{rows.slice(0, limit).map((s, i) => <tr key={s.id} aria-selected={picked.has(s.id)} draggable={enabled && picked.has(s.id)}
             onMouseDown={(e) => e.shiftKey && e.preventDefault()} onClick={(e) => pick(e, s, i)}>
             <td><input type="checkbox" aria-label={`Choose ${s.name}`} checked={picked.has(s.id)} onChange={() => {}} /> <b>{s.name}</b></td>
-            <td>{s.holder || '—'}</td><td>{hasPosition(s) ? 'Saved' : '—'}</td><td>{s.md.project_name}</td>{everyone && <td>{s.md.proposal || '—'}</td>}<td>{s.md.notes}</td>
+            <td>{s.holder || '—'}</td><td>{hasPosition(s) ? 'Saved' : '—'}</td><td>{!scans ? '?' : scans[s.id] ? `${scans[s.id]} ${scans[s.id] === 1 ? 'scan' : 'scans'}` : 'not yet'}</td><td>{s.md.project_name}</td>{everyone && <td>{s.md.proposal || '—'}</td>}<td>{s.md.notes}</td>
             {columns.map((c) => <td key={c}>{s.md.columns?.[c] === undefined ? '' : String(s.md.columns[c])}</td>)}
             <td><button disabled={!enabled} aria-label={`Edit ${s.name}`} onClick={(e) => { e.stopPropagation(); setEditing(s.id); }}>Edit</button></td>
           </tr>)}</tbody>

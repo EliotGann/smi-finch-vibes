@@ -43,7 +43,7 @@ import derived_logbook
 
 ROOT = Path(__file__).resolve().parent
 PAGESIZE = 25
-UNLOCKED = {"unlock", "session", "cycles", "proposals", "proposal-counts", "projects", "search", "count", "suggest", "matches"}
+UNLOCKED = {"unlock", "session", "cycles", "proposals", "proposal-counts", "projects", "search", "count", "suggest", "matches", "measured"}
 
 
 class Workstation:
@@ -198,6 +198,7 @@ class Workstation:
             "count",
             "suggest",
             "matches",
+            "measured",
         ):
             return self.catalog_action(action, data)
         if action in ("reduce", "export", "collection-export", "export-preview"):
@@ -492,6 +493,10 @@ class Workstation:
             if not cycle:
                 return dict(counts={}, done=True)  # proposals of many cycles are slow to count
             return self.counts.get((user, cycle), [p["session"] for p in listed["proposals"]])
+        if action == "measured":  # how many scans each listed sample has, by its own ID
+            found = sci.tb.distinct_values(self.cat(), key="sample_id", unified_filters=[("exact", "data_session", sci.key(data["session"]))],
+                                           counts=True, size_limit=0, timeout=60)
+            return {str(v["value"]): v["count"] for v in found or []}
         if action == "projects":
             filters = [("exact", "data_session", sci.key(data["session"]))]
             if data.get("cycle"):
