@@ -23,6 +23,7 @@ from fastapi.responses import (
 )
 from starlette.background import BackgroundTask
 import catalog
+from framemask import FrameMasks
 import local_account
 from smi_browser import auth, nsls2api
 from smi_browser.models.roi import roi_slices
@@ -53,6 +54,7 @@ class Workstation:
         self.history = set()
         self.catalog = None
         self.browse_runs = OrderedDict()
+        self.masks = FrameMasks()
         self.results = {}
         self.workflow_result = None
         self.profile_stack = None
@@ -116,6 +118,7 @@ class Workstation:
             self.profile_stack['file'].close()
             self.profile_stack = None
         self.browse_runs.clear()
+        self.masks.clear()
         self.counts.clear()
         with self.connecting:
             if self.catalog is not None:
@@ -744,8 +747,6 @@ class Workstation:
             )
         field = sci.key(data["field"])
         if action == "dynamic-mask":
-            from smi_tiled import mask_for_frame
-
             detector = classify_detector_field(field)
             if not detector or stream != "primary":
                 raise ValueError(
@@ -755,14 +756,12 @@ class Workstation:
             index = int(data["index"])
             if not 0 <= index < shape[0]:
                 raise ValueError("Frame outside this stream")
-            mask = mask_for_frame(
-                run,
-                index,
-                detector,
-                raw_shape=tuple(shape[-2:]),
-                orient_for_display=True,
+            mask = self.masks.get(
+                uid, detector, index, tuple(shape[-2:]), run,
+                primary=lambda: {k: v.to_numpy() for k, v in sci.scalar_frame(run, stream, uid, browse)[0].items()},
+                baseline=lambda: sci.tb.fetch_scalars(run, "baseline") if "baseline" in sci.tb.stream_names(run) else {},
             )
-            return sci.image_data(*sci.crop(np.asarray(mask), data.get("region")))
+            return sci.image_data(*sci.crop(mask, data.get("region")))
         if action in ("mask", "mask-edit"):
             detector = classify_detector_field(field)
             if not detector:

@@ -236,6 +236,7 @@ export function Detector({
   rev,
   log,
   scale = 'Viridis',
+  onMask,
   onFrame,
   reportRange,
   tool,
@@ -269,6 +270,7 @@ export function Detector({
     { uid, stream, field, index, ...(region ? { region } : {}) },
     rev,
   );
+  useEffect(() => onMask?.(!mask.loading), [mask.loading]);
   // The last image stays until the next one is here; its own frame number is shown with it.
   const source = `${uid}/${stream}/${field}`, held = useRef({});
   if (response.result) held.current = { source, result: response.result };
@@ -398,6 +400,12 @@ export function Detector({
 }
 
 let lastField = ''; // the detector chosen last, also after another page or scan
+// How pictures are shown stays the same for the next scan and the next visit.
+function useLook(name, first) {
+  const key = `smi.image.${name}`;
+  const [value, set] = useState(() => { try { return JSON.parse(localStorage.getItem(key)) ?? first; } catch { return first; } });
+  return [value, (next) => { localStorage.setItem(key, JSON.stringify(next)); set(next); }];
+}
 
 export function Explore({
   uids,
@@ -421,8 +429,8 @@ export function Explore({
 }) {
   const fields = Object.keys(images),
     [choice, choose] = useState(lastField),
-    [log, setLog] = useState(true),
-    [scale, setScale] = useState('Viridis');
+    [log, setLog] = useLook('log', true),
+    [scale, setScale] = useLook('scale', 'Viridis');
   const [follow, setFollow] = useState(true),
     [reported, setReported] = useState({}),
     [rois, setRois] = useState([]);
@@ -461,10 +469,10 @@ export function Explore({
     ? gridCells(uids, countFor, currentPage * tileCount, tileCount, maxFrames)
     : uids.map((uid) => [uid, frame]);
   const [contrast, setContrast] = useState(['', '']),
-    [dynamic, setDynamic] = useState(false),
+    [dynamic, setDynamic] = useLook('mask', false),
     [locked, setLocked] = useState(false);
   const [view, setView] = useState({}), [cursor, setCursor] = useState(null);
-  const [roiIndex, setRoiIndex] = useState(0);
+  const [roiIndex, setRoiIndex] = useState(0), [maskReady, setMaskReady] = useState(true);
   const [stack, setStack] = useState(null);
   const [ranges, setRanges] = useState({});
   function reportRange(id, result) {
@@ -618,7 +626,7 @@ export function Explore({
               checked={dynamic}
               onChange={(e) => setDynamic(e.target.checked)}
             />
-            Grey out mask
+            Grey out mask{dynamic && !maskReady && <small className="working"> reading…</small>}
           </label>
         )}
         {!grid && (
@@ -905,6 +913,7 @@ export function Explore({
               onNavigate={(next) => setView(next || {})}
               cursor={cursor}
               onCursor={setCursor}
+              onMask={uid === uids[0] ? setMaskReady : undefined}
               onFrame={
                 uid === uids[0] && !grid
                   ? ({ index, count, rgb, stats, histogram }) => setReported({ index, count, rgb, stats, histogram })
