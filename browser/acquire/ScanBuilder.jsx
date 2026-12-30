@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { usePersisted } from './usePersisted';
 import { sampleMd } from './sampleData';
 import { request, useData } from '../ui';
 
@@ -523,17 +524,17 @@ function wireAxes(axes, catalog) {
 }
 
 export default function ScanBuilder({ sample, project, bookmark, queue, canQueue, busy }) {
-  const [step, setStep] = useState(0),
-    [geometry, setGeometry] = useState('transmission');
-  const [settings, setSettings] = useState(initialGeometry),
-    [axes, setAxes] = useState([]);
+  const [step, setStep] = usePersisted('smi.custom.step', 0),
+    [geometry, setGeometry] = usePersisted('smi.custom.geometry', 'transmission');
+  const [settings, setSettings] = usePersisted('smi.custom.settings', initialGeometry),
+    [axes, setAxes] = usePersisted('smi.custom.axes', []);
   const coverage = useCoverage(settings);
   const halfWidth = coverage.snapshot?.result.waxs_half_width;
-  const [exposure, setExposure] = useState('1'),
-    [name, setName] = useState('');
-  const [heater, setHeater] = useState('linkam'),
-    [align, setAlign] = useState(''),
-    [angle, setAngle] = useState('0.1');
+  const [exposure, setExposure] = usePersisted('smi.custom.exposure', '1'),
+    [name, setName] = usePersisted('smi.custom.name', '');
+  const [heater, setHeater] = usePersisted('smi.custom.heater', 'linkam'),
+    [align, setAlign] = usePersisted('smi.custom.align', ''),
+    [angle, setAngle] = usePersisted('smi.custom.angle', '0.1');
   const catalog = useData('planner-catalog', {});
   const meta = catalog.result?.axes;
   const draft = {

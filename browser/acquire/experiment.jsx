@@ -3,10 +3,11 @@ import { request } from '../ui';
 import Measure from './Measure';
 import ScanBuilder from './ScanBuilder';
 import { elsewhere } from './sampleData';
+import { usePersisted } from './usePersisted';
 
 export function Experiment({ state, draftSample, openAddItem, bookmarks, acquire }) {
   const [custom, setCustom] = useState(false);
-  const [sample, setSample] = useState(''), [project, setProject] = useState('');
+  const [sample, setSample] = usePersisted('smi.custom.sample', ''), [project, setProject] = usePersisted('smi.custom.project', '');
   const [bookmark, setBookmark] = useState(null);
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState('');
   const other = elsewhere(bookmark, bookmarks.proposal);
