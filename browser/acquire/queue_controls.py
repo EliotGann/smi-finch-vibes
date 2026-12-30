@@ -158,12 +158,19 @@ class QueueControls:
                 elif action in ENDINGS:
                     await self._end(action, expected)
                 else:
-                    if shutter:
-                        await self.post("queue/item/add", {"item": {"item_type": "plan", "name": "shopen"}, "pos": "front"})
-                    if shutter == "both":
-                        await self.post("queue/item/add", {"item": {"item_type": "plan", "name": "shclose"}, "pos": "back"})
-                    await self.post(*REQUESTS[action])
-                    self.message = f"{action}: accepted; check manager and RunEngine state"
+                    added = []
+                    try:
+                        for name, pos in (("shopen", "front"), ("shclose", "back"))[: {None: 0, "open": 1, "both": 2}[shutter]]:
+                            reply = await self.post("queue/item/add", {"item": {"item_type": "plan", "name": name}, "pos": pos})
+                            added.append(((reply or {}).get("item") or {}).get("item_uid"))
+                        await self.post(*REQUESTS[action])
+                    except Rejected:
+                        uids = [u for u in added if u]
+                        if uids:  # it did not start, so the shutter steps must not stay for the next time
+                            await self.post("queue/item/remove/batch", {"uids": uids, "ignore_missing": True})
+                        raise
+                    self.message = {"start": "Started", "resume": "Continues", "stop-after": "Stops after this scan", "cancel-stop": "Carries on",
+                                    "pause-deferred": "Pauses after this image", "pause-immediate": "Pauses now"}.get(action, action)
             except (Refused, Rejected) as exc:
                 self.message = f"{action}: {exc}"
                 raise

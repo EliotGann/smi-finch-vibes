@@ -12,9 +12,10 @@ DIRECT_BEAM = "swaxsstatus:direct_beam"  # staff hold the fast shutter open; the
 VENTED_TORR, PUMPED_TORR = 700, 0.007
 
 
-def direct_beam(store):
-    """The mode while staff hold the fast shutter open."""
-    mode = store.read(3, DIRECT_BEAM)[0] if store else None
+def direct_beam(store, sure=False):
+    """The mode while staff hold the fast shutter open. `sure` raises when Redis does not answer, instead of saying no."""
+    read = getattr(store, "ask", store.read) if store and sure else store and store.read
+    mode = read(3, DIRECT_BEAM)[0] if store else None
     return mode if mode and mode.get("active") else None
 
 
@@ -27,11 +28,14 @@ class StatusStore:
 
     def read(self, db, *keys):
         try:
-            if db not in self.clients:
-                self.clients[db] = self.connect(db)
-            return [json.loads(v) if v is not None else None for v in self.clients[db].mget(keys)]
+            return self.ask(db, *keys)
         except Exception:
             return [None] * len(keys)  # shown as unknown
+
+    def ask(self, db, *keys):
+        if db not in self.clients:
+            self.clients[db] = self.connect(db)
+        return [json.loads(v) if v is not None else None for v in self.clients[db].mget(keys)]
 
     def chamber(self):
         return self.read(3, "swaxsstatus:chamber")[0]

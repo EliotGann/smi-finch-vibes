@@ -1069,8 +1069,9 @@ def create_app(password, ws, *, assets_dir, beamline_routes=None, lifespan=None)
         if beamline_routes is not None and page == 'qserver':
             return HTMLResponse((ROOT / 'qserver.html').read_text())
         if page.startswith('help-pictures/'):
-            picture = ROOT / 'help' / 'pictures' / page.removeprefix('help-pictures/')
-            if re.fullmatch(r'[a-z0-9-]+\.(png|webp)', picture.name) and picture.is_file():
+            name = page.removeprefix('help-pictures/')
+            picture = ROOT / 'help' / 'pictures' / name
+            if re.fullmatch(r'[a-z0-9-]+\.(png|webp)', name) and picture.is_file():
                 return FileResponse(picture, headers={'Cache-Control': 'no-cache'})
             raise HTTPException(404)
         if page == 'workspace.js':

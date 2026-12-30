@@ -163,3 +163,21 @@ def test_starting_can_open_and_close_the_shutter():
     for bad in (("maybe", "start"), ("open", "resume")):
         with pytest.raises(Refused):
             asyncio.run(go(*bad))
+
+
+def test_a_start_that_is_refused_leaves_no_shutter_steps_behind():
+    from types import SimpleNamespace
+    from acquire.commissioning import Rejected
+    from acquire.queue_controls import QueueControls
+
+    status = dict(worker_environment_exists=True, manager_state="idle", re_state="idle", worker_environment_state="idle", items_in_queue=1, plan_queue_uid="q")
+    sent = []
+
+    async def post(path, body):
+        sent.append((path, body))
+        if path == "queue/start":
+            raise Rejected("locked")
+        return {"item": {"item_uid": f"u{len(sent)}"}}
+    with pytest.raises(Rejected):
+        asyncio.run(QueueControls(AsyncMock(return_value=status), post, SimpleNamespace(lock=asyncio.Lock(), pending=None)).run("start", "q", "both"))
+    assert sent[-1] == ("queue/item/remove/batch", {"uids": ["u1", "u2"], "ignore_missing": True})

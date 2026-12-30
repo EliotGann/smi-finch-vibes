@@ -66,7 +66,10 @@ def test_unusable_measurements_are_refused(change):
 
 class Book:
     def __init__(self, **own):
-        self.own = own
+        self.own, self.stages, self.guessed = own, {}, set()
+
+    def saved_with(self, ids):
+        return [(f"Film {i}", dict(self.stages.get(i, {})), i in self.guessed) for i in ids]
 
     def proposals(self, ids):
         return {i: (f"Film {i}", p) for i, p in self.own.items() if i in ids}
@@ -255,7 +258,8 @@ def test_temperatures_visit_every_sample_before_the_next_temperature():
     assert [s["name"] for s in scans] == ["Film 0", "Film 1", "Film 2", "Film 2", "Film 1", "Film 0"]
     first = scans[0]["axes"][0]
     assert first == dict(type="temperature", values=[30], soak=120, heater="linkam")
-    assert [bool(s["axes"]) and s["axes"][0]["values"] for s in scans] == [[30], False, False, [60], False, False]
+    assert [bool(s["axes"]) and s["axes"][0]["values"] for s in scans] == [[30]] * 3 + [[60]] * 3
+    assert [s["axes"][0]["soak"] for s in scans] == [120, 0, 0] * 2  # each scan holds its temperature, only the first waits
     assert (plan["runs"], plan["images"], plan["seconds"]) == (6, 6, 6 + 240)
     assert plan["steps"][0].startswith("Heat to 30 °C and wait 120 s") and any("stays at 60" in w for w in plan["warnings"])
     here = measure(Measurement(samples=[], here="x", exposure=1, temperatures=[30, 60]), None)
@@ -274,3 +278,43 @@ def test_temperatures_need_a_connected_heater():
         asyncio.run(acquire.post("measure", body))
     acquire.beamline_state = AsyncMock(return_value=dict(linkam=dict(temperature=24.6)))
     assert asyncio.run(acquire.post("measure", body))["runs"] == 1
+
+
+def ask(acquire, samples, **more):
+    return asyncio.run(acquire.post("measure", dict(draft=dict(samples=samples, exposure=1), **more)))
+
+
+def test_samples_at_different_places_of_the_coarse_stage_are_not_one_batch():
+    acquire = switching(s0="pass-1", s1="pass-1")
+    acquire.bookmarks.stages = dict(s0=dict(stage_x=10.0), s1=dict(stage_x=12.0))
+    with pytest.raises(Refused, match="different places of the coarse stage"):
+        ask(acquire, PLACES[:2])
+    acquire.bookmarks.stages["s1"] = dict(stage_x=10.01)
+    acquire.current_pose = AsyncMock(return_value=dict(stage_x=10.0))
+    assert ask(acquire, PLACES[:2])["ask"] == []
+    acquire.current_pose = AsyncMock(return_value=dict(stage_x=15.0))
+    assert "has moved" in ask(acquire, PLACES[:2])["ask"][0]
+    acquire.bookmarks.guessed = {"s1"}
+    body = dict(scan=dict(kind="image", where="samples", samples=AT[:2]))
+    assert len(asyncio.run(acquire.post("quick-scan", body))["ask"]) == 2
+    acquire.add_batch.assert_not_awaited()
+    asyncio.run(acquire.post("quick-scan", dict(body, confirmed=True)))
+    acquire.add_batch.assert_awaited_once()
+
+
+def test_scans_added_later_go_before_the_closing_of_the_shutter():
+    acquire = switching(s0="pass-1")
+    waiting = [dict(name="acquire_from_spec", item_uid="a", args=[{}]), dict(name="mv", item_uid="b", args=["energy", 7000.0]), dict(name="shclose", item_uid="c")]
+    acquire.backend.get = AsyncMock(return_value=dict(items=waiting))
+    items = [dict(name="count")]
+    asyncio.run(acquire.enqueue(items))
+    assert acquire.add_batch.await_args.args[0] == dict(items=items, before_uid="c")
+    asyncio.run(acquire.enqueue([dict(name="shopen"), *items]))
+    assert acquire.add_batch.await_args.args[0]["pos"] == "back"
+    assert asyncio.run(acquire.leftover_energy(12000.0)) == 7000 and asyncio.run(acquire.leftover_energy(7000.0)) is None
+
+
+def test_the_area_of_new_spots_is_bounded():
+    for area in ((1e6, 0), (float("inf"), 1), (-1, 5)):
+        with pytest.raises(ValueError):
+            Measurement(samples=PLACES, exposure=1, spots=area)

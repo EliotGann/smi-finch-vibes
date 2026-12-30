@@ -204,6 +204,8 @@ def plan(scan, caps, staff, direct, current, shown, limit):
     if scan.first is not None:
         if scan.mode == "abs":
             raise Refused("Moving first goes only with a scan around the present position")
+        if found["group"] == "huber":
+            raise Refused("The coarse stage moves by a distance, which may be wrong by the time the queue gets there. Press Move first, then scan")
         same_analysis(shown, scan.uid, scan.device, caps)
         check_move(shown, scan.first, current, limit)
         items.insert(0, move_item(scan.device, scan.first, current, found["group"]))
@@ -233,5 +235,5 @@ async def scan(acq, body):
         raise Refused("The queue must stop when a scan fails. Ask staff to change its mode")
     if acq.add_batch is None:
         raise Refused("Adding to the queue was not enabled at launch")
-    await acq.add_batch({"items": items, "pos": "back"})
+    await acq.enqueue(items)
     return dict(message="Added the alignment scan. " + ("It starts by itself." if status.get("queue_autostart_enabled") else "Now press Start in the queue bar at the top."))

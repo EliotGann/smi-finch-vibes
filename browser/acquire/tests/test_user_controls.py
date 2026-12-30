@@ -211,3 +211,18 @@ def test_nothing_starts_while_the_fast_shutter_is_held_open():
     run(app.post("direct-beam", {"action": "leave"}))
     run(app.post("queue-action", {"action": "start", "expected": "q"}))
     app.controls.direct_beam.assert_not_awaited()
+
+
+def test_without_redis_nothing_starts_and_leaving_staff_tools_still_closes():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+    from acquire.beamline_status import StatusStore
+    from acquire.service import Acquisition
+
+    app = Acquisition(SimpleNamespace(controls=SimpleNamespace(), queue_controls=SimpleNamespace(run=AsyncMock()), read=AsyncMock()), {})
+    app.store = StatusStore(Mock(side_effect=ConnectionError))
+    app.controls = SimpleNamespace(direct_beam=AsyncMock(return_value={"message": "closed"}))
+    with pytest.raises(Refused, match="not known whether"):
+        run(app.post("queue-action", {"action": "start", "expected": "q"}))
+    run(app.post("direct-beam", {"action": "leave"}))
+    assert app.controls.direct_beam.await_args.args[0] == {"action": "close"}

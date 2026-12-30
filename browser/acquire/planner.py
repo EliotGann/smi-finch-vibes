@@ -2,7 +2,7 @@
 
 from dataclasses import asdict
 import math
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -182,7 +182,7 @@ class Measurement(BaseModel):
     energy_back: bool = True
     energy_order: Literal['alternate', 'same'] = 'alternate'
     energy_repeat: bool = False  # each scan again backwards
-    spots: tuple[float, float] | None = None  # width and height over which every energy gets its own spot
+    spots: tuple[Annotated[float, Field(ge=0, le=5000)], Annotated[float, Field(ge=0, le=5000)]] | None = None  # width and height over which every energy gets its own spot
     temperatures: list[float] = Field([], max_length=50)  # °C; all samples at one before the next
     soak: float = Field(60, ge=0, le=86400, allow_inf_nan=False)  # seconds to wait once the heater has got there
     open_shutter: bool = False
@@ -238,8 +238,8 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
         down = bool(i % 2) and m.energy_order == 'alternate' and not m.energy_repeat
         for back in ([down, not down] if sweep and m.energy_repeat else [down]):
             axes = [Axis('motor', dict(name='arc', device='waxs.arc', values=arc, speed=scan_model.SLOW))] if arc else []
-            if temperature is not None and leads:
-                axes.insert(0, Axis('temperature', dict(values=[temperature], soak=m.soak, heater='linkam')))
+            if temperature is not None:  # on every scan, so that a changed order of the queue cannot measure at another one
+                axes.insert(0, Axis('temperature', dict(values=[temperature], soak=m.soak if leads and not (m.energy_repeat and back) else 0, heater='linkam')))
             context = None
             if sweep:
                 order = -1 if back else 1

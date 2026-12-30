@@ -332,6 +332,15 @@ class SampleBook:
             found = [self.records.get("sample:" + i) for i in ids]
         return {s["id"]: (s["name"], s["md"].get("proposal")) for s in found if s}
 
+    def saved_with(self, ids):
+        """Name, coarse stage position and whether the position was only worked out, for each of these samples."""
+        with self.lock:
+            if time.monotonic() - self.read_at > 2:
+                self.load()
+            found = [self.records.get("sample:" + i) for i in ids]
+        return [(s["name"], {k: v for k, v in (s.get("refined") or s.get("nominal") or {}).items()
+                             if k in ("stage_x", "stage_y", "stage_z") and isinstance(v, (int, float))}, bool(s["md"].get("to_confirm"))) for s in found if s]
+
     def edit(self, body, proposal=None):
         spec = EDITS.validate_python(body)
         with self.lock:

@@ -47,6 +47,9 @@ def moved(before, after):
                for axis in "xyz" for k, step in ((f"piezo_{axis}", 1), (f"stage_{axis}", 0.001)))
 
 
+APART_MM = 0.05  # coarse stage positions further apart than this are different places
+
+
 class Acquisition:
     def __init__(self, backend, options):
         self.backend = backend
@@ -282,7 +285,11 @@ class Acquisition:
         return {i: p for i, (_, p) in own.items() if p} if can_switch else {}, active
 
     async def refuse_direct_beam(self):
-        if await asyncio.to_thread(direct_beam, self.store):
+        try:
+            held = await asyncio.to_thread(direct_beam, self.store, True)
+        except Exception:
+            raise Refused("Redis does not answer, so it is not known whether the fast shutter is held open. Try again, or ask staff") from None
+        if held:
             raise Refused("The fast shutter is held open by hand. Close it first")
 
     async def goto(self, spec, cap):
@@ -477,6 +484,50 @@ class Acquisition:
         self.telemetry_time = -math.inf
         return {"message": "Beam mark updated"}
 
+    async def doubts(self, ids):
+        """What to ask before measuring these samples: going to one moves only the fine stage."""
+        saved = await asyncio.to_thread(self.samples().saved_with, ids) if ids else []
+        first = {}
+        for name, stage, _ in saved:
+            for axis, value in stage.items():
+                other, at = first.setdefault(axis, (name, value))
+                if abs(value - at) > APART_MM:
+                    raise Refused(f"“{other}” and “{name}” were saved at different places of the coarse stage (Huber), and only the fine stage moves "
+                                  "between samples. Measure them in separate batches, with the coarse stage moved in between")
+        asks, guessed = [], sum(maybe for *_, maybe in saved)
+        if first:
+            try:
+                pose = await self.current_pose()
+            except Exception:
+                pose = {}
+            moved = [axis for axis, (_, at) in first.items() if isinstance(pose.get(axis), (int, float)) and abs(pose[axis] - at) > APART_MM]
+            if moved:
+                asks.append("The coarse stage (Huber) has moved since these samples were saved, so the beam will not hit the saved places")
+        if guessed:
+            asks.append(f"{guessed} of these positions {'was' if guessed == 1 else 'were'} worked out and nobody has looked at {'it' if guessed == 1 else 'them'} yet")
+        return asks
+
+    async def enqueue(self, items):
+        """Add to the back, but before a last step that closes the photon shutter, unless these open it themselves."""
+        place = {"pos": "back"}
+        if not any(i["name"] == "shopen" for i in items):
+            try:
+                waiting = (await self.backend.get("queue/get"))["items"]
+            except Exception:
+                waiting = []
+            if waiting and waiting[-1].get("name") == "shclose":
+                place = {"before_uid": waiting[-1]["item_uid"]}
+        await self.add_batch({"items": items, **place})
+
+    async def leftover_energy(self, energy):
+        """The energy at which the queue will have ended, if that is not the present one."""
+        try:
+            waiting = (await self.backend.get("queue/get"))["items"]
+        except Exception:
+            return None
+        ends = [i["args"][1] for i in waiting if i.get("name") == "mv" and (i.get("args") or [None])[0] == "energy"]
+        return ends[-1] if ends and energy is not None and abs(ends[-1] - energy) > 1 else None
+
     async def measure(self, body):
         """Check a batch of measurements, and add it as one piece when asked to."""
         draft = planner.Measurement.model_validate(body["draft"])
@@ -508,6 +559,11 @@ class Acquisition:
             plan["warnings"].insert(0, f"The sample chamber is not ready for scans ({chamber}). Pump it on the Environment page first.")
         if now.get("ring_current") is not None and now["ring_current"] < 1:
             plan["warnings"].insert(0, "There is no beam in the ring now.")
+        plan["ask"] = await self.doubts([s.id for s in draft.samples])
+        plan["warnings"][:0] = [f"{a}." for a in plan["ask"]]
+        ends = None if draft.energy else await self.leftover_energy(energy)
+        if ends:
+            plan["warnings"].insert(0, f"What already waits in the queue ends at {ends:g} eV, so this is measured at that energy, not at the present {energy:g} eV.")
         if body.get("submit") is not True:
             return plan
         status = await self.backend.read("status")
@@ -515,7 +571,7 @@ class Acquisition:
             raise Refused("The queue must stop when a scan fails. Ask staff to change its mode")
         if self.add_batch is None:
             raise Refused("Adding to the queue was not enabled at launch")
-        await self.add_batch({"items": items, "pos": "back"})
+        await self.enqueue(items)
         runs = plan["runs"]
         waiting = "They start by themselves." if status.get("queue_autostart_enabled") else "Now press Start in the queue bar at the top."
         return dict(message=f"Added {runs} {'scan' if runs == 1 else 'scans'}. {waiting}")
@@ -542,6 +598,9 @@ class Acquisition:
             if not (self.options.get("bookmarks") and cap):
                 raise Refused("Going to samples was not enabled at launch")
             proposals, _ = await self.check_proposals([s.id for s in draft.samples])
+            asks = await self.doubts([s.id for s in draft.samples])
+            if asks and body.get("confirmed") is not True:
+                return dict(ask=asks)
         elif draft.where == "spot" and not now:
             home = await asyncio.to_thread(self.get_camera().read_xy)
         if draft.tag:  # its data would go to the active proposal
@@ -565,7 +624,7 @@ class Acquisition:
             raise Refused("The queue must stop when a scan fails. Ask staff to change its mode")
         if self.add_batch is None:
             raise Refused("Adding to the queue was not enabled at launch")
-        await self.add_batch({"items": items, "pos": "back"})
+        await self.enqueue(items)
         n = max(1, len(draft.samples))
         waiting = "It starts by itself." if status.get("queue_autostart_enabled") else "Now press Start in the queue bar at the top."
         return dict(message=f"Added {n} quick {'scan' if n == 1 else 'scans'}. {waiting}")
@@ -635,7 +694,7 @@ class Acquisition:
             return {"message": await backend.queue_controls.edit(
                 body["action"], body["uids"], body["expected"], body.get("before"), body.get("after"))}
         if resource == "queue-action" and backend.queue_controls:
-            if body["action"] in ("start", "resume"):
+            if body["action"] in ("start", "resume", "reload"):
                 await self.refuse_direct_beam()
             return {"message": await backend.queue_controls.run(body["action"], body["expected"], body.get("shutter"))}
         if resource == "click-move" and self.review:
@@ -668,8 +727,11 @@ class Acquisition:
             return await ctrl.submit(resource, body["value"], exposure_rbv=rbv)
         if self.controls and resource == "direct-beam":
             if body.get("action") == "leave":  # staff tools are being hidden
-                if not await asyncio.to_thread(direct_beam, self.store):
-                    return {"message": ""}
+                try:
+                    if not await asyncio.to_thread(direct_beam, self.store, True):
+                        return {"message": ""}
+                except Exception:
+                    pass  # not known, so close it
                 body = {"action": "close"}
             try:
                 return await self.controls.direct_beam(body)

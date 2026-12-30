@@ -54,7 +54,7 @@ export default function QueueBar({ state, status, navigate }) {
         : active ? state.pause_pending ? <button disabled={!can('pause-immediate')} onClick={() => send('pause-immediate')} title="Pause now, in the middle of an image if need be">Pause at once</button>
           : <button disabled={!can('pause-deferred')} title="Pause after the present image. Continue picks up from there" onClick={() => send('pause-deferred')}>Pause</button>
           : <button className={waits ? 'primary' : ''} disabled={!can('start')} onClick={() => (unlit ? setAsking(true) : send('start',
-            `Start the queue now?\n\n${more}${waiting[0] ? `\nFirst: ${itemText(waiting[0])}` : ''}\n\nNew data goes to ${status?.proposal || 'an unknown proposal'}.`))}>Start</button>}
+            `Start the queue now?\n\n${more}${waiting[0] ? `\nFirst: ${itemText(waiting[0])}` : ''}\n\nNew data goes to ${status?.proposal || 'an unknown proposal'}.${status && !(status.ring_current > 1) ? '\n\nTHERE IS NO BEAM IN THE RING NOW, so images would be empty.' : ''}`))}>Start</button>}
       {state.stop_pending ? <button disabled={!can('cancel-stop')} onClick={() => send('cancel-stop')}>Carry on instead</button>
         : <button disabled={!can('stop-after')} title="Finish the running scan, then do not start the next" onClick={() => send('stop-after')}>Stop after this</button>}
       <button className="risky" title="Stop the running scan at once. Images already taken are kept" disabled={!can('stop-plan')} onClick={() => send('stop-plan',

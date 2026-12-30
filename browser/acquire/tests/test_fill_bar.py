@@ -102,7 +102,7 @@ def test_next_sample_moves_the_piezo_by_the_spacing_and_refuses_beyond_the_limit
     with pytest.raises(Refused, match="Film 2: Fine stage X 2000 µm is beyond"):
         asyncio.run(acquire.post("fill-bar", dict(holder_id=hid, next=True)))
     sent.assert_not_awaited()
-    monkeypatch.setattr("acquire.service.read_limits", lambda camera: {})
+    monkeypatch.setattr("acquire.service.read_limits", lambda camera: dict(piezo_x=(-9999., 9999.)))
     asyncio.run(acquire.post("fill-bar", dict(holder_id=hid, next=True)))
     assert sent.await_args.args == ("mv", ["sample_piezo_x", 2000.0])
 
@@ -128,7 +128,7 @@ def test_back_moves_only_the_axes_that_differ_and_never_two_stages_at_once(monke
 
 def test_two_samples_trade_places_with_their_marks(lab):
     hid, ids = bar_in(lab, count=4, placed=2)
-    lab.book.fill_bar(hid, {}, None, None, True)
+    lab.book.fill_bar(hid, dict(piezo_x=(-9999., 9999.)), None, None, True)
     lab.do("swap", samples=lab.versions(ids[1], ids[2]))
     one, two = (lab.worker.get_sample(i) for i in (ids[1], ids[2]))
     assert (one.runnable_position().piezo_x, two.runnable_position().piezo_x) == (2000, 1000)

@@ -41,13 +41,14 @@ export default function DirectBeam({ status, queue, staff, request }) {
     }
   }
   const left = mode && Math.max(0, mode.until * 1000 - now), clock = left == null ? '' : `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}`;
-  const soon = mode && left < 5 * 60000;
+  const soon = mode && left < 5 * 60000, late = mode && now > mode.until * 1000 + 15000;
   return <div className={`direct-beam ${soon ? 'soon' : ''}`} role="alert" aria-label="Fast shutter open">
     <i className="lamp" aria-hidden="true" />
     <strong>{mode && status.shutters?.fast === 'closed' ? 'DIRECT BEAM MODE' : 'FAST SHUTTER OPEN'}</strong>
-    <span>{!mode ? 'It is open although no scan runs, and nobody recorded it.' : <>Direct beam for alignment. No SAXS, WAXS, queue or sample changes. It closes in <b role="timer">{clock}</b>.</>}</span>
+    <span>{!mode ? 'It is open although no scan runs, and nobody recorded it.' : late ? <b>It should have closed by now. Close it here. If that does not work, the worker is not running: close it in Phoebus.</b> : <>Direct beam for alignment. No SAXS, WAXS, queue or sample changes. It closes in <b role="timer">{clock}</b>.</>}</span>
     <button className="primary" disabled={busy} onClick={() => send('close')}>Close the fast shutter</button>
     {mode && staff && <button disabled={busy} onClick={() => send('renew')}>30 more minutes</button>}
+    {mode?.problem && staff && <button disabled={busy} onClick={() => window.confirm('Have you looked at the shutter itself, and is it closed?\n\nThis ends the direct beam mode although its readback does not say that it is closed.') && send('clear')}>I have seen that it is closed…</button>}
     {(mode?.problem || notice) && <em>{mode?.problem || notice}</em>}
   </div>;
 }

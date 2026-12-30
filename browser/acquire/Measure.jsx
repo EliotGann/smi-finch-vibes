@@ -79,6 +79,7 @@ export default function Measure({ state, bookmarks, request }) {
                 : draft.energy?.steps.some(s => !(s > 0)) ? 'Enter an energy step above 0 eV.'
                   : draft.spots && !(draft.spots.every(v => v >= 0) && Math.max(...draft.spots) > 0) ? 'Enter the area for the spots.' : '';
   async function send(submit) {
+    if (submit && current?.ask?.length && !window.confirm(`${current.ask.join('.\n\n')}.\n\nMeasure anyway?`)) return;
     setBusy(true);
     setNotice(submit ? 'Adding…' : 'Checking…');
     try {

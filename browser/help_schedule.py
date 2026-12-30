@@ -219,7 +219,10 @@ class Schedule:
             raise Unavailable("The beamline's shared Redis did not answer.") from exc
         finally:
             client.close()
-        self.cached, self.read_at = (json.loads(raw) if raw else None), time.monotonic()
+        try:
+            self.cached, self.read_at = (json.loads(raw) if raw else None), time.monotonic()
+        except ValueError as exc:
+            raise Unavailable("The loaded schedule cannot be read. Load it again.") from exc
         return self.cached
 
     def save(self, document, confirm):

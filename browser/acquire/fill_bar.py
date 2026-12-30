@@ -34,7 +34,10 @@ def words(axis):
 def beyond(pose, axes, limits):
     out = []
     for axis in axes:
-        low, high = (limits or {}).get(axis, (-math.inf, math.inf))
+        if axis not in (limits or {}):
+            out.append(f"the travel limits of {words(axis)} cannot be read")
+            continue
+        low, high = limits[axis]
         if not low <= pose[axis] <= high:
             end = high if pose[axis] > high else low
             out.append(f"{words(axis)} {pose[axis]:g} {UNITS[axis.split('_')[0]]} is beyond the limit {end:g}")

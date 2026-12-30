@@ -306,7 +306,11 @@ function Camera({ state, bookmarks, staff, placing }) {
   async function runQuick(body) {
     setQuickNotice(body.now ? '' : 'Adding…');
     try {
-      const reply = await (await request('quick-scan', undefined, 'POST', body)).json();
+      let reply = await (await request('quick-scan', undefined, 'POST', body)).json();
+      if (reply.ask) {
+        if (!window.confirm(`${reply.ask.join('.\n\n')}.\n\nMeasure anyway?`)) return setQuickNotice('Nothing was added.');
+        reply = await (await request('quick-scan', undefined, 'POST', { ...body, confirmed: true })).json();
+      }
       if (body.now) setReceipt(reply);
       else setQuickNotice(reply.message);
     } catch (err) {

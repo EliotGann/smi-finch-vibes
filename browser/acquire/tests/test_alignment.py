@@ -24,8 +24,9 @@ def acquire(status=IDLE, published=None, direct=None, pose=None):
     ctl = Commissioning(AsyncMock(side_effect=replies.__getitem__), AsyncMock(return_value={"item": {"item_uid": "receipt"}}),
                         exposure="oav_acquire_time", piezo_jogs=True, huber_jogs=True)
     stored = {alignment.DIRECT_BEAM_KEY: direct, alignment.RESULT_KEYS[0]: published}
+    batch = AsyncMock()
     return SimpleNamespace(
-        backend=SimpleNamespace(controls=ctl, read=AsyncMock(return_value=status)), add_batch=AsyncMock(),
+        backend=SimpleNamespace(controls=ctl, read=AsyncMock(return_value=status)), add_batch=batch, enqueue=lambda items: batch({"items": items}),
         store=SimpleNamespace(read=lambda db, *keys: [stored.get(k) for k in keys]),
         current_pose=AsyncMock(return_value=pose or dict(piezo_x=0.0, piezo_y=0.0, piezo_th=0.0, stage_x=0.5, stage_theta=0.1)))
 
