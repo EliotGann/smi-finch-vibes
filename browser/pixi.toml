@@ -29,10 +29,13 @@ tornado = "*"
 pyyaml = "*"
 pydantic = ">=2,<3"
 openpyxl = ">=3.1,<4"
+# conda-forge builds this from meteorjson, the maintained fork. PyPI's own orjson has unpatched
+# security flaws (CVE-2026-111182), and redis-json-dict would bring it in.
+orjson = { version = ">=3.13.0", build-number = ">=2" }
 
 [pypi-dependencies]
-tiled = { version = ">=0.2.23", extras = ["client"] }
-bluesky-tiled-plugins = "==2.0.11"
+tiled = { version = ">=0.2.25,<0.3", extras = ["client"] }
+bluesky-tiled-plugins = "==2.0.17"
 redis-json-dict = "==0.2.2"
 smi-plans = { url = "https://github.com/EliotGann/smi-plans/archive/da055f8f40405ad1b32b8952e17217624be2c1a6.tar.gz" }
 

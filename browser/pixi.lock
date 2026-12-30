@@ -115,6 +115,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/lz4-c-1.10.0-hee9eb32_2.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/markupsafe-3.0.3-py311h3778330_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/matplotlib-base-3.11.2-py311hfea5af0_1.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/meteorjson-3.13.0-py311h6b0c994_2.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/msgpack-python-1.2.2-py311h4c6fd42_2.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/ncurses-6.6-hdb14827_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/netifaces-0.11.0-py311h49ec1c0_4.conda
@@ -125,6 +126,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/openjph-0.27.4-h8d634f6_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/openpyxl-3.1.5-py311he9e6514_5.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/openssl-3.6.4-h781a0a9_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/orjson-3.13.0-py311he26f0b6_2.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/p4p-4.2.2-np2py311pl5321hc695335_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/pandas-2.3.3-py311hed34c8f_2.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/pcre2-10.47-h8b3dc9c_1.conda
@@ -276,9 +278,10 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/zict-3.0.0-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.0-pyhcf101f3_0.conda
       - pypi: direct+https://github.com/EliotGann/smi-plans/archive/da055f8f40405ad1b32b8952e17217624be2c1a6.tar.gz
+      - pypi: https://files.pythonhosted.org/packages/0c/c4/4d09dd9443aa758da8ee135dae15004a73cbaf295f28bda8a5335d7d3f00/bluesky_tiled_plugins-2.0.17-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/13/b5/3515126cb6dce557cb928cc3147a77d5f84b9cade3c8548b802792e6bbe4/redis_json_dict-0.2.2-py3-none-any.whl
-      - pypi: https://files.pythonhosted.org/packages/1f/12/3c5928bd530b339f73e670ec41a80dcfe76b3d531b3a3cbe74e18e9de1ba/bluesky_tiled_plugins-2.0.11-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/25/3b/b55cb577aa148ed4e383e9700c36f70b651cd434e1c07568f0a86c9d5fbb/lz4-4.4.5-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+      - pypi: https://files.pythonhosted.org/packages/2e/41/c955f813e91fbc7dd910e55e4a03054986ca7b60728385cc2b0d2380ff7a/tiled-0.2.25-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/39/f7/a772195f7badc2dca53ddb27dca1ffaca804c089b533ed09c3eeed0b22d1/awkward-2.15.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/3a/99/f09b0debe5548a1c72bda118309d664b281d463670d7afc54094e21784ab/httpcore2-2.18.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/51/e9/3a7820be2bb0fe53b6bc9c3be26d3d1158004e4c3ab953aa6840b955b1e9/truststore-0.10.5-py3-none-any.whl
@@ -293,13 +296,11 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/be/83/c4d9988b61f52c813452a4596fcfab6b30fa507d6ed96348651dd10a9716/entrypoints-0.4.2-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/cb/c1/fb2c66d92b5d0167c57042b784456ee3f8531a997726c88cf6f012a22da6/json_merge_patch-0.3.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/cc/0c/7cfda35338753113a01e8ba5b9e7736c5c66e6af3e548b5cdb16ffb75f6a/numba-0.68.1-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
-      - pypi: https://files.pythonhosted.org/packages/cd/cc/c0874f13819ae346d69ca00d074d464710b494abd4442bdebf75ac404a98/orjson-3.13.0-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/ce/33/7ce3f09d91a0ca5db7cca67671d865b7c8310b8b59eff287a711919641f0/mongoquery-1.4.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/d6/26/1ff2b0721ac66a3ec5b1402b333110b352ab0a8724052ac279a7b82d40c4/tenacity-9.2.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/e6/87/6bf528898ef82dc3e8d762cbec7b42ae127a543895cc78c5df26a1f497f5/pyarrow-26.0.1-cp311-cp311-manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/ea/8f/98458650cca985032598a59caca0641e7889cf4d536dc12dc032bef7df47/redis-8.2.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/ec/bc/be583006efe6a5bd50d64d3bbbea90d2bd42a5541868eda4d13359e17d18/httpx2-2.18.1-py3-none-any.whl
-      - pypi: https://files.pythonhosted.org/packages/ef/85/182db45973dcc5c586aebbab62230b79b9058fd0fbdd55f1f7fb1fc6e3ea/tiled-0.2.23-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/fa/ad/367a7f1d8b094568ec41747f48efcb4a58811e9ed254560ae95947e21e09/blosc2-4.17.0-cp311-abi3-manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/fd/cb/7a02b6f29b15a16cd0002f4591d14493eff8e9236f7ca4c02ee4d4bcefbd/ndindex-1.10.1-cp311-cp311-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/fe/14/ff4255606425fb66f0f4e0f5ac30e98c87a1895df615fe97ce662c551e52/stamina-26.2.0-py3-none-any.whl
@@ -1989,6 +1990,22 @@ packages:
   run_exports: {}
   size: 9031629
   timestamp: 1789824144573
+- conda: https://conda.anaconda.org/conda-forge/linux-64/meteorjson-3.13.0-py311h6b0c994_2.conda
+  sha256: ea5e7556e3b7c557c5ce6a354226fd8f3185fe33425bfbdd0565b70029a9ec66
+  md5: b77d0180ff865b4c4ae25a6c857da78c
+  depends:
+  - python
+  - __glibc >=2.17,<3.0.a0
+  - libgcc >=15
+  - python_abi 3.11.* *_cp311
+  constrains:
+  - __glibc >=2.17
+  license: MPL-2.0 AND (Apache-2.0 OR MIT)
+  purls:
+  - pkg:pypi/meteorjson?source=hash-mapping
+  run_exports: {}
+  size: 330205
+  timestamp: 1797246452799
 - conda: https://conda.anaconda.org/conda-forge/linux-64/msgpack-python-1.2.2-py311h4c6fd42_2.conda
   sha256: 68bf1fecf02957529d7f526cf183f245a2ab0f10c35a411a9e0c410827c01d22
   md5: 980466a8d71ee28ab17b2ec628111746
@@ -2160,6 +2177,20 @@ packages:
     - openssl >=3.6.4,<4.0a0
   size: 3202955
   timestamp: 1787698780103
+- conda: https://conda.anaconda.org/conda-forge/linux-64/orjson-3.13.0-py311he26f0b6_2.conda
+  sha256: 1e91c62013d70017c6abacf94cc5744a6392483d311eda43ef6e26b04882d7f9
+  md5: 22ab6b8d49c8a7e099e843ecaeced970
+  depends:
+  - python
+  - meteorjson ==3.13.0 py311h6b0c994_2
+  - python_abi 3.11.* *_cp311
+  license: MPL-2.0
+  license_family: MOZILLA
+  purls:
+  - pkg:pypi/orjson?source=hash-mapping
+  run_exports: {}
+  size: 19615
+  timestamp: 1797246452799
 - conda: https://conda.anaconda.org/conda-forge/linux-64/p4p-4.2.2-np2py311pl5321hc695335_3.conda
   sha256: 9a215244d7eddd3b3f27b9b07d40fd27e1739c0e6b15e3f7f3befb3ca48c336f
   md5: 4c1748388f614506986559c76e95dd60
@@ -4497,6 +4528,31 @@ packages:
   - pandas ; extra == 'dev'
   - ruff ; extra == 'dev'
   requires_python: '>=3.7'
+- pypi: https://files.pythonhosted.org/packages/0c/c4/4d09dd9443aa758da8ee135dae15004a73cbaf295f28bda8a5335d7d3f00/bluesky_tiled_plugins-2.0.17-py3-none-any.whl
+  name: bluesky-tiled-plugins
+  version: 2.0.17
+  sha256: 7720ceab90c9bc59a3b53d1a81ef71b85c6c74d3b23ff6108d0011934abdcc96
+  requires_dist:
+  - dask
+  - event-model
+  - httpx2
+  - mongoquery
+  - ndindex
+  - numpy
+  - opentelemetry-api
+  - pandas
+  - pyarrow
+  - pytz
+  - tiled[minimal-client]>=0.2.22
+  - tzlocal
+  - xarray
+  - awkward>=2.4.3 ; extra == 'all'
+  - matplotlib ; extra == 'all'
+  - ragged ; extra == 'all'
+  - matplotlib ; extra == 'plotting'
+  - awkward>=2.4.3 ; extra == 'ragged'
+  - ragged ; extra == 'ragged'
+  requires_python: '>=3.11'
 - pypi: https://files.pythonhosted.org/packages/13/b5/3515126cb6dce557cb928cc3147a77d5f84b9cade3c8548b802792e6bbe4/redis_json_dict-0.2.2-py3-none-any.whl
   name: redis-json-dict
   version: 0.2.2
@@ -4515,18 +4571,6 @@ packages:
   - pytest-cov>=3 ; extra == 'test'
   - pytest>=6 ; extra == 'test'
   requires_python: '>=3.8'
-- pypi: https://files.pythonhosted.org/packages/1f/12/3c5928bd530b339f73e670ec41a80dcfe76b3d531b3a3cbe74e18e9de1ba/bluesky_tiled_plugins-2.0.11-py3-none-any.whl
-  name: bluesky-tiled-plugins
-  version: 2.0.11
-  sha256: a40f850e7ae7bec8a28b99e3bf260f6e9bedae04c109285bcd10b6acb579af4a
-  requires_dist:
-  - dask
-  - event-model
-  - mongoquery
-  - pytz
-  - tiled[client]>=0.2.15
-  - tzlocal
-  requires_python: '>=3.10'
 - pypi: https://files.pythonhosted.org/packages/25/3b/b55cb577aa148ed4e383e9700c36f70b651cd434e1c07568f0a86c9d5fbb/lz4-4.4.5-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
   name: lz4
   version: 4.4.5
@@ -4539,6 +4583,212 @@ packages:
   - sphinx-bootstrap-theme ; extra == 'docs'
   - flake8 ; extra == 'flake8'
   requires_python: '>=3.9'
+- pypi: https://files.pythonhosted.org/packages/2e/41/c955f813e91fbc7dd910e55e4a03054986ca7b60728385cc2b0d2380ff7a/tiled-0.2.25-py3-none-any.whl
+  name: tiled
+  version: 0.2.25
+  sha256: c5ccce0b12cb0609a0efaecc01ee571ec57dd8a6f62ae52c29136edf14e544df
+  requires_dist:
+  - httpx2>=2.0.0
+  - json-merge-patch
+  - jsonpatch
+  - jsonschema
+  - meteorjson>=3.13.0,<4
+  - msgpack>=1.0.0
+  - platformdirs
+  - pydantic-settings>=2,<2.12.0
+  - pydantic>=2,<3
+  - pyyaml
+  - typer
+  - adbc-driver-manager ; extra == 'all'
+  - adbc-driver-postgresql ; extra == 'all'
+  - adbc-driver-sqlite ; extra == 'all'
+  - aiofiles ; extra == 'all'
+  - aiosqlite ; extra == 'all'
+  - alembic ; extra == 'all'
+  - anyio ; extra == 'all'
+  - asgi-correlation-id ; extra == 'all'
+  - asyncpg>=0.28 ; extra == 'all'
+  - awkward>=2.4.3 ; extra == 'all'
+  - blosc2 ; extra == 'all'
+  - cachetools ; extra == 'all'
+  - canonicaljson ; extra == 'all'
+  - dask ; extra == 'all'
+  - dask[array] ; extra == 'all'
+  - dask[dataframe] ; extra == 'all'
+  - duckdb!=1.4.0,<2 ; extra == 'all'
+  - entrypoints ; extra == 'all'
+  - fastapi>=0.132.0 ; extra == 'all'
+  - h5netcdf ; extra == 'all'
+  - h5py ; extra == 'all'
+  - hdf5plugin ; extra == 'all'
+  - jinja2 ; extra == 'all'
+  - jmespath ; extra == 'all'
+  - lz4 ; extra == 'all'
+  - minio ; extra == 'all'
+  - ndindex ; extra == 'all'
+  - numba>=0.59.0 ; extra == 'all'
+  - numcodecs ; extra == 'all'
+  - numpy ; extra == 'all'
+  - obstore ; extra == 'all'
+  - openpyxl ; extra == 'all'
+  - opentelemetry-exporter-otlp-proto-http ; extra == 'all'
+  - opentelemetry-instrumentation-asyncpg ; extra == 'all'
+  - opentelemetry-instrumentation-dbapi ; extra == 'all'
+  - opentelemetry-instrumentation-fastapi ; extra == 'all'
+  - opentelemetry-instrumentation-httpx>=0.65b0 ; extra == 'all'
+  - opentelemetry-instrumentation-redis ; extra == 'all'
+  - opentelemetry-sdk ; extra == 'all'
+  - packaging ; extra == 'all'
+  - pandas<3 ; extra == 'all'
+  - pillow ; extra == 'all'
+  - prometheus-client ; extra == 'all'
+  - pyarrow>=14.0.1 ; extra == 'all'
+  - pyjwt[crypto]>=2.15.1 ; extra == 'all'
+  - python-dateutil ; extra == 'all'
+  - python-multipart ; extra == 'all'
+  - ragged ; extra == 'all'
+  - redis ; extra == 'all'
+  - rich ; extra == 'all'
+  - sparse>=0.15.5 ; extra == 'all'
+  - sqlalchemy[asyncio]>=2 ; extra == 'all'
+  - stamina ; extra == 'all'
+  - starlette>=0.48.0 ; extra == 'all'
+  - strawberry-graphql[fastapi]>=0.315.3 ; extra == 'all'
+  - tifffile ; extra == 'all'
+  - uvicorn[standard]>=0.45 ; extra == 'all'
+  - watchfiles ; extra == 'all'
+  - xarray ; extra == 'all'
+  - zarr ; extra == 'all'
+  - zstandard ; extra == 'all'
+  - dask[array] ; extra == 'array'
+  - numpy ; extra == 'array'
+  - awkward>=2.4.3 ; extra == 'client'
+  - blosc2 ; extra == 'client'
+  - dask[array] ; extra == 'client'
+  - dask[dataframe] ; extra == 'client'
+  - entrypoints ; extra == 'client'
+  - lz4 ; extra == 'client'
+  - ndindex ; extra == 'client'
+  - numba>=0.59.0 ; extra == 'client'
+  - numpy ; extra == 'client'
+  - pandas ; extra == 'client'
+  - pyarrow>=14.0.1 ; extra == 'client'
+  - ragged ; extra == 'client'
+  - rich ; extra == 'client'
+  - sparse>=0.15.5 ; extra == 'client'
+  - stamina ; extra == 'client'
+  - watchfiles ; extra == 'client'
+  - websockets ; extra == 'client'
+  - xarray ; extra == 'client'
+  - zstandard ; extra == 'client'
+  - blosc2 ; extra == 'compression'
+  - lz4 ; extra == 'compression'
+  - zstandard ; extra == 'compression'
+  - dask[dataframe] ; extra == 'dataframe'
+  - pandas ; extra == 'dataframe'
+  - pyarrow>=14.0.1 ; extra == 'dataframe'
+  - h5netcdf ; extra == 'formats'
+  - h5py ; extra == 'formats'
+  - hdf5plugin ; extra == 'formats'
+  - openpyxl ; extra == 'formats'
+  - pillow ; extra == 'formats'
+  - tifffile ; extra == 'formats'
+  - entrypoints ; extra == 'minimal-client'
+  - rich ; extra == 'minimal-client'
+  - stamina ; extra == 'minimal-client'
+  - watchfiles ; extra == 'minimal-client'
+  - websockets ; extra == 'minimal-client'
+  - aiofiles ; extra == 'minimal-server'
+  - aiosqlite ; extra == 'minimal-server'
+  - alembic ; extra == 'minimal-server'
+  - anyio ; extra == 'minimal-server'
+  - asgi-correlation-id ; extra == 'minimal-server'
+  - cachetools ; extra == 'minimal-server'
+  - canonicaljson ; extra == 'minimal-server'
+  - dask ; extra == 'minimal-server'
+  - fastapi>=0.132.0 ; extra == 'minimal-server'
+  - jinja2 ; extra == 'minimal-server'
+  - jmespath ; extra == 'minimal-server'
+  - numcodecs ; extra == 'minimal-server'
+  - packaging ; extra == 'minimal-server'
+  - prometheus-client ; extra == 'minimal-server'
+  - pyjwt[crypto]>=2.15.1 ; extra == 'minimal-server'
+  - python-dateutil ; extra == 'minimal-server'
+  - python-multipart ; extra == 'minimal-server'
+  - redis ; extra == 'minimal-server'
+  - sqlalchemy[asyncio]>=2 ; extra == 'minimal-server'
+  - starlette>=0.48.0 ; extra == 'minimal-server'
+  - uvicorn[standard]>=0.45 ; extra == 'minimal-server'
+  - zarr ; extra == 'minimal-server'
+  - adbc-driver-manager ; extra == 'server'
+  - adbc-driver-postgresql ; extra == 'server'
+  - adbc-driver-sqlite ; extra == 'server'
+  - aiofiles ; extra == 'server'
+  - aiosqlite ; extra == 'server'
+  - alembic ; extra == 'server'
+  - anyio ; extra == 'server'
+  - asgi-correlation-id ; extra == 'server'
+  - asyncpg>=0.28 ; extra == 'server'
+  - awkward>=2.4.3 ; extra == 'server'
+  - blosc2 ; extra == 'server'
+  - cachetools ; extra == 'server'
+  - canonicaljson ; extra == 'server'
+  - dask ; extra == 'server'
+  - dask[array] ; extra == 'server'
+  - dask[dataframe] ; extra == 'server'
+  - duckdb!=1.4.0,<2 ; extra == 'server'
+  - entrypoints ; extra == 'server'
+  - fastapi>=0.132.0 ; extra == 'server'
+  - h5netcdf ; extra == 'server'
+  - h5py ; extra == 'server'
+  - hdf5plugin ; extra == 'server'
+  - jinja2 ; extra == 'server'
+  - jmespath ; extra == 'server'
+  - lz4 ; extra == 'server'
+  - minio ; extra == 'server'
+  - ndindex ; extra == 'server'
+  - numba>=0.59.0 ; extra == 'server'
+  - numcodecs ; extra == 'server'
+  - numpy ; extra == 'server'
+  - obstore ; extra == 'server'
+  - openpyxl ; extra == 'server'
+  - opentelemetry-exporter-otlp-proto-http ; extra == 'server'
+  - opentelemetry-instrumentation-asyncpg ; extra == 'server'
+  - opentelemetry-instrumentation-dbapi ; extra == 'server'
+  - opentelemetry-instrumentation-fastapi ; extra == 'server'
+  - opentelemetry-instrumentation-httpx>=0.65b0 ; extra == 'server'
+  - opentelemetry-instrumentation-redis ; extra == 'server'
+  - opentelemetry-sdk ; extra == 'server'
+  - packaging ; extra == 'server'
+  - pandas ; extra == 'server'
+  - pillow ; extra == 'server'
+  - prometheus-client ; extra == 'server'
+  - pyarrow>=14.0.1 ; extra == 'server'
+  - pyjwt[crypto]>=2.15.1 ; extra == 'server'
+  - python-dateutil ; extra == 'server'
+  - python-multipart ; extra == 'server'
+  - ragged ; extra == 'server'
+  - redis ; extra == 'server'
+  - sparse>=0.15.5 ; extra == 'server'
+  - sqlalchemy[asyncio]>=2 ; extra == 'server'
+  - stamina ; extra == 'server'
+  - starlette>=0.48.0 ; extra == 'server'
+  - strawberry-graphql[fastapi]>=0.315.3 ; extra == 'server'
+  - tifffile ; extra == 'server'
+  - uvicorn[standard]>=0.45 ; extra == 'server'
+  - websockets ; extra == 'server'
+  - xarray ; extra == 'server'
+  - zarr ; extra == 'server'
+  - zstandard ; extra == 'server'
+  - ndindex ; extra == 'sparse'
+  - numba>=0.59.0 ; extra == 'sparse'
+  - pyarrow>=14.0.1 ; extra == 'sparse'
+  - sparse>=0.15.5 ; extra == 'sparse'
+  - dask[array] ; extra == 'xarray'
+  - pandas ; extra == 'xarray'
+  - pyarrow ; extra == 'xarray'
+  - xarray ; extra == 'xarray'
+  requires_python: '>=3.11'
 - pypi: https://files.pythonhosted.org/packages/39/f7/a772195f7badc2dca53ddb27dca1ffaca804c089b533ed09c3eeed0b22d1/awkward-2.15.1-py3-none-any.whl
   name: awkward
   version: 2.15.1
@@ -4672,11 +4922,6 @@ packages:
   - llvmlite>=0.50.0.dev0,<0.51
   - numpy>=1.22,<2.6
   requires_python: '>=3.10'
-- pypi: https://files.pythonhosted.org/packages/cd/cc/c0874f13819ae346d69ca00d074d464710b494abd4442bdebf75ac404a98/orjson-3.13.0-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
-  name: orjson
-  version: 3.13.0
-  sha256: 89bcf2d4bc6c9a7e1763c8cf534f38712e66b76a0fefda7fb7785462f0d635e4
-  requires_python: '>=3.10'
 - pypi: https://files.pythonhosted.org/packages/ce/33/7ce3f09d91a0ca5db7cca67671d865b7c8310b8b59eff287a711919641f0/mongoquery-1.4.3-py3-none-any.whl
   name: mongoquery
   version: 1.4.3
@@ -4735,212 +4980,6 @@ packages:
   - socksio==1.* ; extra == 'socks'
   - wsproto>=1.2 ; extra == 'ws'
   - backports-zstd>=1.0.0 ; python_full_version < '3.14' and extra == 'zstd'
-  requires_python: '>=3.11'
-- pypi: https://files.pythonhosted.org/packages/ef/85/182db45973dcc5c586aebbab62230b79b9058fd0fbdd55f1f7fb1fc6e3ea/tiled-0.2.23-py3-none-any.whl
-  name: tiled
-  version: 0.2.23
-  sha256: 449bcc3fd0ca8080f521e484798ac2b696d6e072b7817ea8aa1271cf4d53cb09
-  requires_dist:
-  - httpx2>=2.0.0
-  - json-merge-patch
-  - jsonpatch
-  - jsonschema
-  - msgpack>=1.0.0
-  - orjson
-  - platformdirs
-  - pydantic-settings>=2,<2.12.0
-  - pydantic>=2,<3
-  - pyyaml
-  - typer
-  - adbc-driver-manager ; extra == 'all'
-  - adbc-driver-postgresql ; extra == 'all'
-  - adbc-driver-sqlite ; extra == 'all'
-  - aiofiles ; extra == 'all'
-  - aiosqlite ; extra == 'all'
-  - alembic ; extra == 'all'
-  - anyio ; extra == 'all'
-  - asgi-correlation-id ; extra == 'all'
-  - asyncpg>=0.28 ; extra == 'all'
-  - awkward>=2.4.3 ; extra == 'all'
-  - blosc2 ; extra == 'all'
-  - cachetools ; extra == 'all'
-  - canonicaljson ; extra == 'all'
-  - dask ; extra == 'all'
-  - dask[array] ; extra == 'all'
-  - dask[dataframe] ; extra == 'all'
-  - duckdb!=1.4.0,<2 ; extra == 'all'
-  - entrypoints ; extra == 'all'
-  - fastapi>=0.132.0 ; extra == 'all'
-  - h5netcdf ; extra == 'all'
-  - h5py ; extra == 'all'
-  - hdf5plugin ; extra == 'all'
-  - jinja2 ; extra == 'all'
-  - jmespath ; extra == 'all'
-  - lz4 ; extra == 'all'
-  - minio ; extra == 'all'
-  - ndindex ; extra == 'all'
-  - numba>=0.59.0 ; extra == 'all'
-  - numcodecs ; extra == 'all'
-  - numpy ; extra == 'all'
-  - obstore ; extra == 'all'
-  - openpyxl ; extra == 'all'
-  - opentelemetry-exporter-otlp-proto-http ; extra == 'all'
-  - opentelemetry-instrumentation-asyncpg ; extra == 'all'
-  - opentelemetry-instrumentation-dbapi ; extra == 'all'
-  - opentelemetry-instrumentation-fastapi ; extra == 'all'
-  - opentelemetry-instrumentation-httpx>=0.65b0 ; extra == 'all'
-  - opentelemetry-instrumentation-redis ; extra == 'all'
-  - opentelemetry-sdk ; extra == 'all'
-  - packaging ; extra == 'all'
-  - pandas<3 ; extra == 'all'
-  - pillow ; extra == 'all'
-  - prometheus-client ; extra == 'all'
-  - pyarrow>=14.0.1 ; extra == 'all'
-  - pyjwt[crypto]>=2.15.1 ; extra == 'all'
-  - python-dateutil ; extra == 'all'
-  - python-multipart ; extra == 'all'
-  - ragged ; extra == 'all'
-  - redis ; extra == 'all'
-  - rich ; extra == 'all'
-  - sparse>=0.15.5 ; extra == 'all'
-  - sqlalchemy[asyncio]>=2 ; extra == 'all'
-  - stamina ; extra == 'all'
-  - starlette>=0.48.0 ; extra == 'all'
-  - strawberry-graphql[fastapi]>=0.315.3 ; extra == 'all'
-  - tifffile ; extra == 'all'
-  - uvicorn[standard] ; extra == 'all'
-  - watchfiles ; extra == 'all'
-  - xarray ; extra == 'all'
-  - zarr ; extra == 'all'
-  - zstandard ; extra == 'all'
-  - dask[array] ; extra == 'array'
-  - numpy ; extra == 'array'
-  - awkward>=2.4.3 ; extra == 'client'
-  - blosc2 ; extra == 'client'
-  - dask[array] ; extra == 'client'
-  - dask[dataframe] ; extra == 'client'
-  - entrypoints ; extra == 'client'
-  - lz4 ; extra == 'client'
-  - ndindex ; extra == 'client'
-  - numba>=0.59.0 ; extra == 'client'
-  - numpy ; extra == 'client'
-  - pandas ; extra == 'client'
-  - pyarrow>=14.0.1 ; extra == 'client'
-  - ragged ; extra == 'client'
-  - rich ; extra == 'client'
-  - sparse>=0.15.5 ; extra == 'client'
-  - stamina ; extra == 'client'
-  - watchfiles ; extra == 'client'
-  - websockets ; extra == 'client'
-  - xarray ; extra == 'client'
-  - zstandard ; extra == 'client'
-  - blosc2 ; extra == 'compression'
-  - lz4 ; extra == 'compression'
-  - zstandard ; extra == 'compression'
-  - dask[dataframe] ; extra == 'dataframe'
-  - pandas ; extra == 'dataframe'
-  - pyarrow>=14.0.1 ; extra == 'dataframe'
-  - h5netcdf ; extra == 'formats'
-  - h5py ; extra == 'formats'
-  - hdf5plugin ; extra == 'formats'
-  - openpyxl ; extra == 'formats'
-  - pillow ; extra == 'formats'
-  - tifffile ; extra == 'formats'
-  - entrypoints ; extra == 'minimal-client'
-  - rich ; extra == 'minimal-client'
-  - stamina ; extra == 'minimal-client'
-  - watchfiles ; extra == 'minimal-client'
-  - websockets ; extra == 'minimal-client'
-  - aiofiles ; extra == 'minimal-server'
-  - aiosqlite ; extra == 'minimal-server'
-  - alembic ; extra == 'minimal-server'
-  - anyio ; extra == 'minimal-server'
-  - asgi-correlation-id ; extra == 'minimal-server'
-  - cachetools ; extra == 'minimal-server'
-  - canonicaljson ; extra == 'minimal-server'
-  - dask ; extra == 'minimal-server'
-  - fastapi>=0.132.0 ; extra == 'minimal-server'
-  - jinja2 ; extra == 'minimal-server'
-  - jmespath ; extra == 'minimal-server'
-  - numcodecs ; extra == 'minimal-server'
-  - packaging ; extra == 'minimal-server'
-  - prometheus-client ; extra == 'minimal-server'
-  - pyjwt[crypto]>=2.15.1 ; extra == 'minimal-server'
-  - python-dateutil ; extra == 'minimal-server'
-  - python-multipart ; extra == 'minimal-server'
-  - redis ; extra == 'minimal-server'
-  - sqlalchemy[asyncio]>=2 ; extra == 'minimal-server'
-  - starlette>=0.48.0 ; extra == 'minimal-server'
-  - uvicorn[standard] ; extra == 'minimal-server'
-  - zarr ; extra == 'minimal-server'
-  - adbc-driver-manager ; extra == 'server'
-  - adbc-driver-postgresql ; extra == 'server'
-  - adbc-driver-sqlite ; extra == 'server'
-  - aiofiles ; extra == 'server'
-  - aiosqlite ; extra == 'server'
-  - alembic ; extra == 'server'
-  - anyio ; extra == 'server'
-  - asgi-correlation-id ; extra == 'server'
-  - asyncpg>=0.28 ; extra == 'server'
-  - awkward>=2.4.3 ; extra == 'server'
-  - blosc2 ; extra == 'server'
-  - cachetools ; extra == 'server'
-  - canonicaljson ; extra == 'server'
-  - dask ; extra == 'server'
-  - dask[array] ; extra == 'server'
-  - dask[dataframe] ; extra == 'server'
-  - duckdb!=1.4.0,<2 ; extra == 'server'
-  - entrypoints ; extra == 'server'
-  - fastapi>=0.132.0 ; extra == 'server'
-  - h5netcdf ; extra == 'server'
-  - h5py ; extra == 'server'
-  - hdf5plugin ; extra == 'server'
-  - jinja2 ; extra == 'server'
-  - jmespath ; extra == 'server'
-  - lz4 ; extra == 'server'
-  - minio ; extra == 'server'
-  - ndindex ; extra == 'server'
-  - numba>=0.59.0 ; extra == 'server'
-  - numcodecs ; extra == 'server'
-  - numpy ; extra == 'server'
-  - obstore ; extra == 'server'
-  - openpyxl ; extra == 'server'
-  - opentelemetry-exporter-otlp-proto-http ; extra == 'server'
-  - opentelemetry-instrumentation-asyncpg ; extra == 'server'
-  - opentelemetry-instrumentation-dbapi ; extra == 'server'
-  - opentelemetry-instrumentation-fastapi ; extra == 'server'
-  - opentelemetry-instrumentation-httpx>=0.65b0 ; extra == 'server'
-  - opentelemetry-instrumentation-redis ; extra == 'server'
-  - opentelemetry-sdk ; extra == 'server'
-  - packaging ; extra == 'server'
-  - pandas ; extra == 'server'
-  - pillow ; extra == 'server'
-  - prometheus-client ; extra == 'server'
-  - pyarrow>=14.0.1 ; extra == 'server'
-  - pyjwt[crypto]>=2.15.1 ; extra == 'server'
-  - python-dateutil ; extra == 'server'
-  - python-multipart ; extra == 'server'
-  - ragged ; extra == 'server'
-  - redis ; extra == 'server'
-  - sparse>=0.15.5 ; extra == 'server'
-  - sqlalchemy[asyncio]>=2 ; extra == 'server'
-  - stamina ; extra == 'server'
-  - starlette>=0.48.0 ; extra == 'server'
-  - strawberry-graphql[fastapi]>=0.315.3 ; extra == 'server'
-  - tifffile ; extra == 'server'
-  - uvicorn[standard] ; extra == 'server'
-  - websockets ; extra == 'server'
-  - xarray ; extra == 'server'
-  - zarr ; extra == 'server'
-  - zstandard ; extra == 'server'
-  - ndindex ; extra == 'sparse'
-  - numba>=0.59.0 ; extra == 'sparse'
-  - pyarrow>=14.0.1 ; extra == 'sparse'
-  - sparse>=0.15.5 ; extra == 'sparse'
-  - dask[array] ; extra == 'xarray'
-  - pandas ; extra == 'xarray'
-  - pyarrow ; extra == 'xarray'
-  - xarray ; extra == 'xarray'
   requires_python: '>=3.11'
 - pypi: https://files.pythonhosted.org/packages/fa/ad/367a7f1d8b094568ec41747f48efcb4a58811e9ed254560ae95947e21e09/blosc2-4.17.0-cp311-abi3-manylinux_2_28_x86_64.whl
   name: blosc2

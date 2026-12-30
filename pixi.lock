@@ -2,13 +2,13 @@ version: 7
 platforms:
 - name: linux-64
   virtual-packages:
-  - __unix=0=0
+  - __unix=0
   - __linux=4.18
   - __glibc=2.28
   - __archspec=0=x86_64
 - name: linux-aarch64
   virtual-packages:
-  - __unix=0=0
+  - __unix=0
   - __linux=4.18
   - __glibc=2.28
   - __archspec=0=aarch64
@@ -129,6 +129,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/lz4-4.4.5-py312hc6a72db_2.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/lz4-c-1.10.0-hee9eb32_2.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/markupsafe-3.0.4-py312h8b7ec3f_3.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/meteorjson-3.13.0-py312he35bb96_2.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/mpc-1.4.0-ha2cb11d_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/mpfr-4.2.2-ha2cb11d_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/msgpack-python-1.2.4-py312h9be0db6_0.conda
@@ -145,7 +146,6 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/openpyxl-3.1.5-py312hafd94c1_4.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/openssl-3.6.5-h781a0a9_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/orc-2.3.1-h443056b_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/orjson-3.13.0-py312he35bb96_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/pandas-3.0.6-np2py312h91ec553_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/pillow-13.0.0-py312h38079b3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/prometheus-cpp-1.3.0-ha5d0236_0.conda
@@ -300,9 +300,9 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/textual-8.2.8-pyhcf101f3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/textual-plotext-1.0.1-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/threadpoolctl-3.7.0-pyhc455866_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-base-0.2.23-pyhd8ed1ab_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-client-0.2.23-pyhd8ed1ab_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-server-0.2.23-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-base-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-client-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-server-0.2.25-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tomli-2.5.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/toolz-1.2.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/truststore-0.10.5-pyh5ded981_0.conda
@@ -432,6 +432,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/lz4-4.4.5-py312hb1e64fe_2.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/lz4-c-1.10.0-h5ad3122_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/markupsafe-3.0.4-py312he7c6268_3.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/meteorjson-3.13.0-py312h1109eb8_2.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/mpc-1.4.0-he6dc3fb_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/mpfr-4.2.2-h3faef18_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/msgpack-python-1.2.4-py312he33898b_0.conda
@@ -446,7 +447,6 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/openpyxl-3.1.5-py312hdacc8d9_4.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/openssl-3.6.3-h546c87b_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/orc-2.3.1-h1fb4f23_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/orjson-3.13.0-py312h1109eb8_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/pandas-3.0.6-np2py312h45f7807_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/pillow-13.0.0-py312h7f6b78e_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/prometheus-cpp-1.3.0-h7938499_0.conda
@@ -586,9 +586,9 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/textual-8.2.8-pyhcf101f3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/textual-plotext-1.0.1-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/threadpoolctl-3.6.0-pyhecae5ae_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-base-0.2.23-pyhd8ed1ab_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-client-0.2.23-pyhd8ed1ab_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-server-0.2.23-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-base-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-client-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-server-0.2.25-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tomli-2.4.1-pyhcf101f3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/toolz-1.1.0-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/truststore-0.10.5-pyh5ded981_0.conda
@@ -2339,6 +2339,20 @@ packages:
   run_exports: {}
   size: 27698
   timestamp: 1793132069552
+- conda: https://conda.anaconda.org/conda-forge/linux-64/meteorjson-3.13.0-py312he35bb96_2.conda
+  sha256: 45f7376f80d4e8899c2469d77c86c483f4f831307fefb1640c5af549bcc1d032
+  md5: 41dc65f0f0b4df152f116cc2569cdf85
+  depends:
+  - python
+  - __glibc >=2.17,<3.0.a0
+  - libgcc >=15
+  - python_abi 3.12.* *_cp312
+  constrains:
+  - __glibc >=2.17
+  license: MPL-2.0 AND (Apache-2.0 OR MIT)
+  run_exports: {}
+  size: 330292
+  timestamp: 1797246436149
 - conda: https://conda.anaconda.org/conda-forge/linux-64/mpc-1.4.0-ha2cb11d_1.conda
   sha256: 3d56733fe0f44159787ad086d5e7bdab8b69e6a5a9b6b873a8beb3519f3d8d07
   md5: f0f6c8691a9ed4099d1f287a444e251a
@@ -2593,21 +2607,6 @@ packages:
     - orc >=2.3.1,<2.3.2.0a0
   size: 1458252
   timestamp: 1784301236872
-- conda: https://conda.anaconda.org/conda-forge/linux-64/orjson-3.13.0-py312he35bb96_0.conda
-  sha256: 15f6f3253b54bd1e29666c61c14710f8135d65b47bf28c3c541bcdf151c23d75
-  md5: 898f30cdfbafbf2c3eba3f5232ebe842
-  depends:
-  - python
-  - libgcc >=15
-  - __glibc >=2.17,<3.0.a0
-  - python_abi 3.12.* *_cp312
-  constrains:
-  - __glibc >=2.17
-  license: Apache-2.0
-  license_family: APACHE
-  run_exports: {}
-  size: 298168
-  timestamp: 1792076399019
 - conda: https://conda.anaconda.org/conda-forge/linux-64/pandas-3.0.6-np2py312h91ec553_0.conda
   sha256: a4c045408aea6536148307158fb873d8d8f5f1295931ea12494997eae778b096
   md5: 2143c2cef115b49a934d526f7da91696
@@ -4677,6 +4676,19 @@ packages:
   run_exports: {}
   size: 27664
   timestamp: 1793132077615
+- conda: https://conda.anaconda.org/conda-forge/linux-aarch64/meteorjson-3.13.0-py312h1109eb8_2.conda
+  sha256: bcaceaefcfb4c1695819c3b79a76c8d79038c92cc85bb93b045a5fe8f783fcdc
+  md5: 366fb72321ee9e0f5ed43d37000951b6
+  depends:
+  - python
+  - libgcc >=15
+  - python_abi 3.12.* *_cp312
+  constrains:
+  - __glibc >=2.17
+  license: MPL-2.0 AND (Apache-2.0 OR MIT)
+  run_exports: {}
+  size: 335943
+  timestamp: 1797246434551
 - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/mpc-1.4.0-he6dc3fb_0.conda
   sha256: 69f25e0c9ce2827097549a74a83f2c31c9c40fa4a668a4db96462e5a7eeb9634
   md5: b3aa59caa59a7b0288a21b097f8b6bc4
@@ -4875,20 +4887,6 @@ packages:
     - orc >=2.3.1,<2.3.2.0a0
   size: 1440426
   timestamp: 1784301242846
-- conda: https://conda.anaconda.org/conda-forge/linux-aarch64/orjson-3.13.0-py312h1109eb8_0.conda
-  sha256: 731343f472ee324f2841eb5991867811cc26ac5b4eceb5ec0c230f113eaeefbc
-  md5: cbb61a3bc86384a5e904750a51559441
-  depends:
-  - python
-  - libgcc >=15
-  - python_abi 3.12.* *_cp312
-  constrains:
-  - __glibc >=2.17
-  license: Apache-2.0
-  license_family: APACHE
-  run_exports: {}
-  size: 307863
-  timestamp: 1792076371685
 - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/pandas-3.0.6-np2py312h45f7807_0.conda
   sha256: cea893dffb06cdf658b232fdef2988161159948640db2719b469a8d9e8d55a8b
   md5: 1bbf5f364435f6cee4f7e2dc6ba306c3
@@ -7516,9 +7514,9 @@ packages:
   run_exports: {}
   size: 31829
   timestamp: 1789547529761
-- conda: https://conda.anaconda.org/conda-forge/noarch/tiled-base-0.2.23-pyhd8ed1ab_0.conda
-  sha256: 8dcbfb3efd31a7064f4f91d884022f1d65ef63c089a5e6af34e3629a117cfe9a
-  md5: 3f5ac5cb7cca4718ca0ce9be207f26c2
+- conda: https://conda.anaconda.org/conda-forge/noarch/tiled-base-0.2.25-pyhd8ed1ab_0.conda
+  sha256: dfbe3e81004ae8544c34e7d428b038e51c5bd210e8725c498c3e0256e24d2f6a
+  md5: fb9ec5f7c37d41e08fcfe89ada25e11c
   depends:
   - appdirs
   - awkward
@@ -7529,10 +7527,10 @@ packages:
   - jsonpatch
   - jsonschema
   - lz4
+  - meteorjson >=3.13.0,<4
   - msgpack-python >=1.0.0
   - ndindex
   - numpy
-  - orjson
   - pandas
   - pyarrow
   - pydantic-settings >=2,<2.12.0
@@ -7546,13 +7544,12 @@ packages:
   - xarray
   - zstandard
   license: BSD-3-Clause
-  license_family: BSD
   run_exports: {}
-  size: 1600982
-  timestamp: 1795608978068
-- conda: https://conda.anaconda.org/conda-forge/noarch/tiled-client-0.2.23-pyhd8ed1ab_0.conda
-  sha256: b4158abc97ade26e588ffd348ed0ddae649303b0d7beb52970c5f28d22ba5fb2
-  md5: 7c4cc381e0c5baaa53960f9444494d60
+  size: 1601958
+  timestamp: 1798511280409
+- conda: https://conda.anaconda.org/conda-forge/noarch/tiled-client-0.2.25-pyhd8ed1ab_0.conda
+  sha256: b322715c46638f5a79ff84bf9e896f4d0f92b565bf8690c522c52bc95421aa38
+  md5: 71030af9a17fe1641ab5ba5032b56b63
   depends:
   - entrypoints
   - platformdirs
@@ -7560,16 +7557,16 @@ packages:
   - python >=3.11
   - rich
   - stamina
-  - tiled-base 0.2.23 pyhd8ed1ab_0
+  - tiled-base 0.2.25 pyhd8ed1ab_0
+  - watchfiles
   - websockets
   license: BSD-3-Clause
-  license_family: BSD
   run_exports: {}
-  size: 8609
-  timestamp: 1795608981371
-- conda: https://conda.anaconda.org/conda-forge/noarch/tiled-server-0.2.23-pyhd8ed1ab_0.conda
-  sha256: c5d68005521e13b4163a155b177960f843de885137b17d9dbbfd7d2ca557cdfc
-  md5: 027758ed0b447ea0cd301aab72004dde
+  size: 8961
+  timestamp: 1798511284868
+- conda: https://conda.anaconda.org/conda-forge/noarch/tiled-server-0.2.25-pyhd8ed1ab_0.conda
+  sha256: aa634e90a7f1a69890341ded6188617147c9dfbe9230633f502b71f34fbfeb3c
+  md5: 5c20987f86cbf0625fc32664f8b487ee
   depends:
   - adbc-driver-manager
   - adbc-driver-postgresql
@@ -7601,16 +7598,15 @@ packages:
   - stamina
   - starlette >=0.48.0
   - strawberry-graphql >=0.315.3
-  - tiled-base 0.2.23 pyhd8ed1ab_0
+  - tiled-base 0.2.25 pyhd8ed1ab_0
   - toolz
   - uvicorn
   - watchfiles
   - zarr
   license: BSD-3-Clause
-  license_family: BSD
   run_exports: {}
-  size: 8939
-  timestamp: 1795608984744
+  size: 9209
+  timestamp: 1798511289906
 - conda: https://conda.anaconda.org/conda-forge/noarch/tomli-2.4.1-pyhcf101f3_0.conda
   sha256: 91cafdb64268e43e0e10d30bd1bef5af392e69f00edd34dfaf909f69ab2da6bd
   md5: b5325cf06a000c5b14970462ff5e4d58
