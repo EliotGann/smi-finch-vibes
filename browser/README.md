@@ -112,6 +112,10 @@ opening a scan opens one.
   same run as `%snaps`, `%snapw` and `%snapsw`. A typed **Exposure** is set first with the worker plan `det_exposure_time(t, t)`,
   one image: as a queue item before the scans, and for an immediate scan as its own plan that is waited for. That plan is not in
   the `gui` group of the profile's permissions, so without it the field is greyed out. After a scan **View** opens it in Analysis.
+- **Queue table** (`acquire/QueueTable.jsx`, `QueueControls.edit`): what waits, one row for a scan and the go-to step before it, with up and
+  down, Alt+arrows, drag and drop, and Remove. Steps that take no data (shutter, heater, exposure) stay put and rows move only among
+  neighbouring scans, so a scan never crosses what it depends on. The server uses `queue/item/move/batch` and `queue/item/remove/batch`,
+  and refuses when `plan_queue_uid` is no longer the one on the screen.
 - **Filling a bar** (`acquire/fill_bar.py`, `acquire/FillBar.jsx`): from the two placed samples with the highest places **Next sample** moves the
   stage by their spacing, and **Place the rest** works out all the others, at that spacing (editable) or from a numeric spreadsheet column such as
   “Slot on bar”. The piezo or the Huber, whichever differs between the two. Axes are checked against the motors' own limits (`.LLM` and `.HLM`

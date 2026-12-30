@@ -598,6 +598,9 @@ class Acquisition:
             return await self.fill_bar(body)
         if resource == "login":
             return await self.change_login(body)
+        if resource == "queue-edit" and backend.queue_controls:
+            return {"message": await backend.queue_controls.edit(
+                body["action"], body["uids"], body["expected"], body.get("before"), body.get("after"))}
         if resource == "queue-action" and backend.queue_controls:
             return {"message": await backend.queue_controls.run(body["action"], body["expected"], body.get("shutter"))}
         if resource == "click-move" and self.review:

@@ -11,7 +11,6 @@ import PlacingBar from './PlacingBar';
 import { projectTop } from './scanGeometry';
 import { hasPosition, poseOf } from './sampleData';
 import { ImageTool, useSpots } from './spots';
-import { itemText } from './QueueBar';
 import { Environment, Shutter } from './panels';
 import ZoomView from './ZoomView';
 import { Microscope, stageMoved } from './microscope';
@@ -485,26 +484,6 @@ export function Capabilities({ caps }) {
       <p>{devices.length} matches (first 100)</p>
       <pre>{devices.slice(0, 100).join('\n')}</pre>
     </details>
-  );
-}
-
-export function Items({ title, items = [], ids }) {
-  return (
-    <section>
-      <h2>{title}</h2>
-      {items.length ? (
-        <ol>
-          {items.map((i) => (
-            <li key={i.uid}>
-              <strong>{itemText(i)}</strong> {i.outcome === 'completed' ? 'done' : i.outcome} {i.scan_ids?.length > 0 && `· scan ${i.scan_ids[0]}`}{i.finished > 0 && ` · ${new Date(i.finished * 1000).toLocaleTimeString()}`} {i.message}
-              {ids && <small>{i.uid}</small>}
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p>No items.</p>
-      )}
-    </section>
   );
 }
 
