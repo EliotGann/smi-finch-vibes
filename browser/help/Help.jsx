@@ -38,12 +38,12 @@ function Word({ entry, picked }) {
   return (
     <div ref={box} className={picked ? 'word picked' : 'word'} id={`help-${entry.id}`}>
       <dt>{entry.term}</dt>
-      <dd>{entry.text}</dd>
+      {[].concat(entry.text).map((line) => <dd key={line}>{line}</dd>)}
     </div>
   );
 }
 
-export default function Help({ staff }) {
+export default function Help({ staff, proposal }) {
   const text = useData('help-text', {});
   const [reload, setReload] = useState(0);
   const schedule = useData('help-schedule', {}, reload, 60000);
@@ -58,7 +58,7 @@ export default function Help({ staff }) {
     <div className="help">
       <div className="help-people">
         <h3>Who to ask</h3>
-        <Contacts schedule={schedule.result} error={schedule.error} loading={schedule.loading && !schedule.result} staff={staff} />
+        <Contacts schedule={schedule.result} error={schedule.error} loading={schedule.loading && !schedule.result} staff={staff} proposal={proposal} />
         {schedule.result?.state === 'within' && <Calendar schedule={schedule.result} />}
         {staff && <LoadSchedule done={() => setReload((n) => n + 1)} />}
       </div>

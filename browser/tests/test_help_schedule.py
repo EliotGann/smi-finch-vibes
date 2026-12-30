@@ -225,4 +225,5 @@ def test_the_help_text_is_complete_small_and_has_no_schedule_in_it():
     assert {p.name for p in (root / "pictures").iterdir()} == pictures
     assert sum(p.stat().st_size for p in (root / "pictures").iterdir()) < 1_500_000
     assert all(step.get("alt") for walk in text["walkthroughs"] for step in walk["steps"] if step.get("picture"))
+    assert all(isinstance(w["text"], str) or all(isinstance(line, str) for line in w["text"]) for w in text["words"])
     assert not re.search(r"@[a-z0-9.-]+\.[a-z]{2,}|\bx\d{4}\b|\b3\d{5}\b", json.dumps(text))

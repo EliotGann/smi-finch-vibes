@@ -611,6 +611,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
     window.addEventListener('message', openExperiment);
     return () => window.removeEventListener('message', openExperiment);
   }, [navigate, openRun]);
+  const [helpStatus] = usePoll(page === 'Control help' ? 'beamline-status' : null, 10000);
   const bookmarks = { ...catalog, selected, select, marked, setMarked };
   const fill = useFillBar({ request, samples: catalog.samples, mounted: catalog.mounted, enabled: state?.bookmarks_enabled, accept: catalog.accept, notify: setReceipt });
   const placing = { ...usePlacing(bookmarks), fill, edit: bookmarks.edit };
@@ -628,7 +629,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
           Sample recall: {state.command.state} {state.command.outcome} {state.command.message}
         </p>}
         {page === 'QueueServer' && <iframe ref={queueFrame} onLoad={publishQueueState} title="Live Finch QueueServer controls" src="/qserver" className="qserver-frame" />}
-        {page === 'Control help' && <Help staff={staff} />}
+        {page === 'Control help' && <Help staff={staff} proposal={helpStatus?.proposal} />}
         <div className="acquisition" hidden={page === 'QueueServer' || page === 'Control help'}>
           {(staff || !state?.connected || Object.keys(state?.errors || {}).length > 0) && <div className="status" role="status">
             {state?.connected
