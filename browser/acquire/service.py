@@ -480,7 +480,13 @@ class Acquisition:
         if draft.energy:
             for value in (min(draft.energy.boundaries), max(draft.energy.boundaries)):
                 check_setpoint("energy", value, energy)
-        plan = await asyncio.to_thread(planner.measure, draft, cap, proposals, active, energy)
+        home = None
+        if draft.energy and draft.spots:
+            if not caps["fresh_spots"]:
+                raise Refused("A new spot for each energy needs a newer smi-plans in the worker. Ask beamline staff")
+            if not draft.samples:
+                home = await asyncio.to_thread(self.get_camera().read_xy)
+        plan = await asyncio.to_thread(planner.measure, draft, cap, proposals, active, energy, home)
         missing = {i["name"] for i in plan["items"]} - set(caps["plans"])
         if missing:
             raise Refused(f"The worker does not offer {', '.join(sorted(missing))}")

@@ -10,6 +10,16 @@ const NAMES = { P: 'phosphorus', S: 'sulfur', Cl: 'chlorine', K: 'potassium', Ca
   I: 'iodine', W: 'tungsten', Pt: 'platinum', Au: 'gold', Pb: 'lead' };
 export const edgeName = (edge) => `${edge} ${EDGES[edge]} eV (${NAMES[edge.split(' ')[0]]})`;
 
-// Coarse before and after, fine at the edge.
-export const regionsAt = (e) => ({ from: String(Math.round(e) - 60), rows: [{ to: String(Math.round(e) - 10), step: '10' },
-  { to: String(Math.round(e) + 20), step: '3' }, { to: String(Math.round(e) + 90), step: '14' }] });
+const LOWEST = 2050, HIGHEST = 24000, MIRRORS = 4000; // a scan cannot cross the last, where the mirrors change
+const tidy = (step) => (step >= 1 ? +step.toFixed(1) : +step.toFixed(2)) || 0.01;
+
+// From 3 % below the edge to 10 % above, finest within 1 % of it: steps of 5 : 1 : 3, about `count` energies in all.
+export function regionsAt(edge, count = 80) {
+  const [low, high] = edge < MIRRORS ? [LOWEST, MIRRORS] : [MIRRORS, HIGHEST];
+  const ends = [0.97, 0.99, 1.01, 1.1].map((f) => Math.round(Math.min(high, Math.max(low, edge * f))));
+  const parts = [5, 1, 3].map((ratio, i) => ({ from: ends[i], to: ends[i + 1], ratio })).filter((p) => p.to > p.from);
+  const fine = parts.reduce((sum, p) => sum + (p.to - p.from) / p.ratio, 0) / (count - 1);
+  return { from: String(parts[0].from), rows: parts.map((p) => ({ to: String(p.to), step: String(tidy(fine * p.ratio)) })) };
+}
+
+export const energyCount = ({ from, rows }) => 1 + rows.reduce((sum, r, i) => sum + Math.ceil((r.to - (i ? rows[i - 1].to : from)) / r.step - 1e-6), 0);

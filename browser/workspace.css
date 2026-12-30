@@ -1121,3 +1121,6 @@ select, textarea { font: inherit; font-size: .92em; }
 
 .shutter-question { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; padding: .5rem; background: white; border: 2px solid #e0a100; }
 .shutter-question strong, .shutter-question span { flex-basis: 100%; }
+.measure .sizes { display: flex; flex-wrap: wrap; gap: .2rem .8rem; }
+.measure .sizes input { width: 5rem; }
+.acquisition .measure .sizes label { flex-wrap: nowrap; white-space: nowrap; }

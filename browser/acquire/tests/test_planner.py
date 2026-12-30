@@ -72,3 +72,42 @@ def test_energy_scan_of_every_sample():
     assert stay['items'][-1]['name'] == 'shclose' and any('stays at 7050 eV' in w for w in stay['warnings'])
     with pytest.raises(ValueError, match='at most 500'):
         measure(Measurement(**dict(ask, energy=dict(boundaries=[7000, 7200], steps=[0.1]))), 1e4, energy_now=16100)
+
+
+def energy_plan(**more):
+    from acquire.planner import Measurement, measure
+
+    places = [dict(id=f's{i}', holder_id='h', updated=1.0, name=f'FePS-{i}', at=(100 * i, 7)) for i in range(2)]
+    ask = dict(samples=places, exposure=1, energy=dict(boundaries=[7100, 7104], steps=[1]), energy_back=False)
+    plan = measure(Measurement(**dict(ask, **more)), 1e4, energy_now=7000, home=(3, 4))
+    return plan, [i['args'][0] for i in plan['items'] if i['name'] == 'acquire_from_spec']
+
+
+def test_energy_scans_in_one_direction_or_repeated_backwards():
+    up = [7100, 7101, 7102, 7103, 7104]
+    _, scans = energy_plan(energy_order='same')
+    assert [s['axes'][0]['values'] for s in scans] == [up, up]
+    plan, scans = energy_plan(energy_repeat=True)
+    assert [s['axes'][0]['values'] for s in scans] == [up, up[::-1]] * 2
+    assert [s['scan_name'] for s in scans] == ['energy_scan', 'energy_scan_back'] * 2
+    assert (plan['runs'], plan['images']) == (4, 20) and any('stays at 7100 eV' in w for w in plan['warnings'])
+
+
+def test_every_energy_gets_its_own_spot():
+    from acquire.planner import spread
+
+    plan, scans = energy_plan(spots=(40, 0), energy_repeat=True)
+    axis, back = scans[2]['axes'][0], scans[3]['axes'][0]
+    assert axis['type'] == 'energy_path' and axis['x'] == [-20, -10, 0, 10, 20] and axis['y'] == [0] * 5 and axis['center'] == [100, 7]
+    assert back['x'] == axis['x'][::-1] and scans[2]['context'] == dict(piezo_x='piezo.x', piezo_y='piezo.y')
+    plan, scans = energy_plan(spots=(40, 40), samples=[], here='x')
+    assert scans[0]['axes'][0]['center'] == [3, 4]
+    assert plan['items'][-1]['args'] == ['sample_piezo_x', 3, 'sample_piezo_y', 4]
+    for count in (1, 2, 7, 80):
+        if count > 1:
+            spots, apart = spread(count, 200, 100)
+            assert len(set(spots)) == count and max(abs(x) for x, _ in spots) <= 100 and max(abs(y) for _, y in spots) <= 50
+            near = min((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 for a in spots for b in spots if a != b) ** 0.5
+            assert near == pytest.approx(apart, abs=0.02)
+    with pytest.raises(ValueError):
+        energy_plan(spots=(0, 0))

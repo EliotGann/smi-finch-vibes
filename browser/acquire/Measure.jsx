@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { EDGES, edgeName, regionsAt } from './edges';
+import { EDGES, edgeName, energyCount, regionsAt } from './edges';
 import { duration } from './QueueBar';
-import { details, hasPosition } from './sampleData';
+import { details, hasPosition, poseOf } from './sampleData';
 
 const numbers = text => text.trim().split(/[\s,;]+/).filter(Boolean).map(Number);
 const KINDS = { image: 'One image', arc: 'Images at several WAXS angles', energy: 'Energy scan across an absorption edge' };
-const FIRST = { kind: 'image', q: 'both', exposure: '1', arc: '0, 20', edge: 'Fe K', regions: regionsAt(EDGES['Fe K']), back: true, open: true, close: true };
+const FIRST = { kind: 'image', q: 'both', exposure: '1', arc: '0, 20', edge: 'Fe K', regions: regionsAt(EDGES['Fe K']), count: 80, back: true, order: 'alternate', repeat: false, spots: false, spotsX: '200', spotsY: '200', open: true, close: true };
 const stored = (key, otherwise) => { try { return JSON.parse(localStorage.getItem(key)) || otherwise; } catch { return otherwise; } };
 
 function Regions({ value, change }) {
@@ -47,16 +47,19 @@ function Recipes({ settings, set, saved, setSaved }) {
 export default function Measure({ state, bookmarks, request }) {
   const { samples = [], marked, setMarked, mounted, holders = [] } = bookmarks;
   const [settings, set, saved, setSaved] = useSettings();
-  const { kind, q, exposure, arc, edge, regions, back, open, close } = settings;
+  const { kind, q, exposure, arc, edge, regions, count, back, order, repeat, spots, spotsX, spotsY, open, close } = settings;
   const [here, setHere] = useState(false), [name, setName] = useState('');
   const [plan, setPlan] = useState(null), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false);
   const chosen = marked.map(m => samples.find(s => s.id === m.id)).filter(Boolean);
   const onHolder = samples.filter(s => s.holder_id === mounted && hasPosition(s));
   const draft = {
-    samples: here ? [] : chosen.map(s => ({ id: s.id, holder_id: s.holder_id, updated: s.updated, name: s.name, project: s.md?.project_name || '', metadata: details(s) })),
+    samples: here ? [] : chosen.map(s => ({ id: s.id, holder_id: s.holder_id, updated: s.updated, name: s.name, project: s.md?.project_name || '', metadata: details(s),
+      ...(kind === 'energy' && spots && hasPosition(s) ? { at: [poseOf(s).piezo_x, poseOf(s).piezo_y] } : {}) })),
     here: here ? name : '', q, exposure: Number(exposure), arc: kind === 'arc' && q !== 'saxs' ? numbers(arc) : [], open_shutter: open, close_shutter: close,
-    ...(kind === 'energy' ? { energy: { boundaries: [regions.from, ...regions.rows.map(r => r.to)].map(Number), steps: regions.rows.map(r => +r.step) }, energy_back: back } : {}),
+    ...(kind === 'energy' ? { energy: { boundaries: [regions.from, ...regions.rows.map(r => r.to)].map(Number), steps: regions.rows.map(r => +r.step) }, energy_back: back,
+      energy_order: order, energy_repeat: repeat, spots: spots ? [+spotsX, +spotsY] : null } : {}),
   };
+  const fresh = state?.capabilities?.fresh_spots;
   const stage = holders.find(h => h.id === mounted)?.name;
   const strays = !here && chosen.some(s => s.holder_id !== mounted);
   const bounds = draft.energy?.boundaries;
@@ -68,7 +71,8 @@ export default function Measure({ state, bookmarks, request }) {
           : chosen.some(s => !hasPosition(s)) ? 'Some checked samples have no position yet. Place them on the Camera page.'
             : !(+exposure > 0) ? 'Enter an exposure time above 0 s.'
               : bounds?.some((b, i) => i && !(b > bounds[i - 1])) ? 'Each energy region must end above the one before.'
-                : draft.energy?.steps.some(s => !(s > 0)) ? 'Enter an energy step above 0 eV.' : '';
+                : draft.energy?.steps.some(s => !(s > 0)) ? 'Enter an energy step above 0 eV.'
+                  : draft.spots && !(draft.spots.every(v => v >= 0) && Math.max(...draft.spots) > 0) ? 'Enter the area for the spots.' : '';
   async function send(submit) {
     setBusy(true);
     setNotice(submit ? 'Adding…' : 'Checking…');
@@ -107,10 +111,19 @@ export default function Measure({ state, bookmarks, request }) {
       <label>Exposure of each image <input type="number" min="0" step="any" value={exposure} aria-label="Exposure of each image (s)" onChange={e => set({ exposure: e.target.value })} /> s</label>
       {kind === 'arc' && <label>WAXS angles (°) <input aria-label="Arc angles (°)" value={arc} onChange={e => set({ arc: e.target.value })} /></label>}
       {kind === 'energy' && <>
-        <label>Edge <select aria-label="Absorption edge" value={edge} onChange={e => set({ edge: e.target.value, ...(EDGES[e.target.value] ? { regions: regionsAt(EDGES[e.target.value]) } : {}) })}>
+        <label>Edge <select aria-label="Absorption edge" value={edge} onChange={e => set({ edge: e.target.value, ...(EDGES[e.target.value] ? { regions: regionsAt(EDGES[e.target.value], count) } : {}) })}>
           {Object.keys(EDGES).map(k => <option key={k} value={k}>{edgeName(k)}</option>)}</select></label>
+        <label title="Fewer energies are faster, more show finer features. Steps stay finest at the edge.">Energies <input type="range" min="20" max="300" step="10" aria-label="Number of energies" value={count}
+          onChange={e => set({ count: +e.target.value, regions: regionsAt(EDGES[edge], +e.target.value) })} /> {draft.energy.steps.every(s => s > 0) ? energyCount(regions) : '—'}</label>
         <Regions value={regions} change={next => set({ regions: next })} />
         <label className="choice"><input type="checkbox" checked={back} onChange={e => set({ back: e.target.checked })} /> Go back to the present energy at the end</label>
+        <label>Direction <select aria-label="Direction of the energy scans" value={order} disabled={repeat} onChange={e => set({ order: e.target.value })}>
+          <option value="alternate">up, then down for the next sample (faster)</option><option value="same">always up</option></select></label>
+        <label className="choice" title="If the two scans of a sample differ, the beam changed it, or the energy did not come back to the same value."><input type="checkbox" checked={repeat} onChange={e => set({ repeat: e.target.checked })} /> Repeat each scan backwards, to check for beam damage</label>
+        <label className="choice" title={fresh ? 'The spots are spread evenly over an area around the sample position.' : ''}><input type="checkbox" checked={spots} disabled={!fresh && !spots} onChange={e => set({ spots: e.target.checked })} /> A new spot for each energy</label>
+        {!fresh && <small>New spots need an update of the beamline software. Ask staff.</small>}
+        {spots && <div className="sizes"><label>within <input type="number" min="0" step="any" aria-label="Width of the spots (µm)" value={spotsX} onChange={e => set({ spotsX: e.target.value })} /> µm in X</label>
+          <label>and <input type="number" min="0" step="any" aria-label="Height of the spots (µm)" value={spotsY} onChange={e => set({ spotsY: e.target.value })} /> µm in Y</label></div>}
       </>}
       {q === 'both' && <small>Below about 15° the WAXS detector shadows part of the SAXS image.</small>}
     </fieldset>

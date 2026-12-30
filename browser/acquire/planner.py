@@ -118,14 +118,39 @@ def preview(draft: Draft):
 
 
 class Energies(Axis):
-    """The energies themselves, in the order to visit them."""
+    """The energies themselves, in the order to visit them, each at its own spot around `center` if there are spots."""
 
-    def __init__(self, values):
+    def __init__(self, values, spots=None, center=None):
         super().__init__('energy', dict(settle=SETTLE, values=list(values)))
+        self.spots, self.center = spots, center
 
     @property
     def points(self):
         return self.params['values']
+
+    def wire(self):
+        if not self.spots:
+            return super().wire()
+        x, y = zip(*self.spots)
+        return dict(super().wire(), type='energy_path', x=list(x), y=list(y), center=list(self.center))
+
+
+def spread(count, width, height):
+    """`count` spots over the whole area, column by column and back, as far from each other as they can be; and that distance."""
+    def gap(nx):
+        ny = math.ceil(count / nx)
+        return min(width / (nx - 1) if nx > 1 else math.inf, height / (ny - 1) if ny > 1 else math.inf)
+    nx = max(range(1, count + 1), key=lambda n: (gap(n), -n))
+    ny = math.ceil(count / nx)
+    if count < 2 or not gap(nx) > 0:
+        raise ValueError('Enter a width or a height above 0 for the spots')
+
+    def at(i):
+        column, row = divmod(i, ny)
+        row = ny - 1 - row if column % 2 else row
+        return (round(column * width / (nx - 1) - width / 2, 2) if nx > 1 else 0.0,
+                round(row * height / (ny - 1) - height / 2, 2) if ny > 1 else 0.0)
+    return [at(i) for i in range(count)], gap(nx)
 
 
 class Place(BaseModel):
@@ -135,6 +160,7 @@ class Place(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     project: str = Field('', max_length=2000)
     metadata: Columns = {}
+    at: tuple[float, float] | None = None  # saved piezo X and Y
 
     def md(self):
         return dict(sample_id=self.id, holder_id=self.holder_id, **({'sample_metadata': self.metadata} if self.metadata else {}))
@@ -154,14 +180,18 @@ class Measurement(BaseModel):
     arc: list[float] = Field([], max_length=50)
     energy: Grid | None = None
     energy_back: bool = True
+    energy_order: Literal['alternate', 'same'] = 'alternate'
+    energy_repeat: bool = False  # each scan again backwards
+    spots: tuple[float, float] | None = None  # width and height over which every energy gets its own spot
     open_shutter: bool = False
     close_shutter: bool = False
 
 
+X, Y = 'sample_piezo_x', 'sample_piezo_y'
 SETTLE = 2.0  # seconds the worker waits after each change of energy
 
 
-def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=None):
+def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=None, home=None):
     """Queue items for the whole batch, and the same in words. Each sample's data goes to its own proposal."""
     proposals, first = proposals or {}, active
     if bool(m.samples) == bool(m.here.strip()):
@@ -176,6 +206,9 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
     energies = sweep.points if sweep else []
     if len(energies) > 500:
         raise ValueError(f'That is {len(energies)} energies for each sample. Use at most 500')
+    path, apart = spread(len(energies), *m.spots) if sweep and m.spots else (None, 0)
+    if path and any(at is None for at in ([p.at for p in m.samples] or [home])):
+        raise ValueError('The position is not known, so the spots cannot be placed around it')
     items, steps, warnings = [], [], []
     if m.open_shutter:
         items.append(dict(item_type='plan', name='shopen'))
@@ -192,16 +225,31 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
             if own and own != active:
                 steps.append(f'Switch new data to {own}')
                 active = own
-        axes = [Axis('motor', dict(name='arc', device='waxs.arc', values=arc, speed=scan_model.SLOW))] if arc else []
-        if sweep:  # as with the arc: every other scan goes back down, and nothing waits for the return
-            axes.append(Energies(energies[::-1] if i % 2 else energies))
-        items.append(scan_model.queue_item(
-            name=name, geometry='transmission', q=m.q, exposure=m.exposure, axes=axes, project=place.project if place else '',
-            title='energy_scan' if sweep else 'waxs_series' if arc else 'exposure', md=place.md() if place else None))
-        at = f' at arc {", ".join(f"{a:g}°" for a in arc)}' if arc else ''
-        if sweep:
-            at += f', at each of {len(energies)} energies from {axes[-1].points[0]:g} to {axes[-1].points[-1]:g} eV'
-        steps.append(f'{"Go to " + name if place else name + ", without moving"}: {m.exposure:g} s on {detectors}{at}')
+        # As with the arc, every other energy scan goes back down, and nothing waits for the return.
+        down = bool(i % 2) and m.energy_order == 'alternate' and not m.energy_repeat
+        for back in ([down, not down] if sweep and m.energy_repeat else [down]):
+            axes = [Axis('motor', dict(name='arc', device='waxs.arc', values=arc, speed=scan_model.SLOW))] if arc else []
+            context = None
+            if sweep:
+                order = -1 if back else 1
+                axes.append(Energies(energies[::order], path and path[::order], (place.at if place else home) if path else None))
+                context = dict(piezo_x='piezo.x', piezo_y='piezo.y') if path else None
+            again = m.energy_repeat and back
+            items.append(scan_model.queue_item(
+                name=name, geometry='transmission', q=m.q, exposure=m.exposure, axes=axes, project=place.project if place else '',
+                title='energy_scan_back' if again else 'energy_scan' if sweep else 'waxs_series' if arc else 'exposure',
+                md=place.md() if place else None, context=context))
+            at = f' at arc {", ".join(f"{a:g}°" for a in arc)}' if arc else ''
+            if sweep:
+                at += f', at each of {len(energies)} energies from {axes[-1].points[0]:g} to {axes[-1].points[-1]:g} eV'
+            where = 'Again, backwards' if again else 'Go to ' + name if place else name + (', around the present position' if path else ', without moving')
+            steps.append(f'{where}: {m.exposure:g} s on {detectors}{at}')
+        if path and not place:
+            items.append(dict(item_type='plan', name='mv', args=[X, home[0], Y, home[1]]))
+            steps.append('Move back to where the stage is now')
+    if path:
+        warnings.append(f'Every energy gets its own spot, {apart:.3g} µm from the next. The beam should be smaller than that.')
+    last = axes[-1].points[-1] if sweep else None
     if active != first:
         warnings.append(f'Afterwards, new data keeps going to {active}, not {first or "the present proposal"}.')
     if m.close_shutter:
@@ -211,19 +259,19 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
         items.append(dict(item_type='plan', name='mv', args=['energy', energy_now]))
         steps.append(f'Go back to {energy_now:g} eV')
     elif sweep:
-        warnings.append(f'Afterwards the energy stays at {energies[0] if len(m.samples) % 2 == 0 and m.samples else energies[-1]:g} eV.')
+        warnings.append(f'Afterwards the energy stays at {last:g} eV.')
     if m.close_shutter:
         warnings.append('If a scan fails, the queue stops there and the shutter stays open.')
     if not m.open_shutter:
         warnings.append('This does not open the photon shutter.')
-    runs = len(m.samples) or 1
+    runs = (len(m.samples) or 1) * (2 if sweep and m.energy_repeat else 1)
     images = runs * max(1, len(m.arc)) * max(1, len(energies))
     return dict(items=items, steps=steps, warnings=warnings, runs=runs, images=images,
                 seconds=images * (m.exposure + (SETTLE if sweep else 0)))
 
 
 class Target(Place):
-    at: tuple[float, float]  # saved piezo X and Y
+    at: tuple[float, float]
 
 
 class Quick(BaseModel):
@@ -242,7 +290,6 @@ class Quick(BaseModel):
 
 
 MAX_QUICK = 1000
-X, Y = 'sample_piezo_x', 'sample_piezo_y'
 
 
 def quick(m: Quick, reach_um, proposals=None, home=None, now=False):

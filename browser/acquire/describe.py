@@ -25,6 +25,8 @@ def axis_words(axis):
         return "", 1
     known = {"energy": ("energy", "eV"), "temperature": ("temperature", "°C"), "incidence": ("angle", "°"),
              "potential": ("potential", "V"), "rh": ("humidity", "%")}
+    if kind == "energy_path":
+        return f"energy {span(values, 'eV')}, each at a new spot", len(values)
     name, unit = known.get(kind) or (("WAXS arc", "°") if axis.get("device") in ("waxs", "waxs.arc") else (axis.get("name") or kind, ""))
     return f"{name} {span(values, unit)}".strip(), len(values)
 

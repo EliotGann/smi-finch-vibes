@@ -110,6 +110,9 @@ opening a scan opens one.
   the present position, a clicked spot or chosen samples, drawn in the picture. At once when it is alone and nothing
   runs, or through the queue. Around the present position it is relative, so the stage returns. An image here is the
   same run as `%snaps`, `%snapw` and `%snapsw`.
+- **Energy scans** (`acquire/edges.js`, `planner.measure`): from 3 % below the edge to 10 % above with steps of 5 : 1 : 3, finest
+  within 1 %, about 80 energies. Always up or in turn, again backwards to check for damage, and a new spot for each energy.
+  The last needs `energy_path` from smi-plans in the worker, and is greyed out without it.
 - **Samples on both cameras** (`acquire/SampleMarks.jsx`): the on-axis camera shows X and Y, the one from above X and Z, once
   calibrated for the piezo. An arrow says that the sample is above or below the present position in the third axis.
   Either camera moves to a clicked spot or saves it as a sample; the third axis is then the present one.
