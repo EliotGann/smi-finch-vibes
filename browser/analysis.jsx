@@ -4,18 +4,28 @@ import { colorValues, cursorOverlay, HINT, logFloor, MASKED } from './imageView'
 import { download, ErrorText, Plot, request, Select, Table, Tree, useData } from './ui';
 import PeakMaps from './peaks';
 import CompareIQ from './comparison';
+import { columnName, defaultAxes } from './columns';
 import { fieldName, scanLabel } from './scans';
 import GeometryOptions from './parameters';
 import TechniqueProcess from './TechniqueProcess';
 import ProcessedMap, { FrameStrip, useFrameData } from './ProcessedMap';
 import { GestureCanvas, LineMeasurements, PixelSummary, RoiMeasurements } from './ImageMeasurements';
 
-export function Primary({ columns, frame, setFrame, compact = false, compare = [], stream, rev }) {
-  const keys = Object.keys(columns),
+export function Primary({ columns, frame, setFrame, compact = false, compare = [], stream, rev, startDoc }) {
+  const keys = Object.keys(columns).filter((k) => !k.startsWith('ts_')),
     numeric = keys.filter((k) => columns[k].some((v) => typeof v === 'number'));
-  const [x, setX] = useState('frame'),
+  const used = new Set(),
+    words = Object.fromEntries(keys.map((k) => {
+      const w = columnName(k);
+      const label = used.has(w) ? `${w} (${k})` : w;
+      used.add(w);
+      return [k, label];
+    })),
+    named = (list) => list.map((k) => (k ? [k, words[k]] : ['', 'none']));
+  const auto = defaultAxes(columns, startDoc);
+  const [x, setX] = useState(''),
     [y, setY] = useState(''),
-    [z, setZ] = useState('');
+    [chosenZ, setZ] = useState(null);
   const [model, setModel] = useState('Gaussian'),
     [fit, setFit] = useState(null),
     [error, fail] = useState('');
@@ -28,9 +38,10 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
   useEffect(() => {
     setFit(null);
     fail('');
-  }, [columns, x, y, ys, z, model]);
-  const xKey = numeric.includes(x) ? x : numeric[0],
-    yKey = numeric.includes(y) ? y : numeric.find((k) => k !== xKey) || xKey;
+  }, [columns, x, y, ys, chosenZ, model]);
+  const z = chosenZ ?? (numeric.includes(auto.z) ? auto.z : '');
+  const xKey = numeric.includes(x) ? x : numeric.includes(auto.x) ? auto.x : numeric[0],
+    yKey = numeric.includes(y) ? y : numeric.includes(auto.y) && auto.y !== xKey ? auto.y : numeric.find((k) => k !== xKey) || xKey;
   const other = useData(
     compare.length && xKey && yKey && !z ? 'scalar-overlay' : null,
     { uids: compare, stream, x: xKey, y: yKey, extra: ys.filter((k) => k !== yKey) },
@@ -50,7 +61,7 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
     x: ordered(xKey),
     y: ordered(yKey),
     customdata: order,
-    name: yKey,
+    name: words[yKey],
     type: 'scatter',
     mode: z ? 'markers' : 'lines+markers',
     marker: z
@@ -91,9 +102,9 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
   return (
     <>
       <div className="actions">
-        <Select label="X" value={xKey} set={setX} options={numeric} />
-        <Select label="Y" value={yKey} set={setY} options={numeric} />
-        <Select label="Color by" value={z} set={setZ} options={['', ...numeric]} />
+        <Select label="X" value={xKey} set={setX} options={named(numeric)} />
+        <Select label="Y" value={yKey} set={setY} options={named(numeric)} />
+        <Select label="Color by" value={z} set={setZ} options={named(['', ...numeric])} />
         {z ? (
           <>
             <Select
@@ -126,7 +137,7 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
               {numeric
                 .filter((k) => k !== yKey)
                 .map((k) => (
-                  <option key={k}>{k}</option>
+                  <option key={k} value={k}>{words[k]}</option>
                 ))}
             </select>
           </label>
@@ -137,7 +148,7 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
               label="Sort rows and traces by"
               value={sort}
               set={setSort}
-              options={['', ...keys]}
+              options={named(['', ...keys])}
             />
             <label>
               <input
@@ -175,7 +186,7 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
           </button>
           {Object.entries(fit || {}).map(([name, f]) => (
             <p key={name}>
-              {name}:{' '}
+              {words[name] || name}:{' '}
               {f.error || `Center ${f.center?.toPrecision(5)} · FWHM ${f.fwhm?.toPrecision(5)}`}
             </p>
           ))}
@@ -189,7 +200,7 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
           ...(!z
             ? ys
                 .filter((k) => k !== yKey && columns[k])
-                .map((k) => ({ ...trace, name: k, y: ordered(k) }))
+                .map((k) => ({ ...trace, name: words[k], y: ordered(k) }))
             : []),
           ...Object.entries(other.result || {}).map(([name, curve]) => ({
             ...curve,
@@ -198,11 +209,11 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
           })),
           ...Object.entries(fit || {})
             .filter(([, f]) => !f.error)
-            .map(([name, f]) => ({ x: f.x, y: f.y, mode: 'lines', name: `Fit: ${name}` })),
+            .map(([name, f]) => ({ x: f.x, y: f.y, mode: 'lines', name: `Fit: ${words[name] || name}` })),
         ]}
         layout={{
-          xaxis: { title: { text: xKey } },
-          yaxis: { title: { text: yKey }, scaleanchor: z && equal ? 'x' : undefined },
+          xaxis: { title: { text: words[xKey] } },
+          yaxis: { title: { text: words[yKey] }, scaleanchor: z && equal ? 'x' : undefined },
           shapes: [
             {
               type: 'line',
@@ -219,7 +230,7 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
         }}
       />
       {!compact && (
-        <Table rows={order.map((i) => Object.fromEntries(keys.map((k) => [k, columns[k][i]])))} />
+        <Table rows={order.map((i) => Object.fromEntries(keys.map((k) => [words[k], columns[k][i]])))} />
       )}
     </>
   );
@@ -426,6 +437,7 @@ export function Explore({
   setMasks,
   notify,
   updated,
+  startDoc,
 }) {
   const fields = Object.keys(images),
     [choice, choose] = useState(lastField),
@@ -510,6 +522,14 @@ export function Explore({
     [polygonPoints, setPolygonPoints] = useState([]),
     [width, setWidth] = useState(1),
     [mask, setMask] = useState(null);
+  useEffect(() => {
+    if (tool !== 'Mask polygon' || !polygonPoints.length) return;
+    const cancel = (e) => {
+      if (e.key === 'Escape') setPolygonPoints([]);
+    };
+    window.addEventListener('keydown', cancel);
+    return () => window.removeEventListener('keydown', cancel);
+  }, [tool, polygonPoints.length]);
   const context = { uid: uids[0], stream, field };
   useEffect(() => {
     if (job?.label === 'Stack line profile' && job.state === 'complete') setStack(job.result);
@@ -722,6 +742,7 @@ export function Explore({
           )}
           {tool === 'Mask polygon' && (
             <>
+              <small>Click the corners, then Add polygon. Escape starts the corners again.</small>
               <button onClick={() => maskAction('mask', {})}>Load default mask</button>
               <label>
                 Import normalized mask JSON{' '}
@@ -762,11 +783,11 @@ export function Explore({
                   <select
                     aria-label="Remove polygon"
                     value=""
-                    onChange={(e) =>
-                      maskAction('mask-edit', {
-                        polygons: mask.polygons.filter((_, i) => i !== Number(e.target.value)),
-                      })
-                    }
+                    onChange={(e) => {
+                      const i = Number(e.target.value);
+                      if (window.confirm(`Remove ${mask.polygons[i].name} from the mask?`))
+                        maskAction('mask-edit', { polygons: mask.polygons.filter((_, j) => j !== i) });
+                    }}
                   >
                     <option value="">Remove polygon…</option>
                     {mask.polygons.map((p, i) => (
@@ -937,6 +958,7 @@ export function Explore({
           <div hidden={overlay !== 'Linked scalars'}>
             <Primary
               compact
+              startDoc={startDoc}
               columns={columns}
               frame={live && follow ? reported.index : frame}
               setFrame={(i) => {
@@ -1972,14 +1994,8 @@ export function Export({ uids, stream, collection = false, labels, notify, reduc
   }
   return (
     <>
-      <p>
-        {uids.length} selected scan(s). Proposal writes use the OS account that launched Finch.
-        Tiled sign-in grants no folder permissions; launch under your personal account to write.
-      </p>
-      <label>
-        Proposal subdirectory (blank = project analysis){' '}
-        <input value={subdirectory} onChange={(e) => setSubdir(e.target.value)} />
-      </label>
+      <h3>What to save</h3>
+      <p>{uids.length} selected scan(s). Choose the contents here, then where to put them below.</p>
       <label>
         Filename prefix <input value={basename} onChange={(e) => setBasename(e.target.value)} />
       </label>
@@ -2037,29 +2053,44 @@ export function Export({ uids, stream, collection = false, labels, notify, reduc
         </label>
       ))}
       {!reduce && (
-        <button disabled={busy || !formats.length || !uids.length} onClick={save}>
-          {busy ? 'Preparing…' : 'Export ZIP'}
+        <>
+          <h3>Download to this computer</h3>
+          <p>One ZIP file in the downloads of this browser. Nothing is written to the proposal.</p>
+          <button disabled={busy || !formats.length || !uids.length} onClick={save}>
+            {busy ? 'Preparing…' : 'Download ZIP'}
+          </button>
+        </>
+      )}
+      <details>
+        <summary>Write to the proposal folder</summary>
+        <p>
+          A new folder is made in the proposal's analysis folder, which only the person who started Finch can
+          write to. You see its name before anything is written.
+        </p>
+        <label>
+          Subfolder (empty = the project's analysis folder){' '}
+          <input value={subdirectory} onChange={(e) => setSubdir(e.target.value)} />
+        </label>
+        <button disabled={busy || !formats.length || !uids.length} onClick={proposal}>
+          {directory
+            ? reduce
+              ? 'Confirm batch reduction and export'
+              : 'Write new export folder'
+            : 'Show where it would go'}
         </button>
-      )}
-      <button disabled={busy || !formats.length || !uids.length} onClick={proposal}>
-        {directory
-          ? reduce
-            ? 'Confirm batch reduction and export'
-            : 'Write new export folder'
-          : 'Preview proposal destination'}
-      </button>
-      {directory && (
-        <p>
-          New folder: <code>{directory}/smi-&lt;unique id&gt;</code>. Prefix: {basename}. Scans:{' '}
-          {uids.join(', ')}. Formats: {formats.join(', ')}.{' '}
-          {autoNames ? 'Combined names are derived from sample metadata.' : ''}
-        </p>
-      )}
-      {written && (
-        <p>
-          Written: <code>{written}</code>
-        </p>
-      )}
+        {directory && (
+          <p>
+            New folder: <code>{directory}/smi-&lt;unique id&gt;</code>. Prefix: {basename}. Scans:{' '}
+            {uids.join(', ')}. Formats: {formats.join(', ')}.{' '}
+            {autoNames ? 'Combined names are derived from sample metadata.' : ''}
+          </p>
+        )}
+        {written && (
+          <p>
+            Written: <code>{written}</code>
+          </p>
+        )}
+      </details>
     </>
   );
 }

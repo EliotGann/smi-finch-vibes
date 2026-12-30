@@ -43,7 +43,8 @@ export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
   // Apart from the rest and a moment later, so that typing is not disturbed.
   const chosen = useData(several && wanted.length ? 'overlay' : null, { uids, parts: true, summary_axes: true, energies: wanted }, rev, 0, 600);
   const series = useData(each ? 'frame-curves' : null, { uid: uids[0], offset: 0 }, rev);
-  const ready = uids.filter((u) => found.result?.[u]), missing = uids.filter((u) => !found.result?.[u]);
+  const ready = uids.filter((u) => found.result?.[u]), notReady = uids.filter((u) => !found.result?.[u]);
+  const noImages = notReady.filter((u) => known.get(u)?.detectors != null && !/SAXS|WAXS/.test(measured(known.get(u).detectors))), missing = notReady.filter((u) => !noImages.includes(u));
   const busy = job?.state === 'running', failures = job?.label === 'Reduction' && job.state !== 'running' ? job.result?.failures || {} : {};
   const energies = each ? series.result?.axes?.energy_ev || series.result?.axes?.energy_energy : null;
   const shown = each
@@ -82,6 +83,7 @@ export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
       <button className="primary" disabled={busy} onClick={() => process(missing)}>Calculate I(q) of {missing.length === 1 ? 'this scan' : `${missing.length} scans`}</button>
       <small>{busy ? 'Working, see the bar at the top…' : `Not calculated yet: ${missing.slice(0, 4).map(scanLabel).join(', ')}${missing.length > 4 ? ` and ${missing.length - 4} more` : ''}. About ${estimate(missing)} in all, for transmission. For grazing incidence, use Process.`}</small>
     </div>}
+    {found.result && noImages.length > 0 && <p role="status">No SAXS or WAXS images in {noImages.map(scanLabel).join(', ')}. That is not an error: there is nothing to calculate, for example in an alignment.</p>}
     {Object.entries(failures).filter(([u]) => uids.includes(u)).map(([u, why]) => <p key={u} role="alert">{scanLabel(u)}: {why}</p>)}
     {ready.length > 0 && <div className="actions">
       {ready.some((u) => found.result[u].images > 1) && <label>Show <select value={mode} onChange={(e) => setMode(e.target.value)}>

@@ -866,8 +866,8 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             click("Export")
             until(lambda: contains("Publish to Tiled"))
             assert contains("smi/processed/fixture-a")
-            until(lambda: contains("Export ZIP"))
-            click("Export ZIP")
+            until(lambda: contains("Download ZIP"))
+            click("Download ZIP")
             assert len(ws.results) == 1
         except BaseException:
             print(

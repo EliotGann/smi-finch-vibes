@@ -1,4 +1,5 @@
 import React from 'react';
+import { NAMES } from './columns';
 
 // Names often keep the template of the file name, as in AGB_{energy_energy:.2f}eV_wa{waxs_arc:04.1f}_sdd{pil2M_motor_z:.1f}mm.
 export function plainName(name) {
@@ -14,7 +15,6 @@ export function scanLabel(uid) {
   return row?.scan_id != null ? `#${row.scan_id} ${plainName(row.sample_name)}` : String(uid).slice(0, 8);
 }
 
-const NAMES = { pil2M: 'SAXS', pil900KW: 'WAXS' };
 export function fieldName(field) {
   const detector = Object.keys(NAMES).find((d) => field?.startsWith(d));
   return detector ? `${NAMES[detector]} (${field.replace(/_image$/, '')})` : field?.startsWith('OAV') ? `Sample camera (${field.replace(/_image$/, '')})` : field;

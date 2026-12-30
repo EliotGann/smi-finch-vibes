@@ -888,7 +888,7 @@ function Workspace({ lock }) {
                 max={job.total || 1}
                 value={job.total ? job.current : undefined}
               />{' '}
-              {job.cancelling ? 'Cancelling when this step ends…' : job.stage?.replaceAll('_', ' ').replace('/', ' of ')}{' '}
+              {job.cancelling ? 'Cancelling: this takes a few seconds, the present step is finished first…' : job.stage?.replaceAll('_', ' ').replace('/', ' of ')}{' '}
               {job.total > 1 &&
                 `${job.current}/${job.total} (${Math.round((100 * job.current) / job.total)}%)`}
             </>
@@ -914,7 +914,7 @@ function Workspace({ lock }) {
             <Tree name="Job outcomes" value={job.result} />
           )}
           {job.state === 'running' && (
-            <button onClick={() => request('cancel').catch((e) => notify(e.message))}>
+            <button title="Cancelling takes a few seconds: the present step is finished first" onClick={() => request('cancel').catch((e) => notify(e.message))}>
               Cancel job
             </button>
           )}
@@ -1008,6 +1008,7 @@ function Workspace({ lock }) {
                   compare={uids.slice(1)}
                   stream={stream}
                   rev={revision}
+                  startDoc={meta.result?.metadata?.start}
                 />
               )}
               {page === 'Baseline / Config' && <Baselines uids={uids} rev={revision} />}
@@ -1032,6 +1033,7 @@ function Workspace({ lock }) {
                   setMasks={setMasks}
                   notify={notify}
                   updated={() => refresh((n) => n + 1)}
+                  startDoc={meta.result?.metadata?.start}
                 />
               )}
               {page === 'Process' && (
@@ -1068,8 +1070,8 @@ function Workspace({ lock }) {
               {page === 'Compare I(q)' && <IqCompare uids={uids} rev={revision} start={start} job={job} recipe={recipe} notify={notify} />}
               {page === 'Export' && (
                 <>
-                  {BEAMLINE_BUILD && <TiledExport uids={uids} start={start} rev={revision} busy={job?.state === 'running'} />}
                   <Export uids={uids} stream={stream} notify={notify} />
+                  {BEAMLINE_BUILD && <TiledExport uids={uids} start={start} rev={revision} busy={job?.state === 'running'} />}
                 </>
               )}
               {page === 'Published reductions' && (

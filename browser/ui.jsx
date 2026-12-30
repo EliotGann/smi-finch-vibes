@@ -257,11 +257,14 @@ export function Select({ label, value, options, set }) {
     <label>
       {label}{' '}
       <select value={value} onChange={(e) => set(e.target.value)}>
-        {options.map((v) => (
-          <option key={v} value={v}>
-            {v}
-          </option>
-        ))}
+        {options.map((o) => {
+          const [v, text] = Array.isArray(o) ? o : [o, o];
+          return (
+            <option key={v} value={v}>
+              {text}
+            </option>
+          );
+        })}
       </select>
     </label>
   );
