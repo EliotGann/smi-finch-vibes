@@ -247,3 +247,30 @@ def test_checking_adds_nothing_and_adding_sends_one_batch():
         with pytest.raises(Refused):
             asyncio.run(blocked.post("measure", dict(draft=draft, submit=True)))
         blocked.add_batch.assert_not_awaited()
+
+
+def test_temperatures_visit_every_sample_before_the_next_temperature():
+    plan = measure(Measurement(samples=PLACES, exposure=1, temperatures=[30, 60], soak=120), 1e6)
+    scans = [spec(i) for i in plan["items"] if i["name"] == "acquire_from_spec"]
+    assert [s["name"] for s in scans] == ["Film 0", "Film 1", "Film 2", "Film 2", "Film 1", "Film 0"]
+    first = scans[0]["axes"][0]
+    assert first == dict(type="temperature", values=[30], soak=120, heater="linkam")
+    assert [bool(s["axes"]) and s["axes"][0]["values"] for s in scans] == [[30], False, False, [60], False, False]
+    assert (plan["runs"], plan["images"], plan["seconds"]) == (6, 6, 6 + 240)
+    assert plan["steps"][0].startswith("Heat to 30 °C and wait 120 s") and any("stays at 60" in w for w in plan["warnings"])
+    here = measure(Measurement(samples=[], here="x", exposure=1, temperatures=[30, 60]), None)
+    assert [bool(spec(i)["axes"]) for i in here["items"]] == [True, True]
+    for bad in (dict(temperatures=[30, 30]), dict(temperatures=[5000]), dict(temperatures=[float("nan")])):
+        with pytest.raises(ValueError):
+            measure(Measurement(samples=PLACES, exposure=1, **bad), 1e6)
+
+
+def test_temperatures_need_a_connected_heater():
+    acquire = switching(s0="pass-1")
+    acquire.store = object()
+    body = dict(draft=dict(samples=PLACES[:1], exposure=1, temperatures=[30]), submit=False)
+    acquire.beamline_state = AsyncMock(return_value=dict(linkam=dict(temperature=None)))
+    with pytest.raises(Refused, match="Linkam"):
+        asyncio.run(acquire.post("measure", body))
+    acquire.beamline_state = AsyncMock(return_value=dict(linkam=dict(temperature=24.6)))
+    assert asyncio.run(acquire.post("measure", body))["runs"] == 1

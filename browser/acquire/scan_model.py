@@ -136,7 +136,7 @@ class Axis:
             out.update(n_frames=int(p["n_frames"]), period=p["period"])
         else:
             out["values"] = self.points
-        for key in ("name", "device", "prompt", "settle", "soak", "first_soak", "equilibration", "snake"):
+        for key in ("name", "device", "prompt", "settle", "soak", "first_soak", "equilibration", "snake", "heater"):
             if key in p:
                 out[key] = p[key]
         if self.type == "motor":

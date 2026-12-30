@@ -183,6 +183,8 @@ class Measurement(BaseModel):
     energy_order: Literal['alternate', 'same'] = 'alternate'
     energy_repeat: bool = False  # each scan again backwards
     spots: tuple[float, float] | None = None  # width and height over which every energy gets its own spot
+    temperatures: list[float] = Field([], max_length=50)  # °C; all samples at one before the next
+    soak: float = Field(60, ge=0, le=86400, allow_inf_nan=False)  # seconds to wait once the heater has got there
     open_shutter: bool = False
     close_shutter: bool = False
 
@@ -206,6 +208,9 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
     energies = sweep.points if sweep else []
     if len(energies) > 500:
         raise ValueError(f'That is {len(energies)} energies for each sample. Use at most 500')
+    temps = numbers(m.temperatures)
+    if not all(-200 <= t <= 1000 for t in temps) or len(set(temps)) != len(temps):
+        raise ValueError('Use each temperature once, between -200 and 1000 °C')
     path, apart = spread(len(energies), *m.spots) if sweep and m.spots else (None, 0)
     if path and any(at is None for at in ([p.at for p in m.samples] or [home])):
         raise ValueError('The position is not known, so the spots cannot be placed around it')
@@ -214,7 +219,11 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
         items.append(dict(item_type='plan', name='shopen'))
         steps.append('Open the photon shutter')
     detectors = dict(both='SAXS and WAXS', saxs='SAXS', waxs='WAXS')[m.q]
-    for i, place in enumerate(m.samples or [None]):
+    # With temperatures, all samples are measured at one before the heater goes on to the next; every other temperature
+    # visits them backwards, which saves moves. The first scan at a temperature sets it and waits.
+    visits = [(t, place, j == 0) for k, t in enumerate(temps or [None])
+              for j, place in enumerate((m.samples[::-1] if k % 2 else m.samples) or [None])]
+    for i, (temperature, place, leads) in enumerate(visits):
         name = place.name if place else m.here.strip()
         # Every other sample runs the series backwards, which saves an arc move between samples.
         arc = m.arc[::-1] if i % 2 else m.arc
@@ -229,6 +238,8 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
         down = bool(i % 2) and m.energy_order == 'alternate' and not m.energy_repeat
         for back in ([down, not down] if sweep and m.energy_repeat else [down]):
             axes = [Axis('motor', dict(name='arc', device='waxs.arc', values=arc, speed=scan_model.SLOW))] if arc else []
+            if temperature is not None and leads:
+                axes.insert(0, Axis('temperature', dict(values=[temperature], soak=m.soak, heater='linkam')))
             context = None
             if sweep:
                 order = -1 if back else 1
@@ -243,6 +254,8 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
             if sweep:
                 at += f', at each of {len(energies)} energies from {axes[-1].points[0]:g} to {axes[-1].points[-1]:g} eV'
             where = 'Again, backwards' if again else 'Go to ' + name if place else name + (', around the present position' if path else ', without moving')
+            if temperature is not None and leads:
+                where = f'Heat to {temperature:g} °C and wait {m.soak:g} s once it is there. ' + where
             steps.append(f'{where}: {m.exposure:g} s on {detectors}{at}')
         if path and not place:
             items.append(dict(item_type='plan', name='mv', args=[X, home[0], Y, home[1]]))
@@ -264,10 +277,12 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
         warnings.append('If a scan fails, the queue stops there and the shutter stays open.')
     if not m.open_shutter:
         warnings.append('This does not open the photon shutter.')
-    runs = (len(m.samples) or 1) * (2 if sweep and m.energy_repeat else 1)
+    if temps:
+        warnings.append(f'The heater stays at {temps[-1]:g} °C afterwards.')
+    runs = (len(m.samples) or 1) * len(temps or [None]) * (2 if sweep and m.energy_repeat else 1)
     images = runs * max(1, len(m.arc)) * max(1, len(energies))
     return dict(items=items, steps=steps, warnings=warnings, runs=runs, images=images,
-                seconds=images * (m.exposure + (SETTLE if sweep else 0)))
+                seconds=images * (m.exposure + (SETTLE if sweep else 0)) + m.soak * len(temps))
 
 
 class Target(Place):

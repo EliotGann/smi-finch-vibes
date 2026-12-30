@@ -486,6 +486,8 @@ class Acquisition:
                 raise Refused("A new spot for each energy needs a newer smi-plans in the worker. Ask beamline staff")
             if not draft.samples:
                 home = await asyncio.to_thread(self.get_camera().read_xy)
+        if draft.temperatures and not isinstance((now.get("linkam") or {}).get("temperature"), (int, float)):
+            raise Refused("The heating stage (Linkam) reports no temperature, so it is not connected")
         plan = await asyncio.to_thread(planner.measure, draft, cap, proposals, active, energy, home)
         missing = {i["name"] for i in plan["items"]} - set(caps["plans"])
         if missing:

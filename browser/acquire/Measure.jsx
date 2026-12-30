@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { EDGES, edgeName, energyCount, regionsAt } from './edges';
 import { duration } from './QueueBar';
+import { usePoll } from './app';
 import { details, hasPosition, poseOf } from './sampleData';
 
 const numbers = text => text.trim().split(/[\s,;]+/).filter(Boolean).map(Number);
-const KINDS = { image: 'One image', arc: 'Images at several WAXS angles', energy: 'Energy scan across an absorption edge' };
-const FIRST = { kind: 'image', q: 'both', exposure: '1', arc: '0, 20', edge: 'Fe K', regions: regionsAt(EDGES['Fe K']), count: 80, back: true, order: 'alternate', repeat: false, spots: false, spotsX: '200', spotsY: '200', open: true, close: true };
+const KINDS = { image: 'One image', arc: 'Images at several WAXS angles', energy: 'Energy scan across an absorption edge', temperature: 'Images at several temperatures' };
+const FIRST = { kind: 'image', q: 'both', exposure: '1', arc: '0, 20', temps: '30, 60, 90', soak: '120', edge: 'Fe K', regions: regionsAt(EDGES['Fe K']), count: 80, back: true, order: 'alternate', repeat: false, spots: false, spotsX: '200', spotsY: '200', open: true, close: true };
 const stored = (key, otherwise) => { try { return JSON.parse(localStorage.getItem(key)) || otherwise; } catch { return otherwise; } };
 
 function Regions({ value, change }) {
@@ -47,8 +48,9 @@ function Recipes({ settings, set, saved, setSaved }) {
 export default function Measure({ state, bookmarks, request }) {
   const { samples = [], marked, setMarked, mounted, holders = [] } = bookmarks;
   const [settings, set, saved, setSaved] = useSettings();
-  const { kind, q, exposure, arc, edge, regions, count, back, order, repeat, spots, spotsX, spotsY, open, close } = settings;
+  const { kind, q, exposure, arc, temps, soak, edge, regions, count, back, order, repeat, spots, spotsX, spotsY, open, close } = settings;
   const [here, setHere] = useState(false), [name, setName] = useState('');
+  const [status] = usePoll('beamline-status', 5000), heater = Number.isFinite(status?.linkam?.temperature);
   const [plan, setPlan] = useState(null), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false);
   const chosen = marked.map(m => samples.find(s => s.id === m.id)).filter(Boolean);
   const onHolder = samples.filter(s => s.holder_id === mounted && hasPosition(s));
@@ -56,6 +58,7 @@ export default function Measure({ state, bookmarks, request }) {
     samples: here ? [] : chosen.map(s => ({ id: s.id, holder_id: s.holder_id, updated: s.updated, name: s.name, project: s.md?.project_name || '', metadata: details(s),
       ...(kind === 'energy' && spots && hasPosition(s) ? { at: [poseOf(s).piezo_x, poseOf(s).piezo_y] } : {}) })),
     here: here ? name : '', q, exposure: Number(exposure), arc: kind === 'arc' && q !== 'saxs' ? numbers(arc) : [], open_shutter: open, close_shutter: close,
+    ...(kind === 'temperature' ? { temperatures: numbers(temps), soak: Number(soak) } : {}),
     ...(kind === 'energy' ? { energy: { boundaries: [regions.from, ...regions.rows.map(r => r.to)].map(Number), steps: regions.rows.map(r => +r.step) }, energy_back: back,
       energy_order: order, energy_repeat: repeat, spots: spots ? [+spotsX, +spotsY] : null } : {}),
   };
@@ -70,6 +73,8 @@ export default function Measure({ state, bookmarks, request }) {
         : strays ? 'Some of these samples are not on the holder that is on the stage.'
           : chosen.some(s => !hasPosition(s)) ? 'Some checked samples have no position yet. Place them on the Camera page.'
             : !(+exposure > 0) ? 'Enter an exposure time above 0 s.'
+              : kind === 'temperature' && !(draft.temperatures.length && draft.temperatures.every(Number.isFinite)) ? 'Enter the temperatures in °C, such as 30, 60, 90.'
+              : kind === 'temperature' && !(draft.soak >= 0) ? 'Enter the waiting time in seconds, or 0.'
               : bounds?.some((b, i) => i && !(b > bounds[i - 1])) ? 'Each energy region must end above the one before.'
                 : draft.energy?.steps.some(s => !(s > 0)) ? 'Enter an energy step above 0 eV.'
                   : draft.spots && !(draft.spots.every(v => v >= 0) && Math.max(...draft.spots) > 0) ? 'Enter the area for the spots.' : '';
@@ -106,10 +111,15 @@ export default function Measure({ state, bookmarks, request }) {
       <legend>Measurement</legend>
       <Recipes {...{ settings, set, saved, setSaved }} />
       <label>At each sample <select aria-label="At each sample" value={kind} onChange={e => set({ kind: e.target.value, ...(e.target.value === 'arc' && q === 'saxs' ? { q: 'both' } : {}) })}>
-        {Object.entries(KINDS).map(([k, text]) => <option key={k} value={k}>{text}</option>)}</select></label>
+        {Object.entries(KINDS).map(([k, text]) => <option key={k} value={k} disabled={k === 'temperature' && !heater && kind !== k}
+          title={k === 'temperature' && !heater ? 'The heating stage (Linkam) is not connected.' : undefined}>{text}{k === 'temperature' && !heater ? ' (heating stage not connected)' : ''}</option>)}</select></label>
       <label>Detectors <select aria-label="Detectors" value={q} onChange={e => set({ q: e.target.value })}>
         <option value="both">SAXS and WAXS</option>{kind !== 'arc' && <option value="saxs">SAXS (small angles)</option>}<option value="waxs">WAXS (wide angles)</option></select></label>
       <label>Exposure of each image <input type="number" min="0" step="any" value={exposure} aria-label="Exposure of each image (s)" onChange={e => set({ exposure: e.target.value })} /> s</label>
+      {kind === 'temperature' && <>
+        <label title="Every chosen sample is measured at one temperature before the heater goes on to the next.">Temperatures (°C) <input aria-label="Temperatures (°C)" value={temps} onChange={e => set({ temps: e.target.value })} /></label>
+        <label title="The heater goes to the temperature, waits until it is within 1 °C, then waits this long before the first image.">Wait at each temperature <input type="number" min="0" step="any" aria-label="Wait at each temperature (s)" value={soak} onChange={e => set({ soak: e.target.value })} /> s</label>
+        <small>The first sample at each temperature starts the heating; the others follow at once. The heater stays at the last temperature.</small></>}
       {kind === 'arc' && <label>WAXS angles (°) <input aria-label="Arc angles (°)" value={arc} onChange={e => set({ arc: e.target.value })} /></label>}
       {kind === 'energy' && <>
         <label>Edge <select aria-label="Absorption edge" value={edge} onChange={e => set({ edge: e.target.value, ...(EDGES[e.target.value] ? { regions: regionsAt(EDGES[e.target.value], count) } : {}) })}>
