@@ -4,6 +4,7 @@ import { HelpLink } from '../help/topic';
 import { openRun } from '../windows';
 
 export const duration = (s) => (s < 10 ? `${+s.toFixed(2)} s` : s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
+export const STRAY = 'The fast shutter is open although nothing runs. It was opened in Phoebus or the console, so the beam hits the sample all the time.\n\nStart anyway? Cancel to close it first, with the button in the red bar.';
 const scans = (n) => `${n} ${n === 1 ? 'scan' : 'scans'}`;
 
 export function itemText(item) {
@@ -44,6 +45,8 @@ export default function QueueBar({ state, status, navigate }) {
   // The suspenders watch the ring, not the photon shutter, so a queue that does not open it would measure nothing.
   const first = (state.queue || []).findIndex((i) => i.data);
   const unlit = first >= 0 && status?.shutters?.photon === 'closed' && !state.queue.slice(0, first).some((i) => i.name === 'shopen');
+  // Opened in Phoebus or the console, which is their right; here it is worth a question.
+  const stray = status?.shutters?.fast === 'open' && !held && !running && !status.scan;
   const between = !running && ['executing_queue', 'starting_queue'].includes(state.manager);
   const active = running || between, waits = !active && state.count > 0, last = state.history?.find((i) => i.data);
   const beamOn = status?.shutters?.photon === 'open' && ' The photon shutter is open.';
@@ -53,7 +56,7 @@ export default function QueueBar({ state, status, navigate }) {
       {paused ? <button className="primary" disabled={!can('resume')} onClick={() => send('resume', dim && `Continue without beam?\n\n${dim}`)}>Continue</button>
         : active ? state.pause_pending ? <button disabled={!can('pause-immediate')} onClick={() => send('pause-immediate')} title="Pause now, in the middle of an image if need be">Pause at once</button>
           : <button disabled={!can('pause-deferred')} title="Pause after the present image. Continue picks up from there" onClick={() => send('pause-deferred')}>Pause</button>
-          : <button className={waits ? 'primary' : ''} disabled={!can('start')} onClick={() => (unlit ? setAsking(true) : send('start',
+          : <button className={waits ? 'primary' : ''} disabled={!can('start')} onClick={() => (stray && !window.confirm(STRAY) ? null : unlit ? setAsking(true) : send('start',
             `Start the queue now?\n\n${more}${waiting[0] ? `\nFirst: ${itemText(waiting[0])}` : ''}\n\nNew data goes to ${status?.proposal || 'an unknown proposal'}.${status && !(status.ring_current > 1) ? '\n\nTHERE IS NO BEAM IN THE RING NOW, so images would be empty.' : ''}`))}>Start</button>}
       {state.stop_pending ? <button disabled={!can('cancel-stop')} onClick={() => send('cancel-stop')}>Carry on instead</button>
         : <button disabled={!can('stop-after')} title="Finish the running scan, then do not start the next" onClick={() => send('stop-after')}>Stop after this</button>}

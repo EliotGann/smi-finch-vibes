@@ -104,7 +104,8 @@ def test_next_sample_moves_the_piezo_by_the_spacing_and_refuses_beyond_the_limit
     sent.assert_not_awaited()
     monkeypatch.setattr("acquire.service.read_limits", lambda camera: dict(piezo_x=(-9999., 9999.)))
     asyncio.run(acquire.post("fill-bar", dict(holder_id=hid, next=True)))
-    assert sent.await_args.args == ("mv", ["sample_piezo_x", 2000.0])
+    name, (pose,) = sent.await_args.args
+    assert name == "move_stages" and pose["piezo_x"] == 2000.0
 
 
 def test_back_moves_only_the_axes_that_differ_and_never_two_stages_at_once(monkeypatch):
@@ -117,13 +118,14 @@ def test_back_moves_only_the_axes_that_differ_and_never_two_stages_at_once(monke
     def back(**pose):
         return asyncio.run(acquire.post("go-back", dict(pose=dict(now, **pose))))
     back(piezo_x=120., piezo_y=50.2)  # 0.2 µm is the readback flickering
-    assert sent.await_args.args == ("mv", ["sample_piezo_x", 120.])
+    assert sent.await_args.args == ("move_stages", [{"piezo_x": 120.}])
     back(stage_x=1.5)
-    assert sent.await_args.args == ("mvr", ["stage_x", 0.5])
-    for pose in (dict(stage_x=1.5, stage_y=2.5), dict(piezo_x=0., stage_x=2.), {}):
-        with pytest.raises(Refused):
-            back(**pose)
-    assert sent.await_count == 2
+    assert sent.await_args.args == ("move_stages", [{"stage_x": 1.5}])
+    back(piezo_x=0., stage_x=2.)  # the stages are stacked, so both go back together
+    assert sent.await_args.args == ("move_stages", [{"piezo_x": 0., "stage_x": 2.}])
+    with pytest.raises(Refused, match="there already"):
+        back()
+    assert sent.await_count == 3
 
 
 def test_two_samples_trade_places_with_their_marks(lab):

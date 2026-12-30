@@ -117,7 +117,7 @@ export default function Alignment({ state, bookmarks, staff, active, request, us
       </div>
       <div className="alignment-quick">
         <QuickScan scan={quick} set={changeQuick} spot={spot} samples={onStage} marked={bookmarks.marked} setMarked={bookmarks.setMarked} caps={caps}
-          ready={ready && !direct} connected={state?.connected} closed={beamline?.shutters?.photon === 'closed'} command={command} notice={quickNotice}
+          ready={ready && !direct} connected={state?.connected} closed={beamline?.shutters?.photon === 'closed'} stray={beamline?.shutters?.fast === 'open' && !beamline.direct_beam && !beamline.scan} command={command} notice={quickNotice}
           run={runQuick} takeCameras={() => post('shot', { detectors: 'cameras' }).then((cmd) => cmd && setReceipt(cmd))} />
       </div>
     </div>

@@ -19,6 +19,7 @@ export default function PlacingBar({ placing, holder, direct }) {
       <span>{holder ? <>{click} adds a sample to <b>{holder}</b>.</> : `${click} adds a sample.`}</span>
       {left > 0 && <button onClick={resume}>Place {left === skipped ? `the ${left} skipped` : `${left} waiting`}</button>}
     </>}
+    {placing.fill?.notice && <span role="alert" title={placing.fill.notice}>{placing.fill.notice}</span>}
     {problem && <span role="alert" title={problem}>{problem}</span>}
   </div>;
 }

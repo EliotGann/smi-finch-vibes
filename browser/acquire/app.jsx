@@ -415,7 +415,7 @@ function Camera({ state, bookmarks, staff, placing }) {
             send={value => send('top-exposure', value)} />
         : <Lighting key="on-axis" camera="On-axis" readback={state?.exposure_rbv} blocker={exposureBlocker(caps?.exposure)}
             send={value => send('exposure', value)} />}
-      <BackTo back={back} blocked={!ready || !caps?.plans.includes('mv')} />
+      <BackTo back={back} blocked={!ready || !caps?.plans.includes('move_stages')} />
       </div>
       {spots.form}
       {spots.notice && <p role="alert">{spots.notice}</p>}
@@ -463,7 +463,7 @@ function Camera({ state, bookmarks, staff, placing }) {
           <span>{topLarge ? 'On-axis' : 'Top-down'} · click to enlarge</span>
         </button>
         <QuickScan scan={scan} set={changeScan} spot={spot} samples={onStage} marked={bookmarks.marked} setMarked={bookmarks.setMarked} caps={caps} ready={ready}
-          connected={state?.connected} closed={beamline?.shutters?.photon === 'closed'} command={command} notice={quickNotice} run={runQuick}
+          connected={state?.connected} closed={beamline?.shutters?.photon === 'closed'} stray={beamline?.shutters?.fast === 'open' && !beamline.direct_beam && !beamline.scan} command={command} notice={quickNotice} run={runQuick}
           takeCameras={() => post('shot', { detectors: 'cameras' })} />
         <BeamMarks key={topLarge ? 'top' : 'on-axis'} top={topLarge} marks={(topLarge ? topScope : scope)?.overlays}
           change={changeMark} notice={markNotice} staff={staff} />

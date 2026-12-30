@@ -6,7 +6,7 @@ import { elsewhere } from './sampleData';
 import { usePersisted } from './usePersisted';
 
 export function Experiment({ state, draftSample, openAddItem, bookmarks, acquire }) {
-  const [custom, setCustom] = useState(false);
+  const [custom, setCustom] = usePersisted('smi.custom.open', false);
   const [sample, setSample] = usePersisted('smi.custom.sample', ''), [project, setProject] = usePersisted('smi.custom.project', '');
   const [bookmark, setBookmark] = useState(null);
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState('');

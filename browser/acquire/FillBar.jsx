@@ -23,6 +23,12 @@ export function FillBar({ fill, edit, holder, beside }) {
     }, 250);
     return () => { current = false; clearTimeout(timer); };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [open]);
   const fits = plan?.rows?.filter((r) => r.ok) || [], beyond = plan?.rows?.filter((r) => !r.ok) || [];
   async function place() {
     const reply = await fill.run(() => fill.call({ submit: true }));
@@ -37,6 +43,8 @@ export function FillBar({ fill, edit, holder, beside }) {
       <button className={beside ? 'primary' : ''} aria-expanded={open} onClick={() => setOpen(!open)} title="Works out the positions of the samples that have none, from two that are placed">
         {beside ? `Place all ${waiting > 0 ? waiting : 'others'} by spacing…` : `Place the rest of ${holder || 'the bar'}…`}</button>
       {open && <div className="fill-plan">
+        <button type="button" className="close" aria-label="Close" onClick={() => setOpen(false)}>×</button>
+        <b>Distance from one sample to the next</b>
         {columns.length > 0 && <label>Positions from <select aria-label="Where on the bar a sample sits" value={slot} onChange={(e) => fill.setSlot(e.target.value)}>
           <option value="">the order on the holder</option>{columns.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>}
         {plan?.problem && <small role="alert">{plan.problem}</small>}
@@ -50,7 +58,8 @@ export function FillBar({ fill, edit, holder, beside }) {
             {fits.length > 3 && <li>… and {fits.length - 3} more</li>}</ol>
           {beyond.length > 0 && <p role="alert" className="beyond">{beyond.length === 1 ? `${beyond[0].name} is` : `${beyond.length} samples (${beyond.slice(0, 4).map((r) => r.name).join(', ')}${beyond.length > 4 ? '…' : ''}) are`} outside
             what the stage can reach and will not be placed. {beyond[0].why}.</p>}
-          {!plan.limits_known && <small>Finch could not read how far the stages can move. Check the last positions on the camera.</small>}
+          {!plan.limits_known && <small>Finch could not read how far the stages can move, so check the last positions on the camera. A move beyond the limits is refused before it starts.</small>}
+          {notice && <small role="alert">{notice}</small>}
           <button className="primary" disabled={busy || !fits.length} onClick={place}>Place {fits.length} {fits.length === 1 ? 'sample' : 'samples'}, to be confirmed</button>
         </>}
       </div>}

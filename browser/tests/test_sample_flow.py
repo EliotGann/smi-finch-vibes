@@ -189,7 +189,7 @@ def test_import_assign_and_place(monkeypatch, tmp_path, firefox):  # noqa: F811
             until(lambda: marks()["Film 1"] == pytest.approx([360, 260], abs=1.5))
             shot("camera-moved")
             beamline.pose["stage_x"] += 0.03
-            until(lambda: marks()["Film 1"] == pytest.approx([390, 260], abs=1.5) and shows("The coarse stage (Huber) moved since 3 samples"))
+            until(lambda: marks()["Film 1"] == pytest.approx([390, 260], abs=1.5))
             beamline.pose["stage_x"] -= 0.03
             until(lambda: marks()["Film 1"] == pytest.approx([360, 260], abs=1.5))
 

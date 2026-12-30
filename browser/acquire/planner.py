@@ -135,6 +135,11 @@ class Energies(Axis):
         return dict(super().wire(), type='energy_path', x=list(x), y=list(y), center=list(self.center))
 
 
+def go_to(xy):
+    """Queue item for piezo X and Y in one move; the worker's `mv` takes a single axis."""
+    return dict(item_type='plan', name='move_stages', args=[dict(piezo_x=xy[0], piezo_y=xy[1])])
+
+
 def spread(count, width, height):
     """`count` spots over the whole area, column by column and back, as far from each other as they can be; and that distance."""
     def gap(nx):
@@ -259,7 +264,7 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
                 where = f'Heat to {temperature:g} °C and wait {m.soak:g} s once it is there. ' + where
             steps.append(f'{where}: {m.exposure:g} s on {detectors}{at}')
         if path and not place:
-            items.append(dict(item_type='plan', name='mv', args=[X, home[0], Y, home[1]]))
+            items.append(go_to(home))
             steps.append('Move back to where the stage is now')
     if path:
         warnings.append(f'Every energy gets its own spot, {apart:.3g} µm from the next. The beam should be smaller than that.')
@@ -352,8 +357,8 @@ def quick_scans(m: Quick, reach_um, proposals, home, now):
     if m.where == 'spot':
         items = [scan(m.spot, named)]
         if m.kind == 'image':
-            items.insert(0, dict(item_type='plan', name='mv', args=[X, m.spot[0], Y, m.spot[1]]))
-        return items if now or home is None else [*items, dict(item_type='plan', name='mv', args=[X, home[0], Y, home[1]])]
+            items.insert(0, go_to(m.spot))
+        return items if now or home is None else [*items, go_to(home)]
     items, proposals = [], proposals or {}
     for place in m.samples:
         own = proposals.get(place.id)

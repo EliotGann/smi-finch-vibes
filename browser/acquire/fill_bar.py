@@ -35,8 +35,7 @@ def beyond(pose, axes, limits):
     out = []
     for axis in axes:
         if axis not in (limits or {}):
-            out.append(f"the travel limits of {words(axis)} cannot be read")
-            continue
+            continue  # the worker checks them before it moves
         low, high = limits[axis]
         if not low <= pose[axis] <= high:
             end = high if pose[axis] > high else low
@@ -72,9 +71,11 @@ def propose(samples, spacing=None, slot=None, limits=None):
             rows.append(dict(id=s["id"], name=s["name"], pose=None, ok=False, why=f"It has no number in “{slot}”"))
             continue
         pose = {k: pb[k] for k in POSE if finite(pb.get(k))}
+        if finite((b.get("md") or {}).get("capture_piezo_chi")):
+            pose["piezo_chi"] = b["md"]["capture_piezo_chi"]
         pose.update({k: round(pb[k] + (places[s["id"]] - last) * step[k], 3) for k in used if finite(pb.get(k))})
         problem = beyond(pose, used, limits)
         rows.append(dict(id=s["id"], name=s["name"], pose=pose, ok=not problem, why=problem, place=places[s["id"]]))
     after = [r for r in rows if r.get("place") is not None and r["place"] > last] or [r for r in rows if r.get("place") is not None]
     return dict(rows=rows, next=min(after, key=lambda r: r["place"])["id"] if after else None, step={k: step[k] for k in used}, units={k: UNITS[k.split("_")[0]] for k in used},
-                reference=b["id"], by=slot or "order", limits_known=bool(limits))
+                reference=b["id"], by=slot or "order", limits_known=all(k in (limits or {}) for k in used))

@@ -11,7 +11,7 @@ from acquire.service import Acquisition
 from test_beamline_controls import IDLE, controls
 
 PLACES = [dict(id=f"s{i}", holder_id="h", updated=1.5, name=f"Film {i}", project="films") for i in range(3)]
-PLANS = ("load_sample", "acquire_from_spec", "shopen", "shclose", "count", "scan", "rel_scan", "grid_scan", "rel_grid_scan", "mv", "det_exposure_time")
+PLANS = ("load_sample", "acquire_from_spec", "shopen", "shclose", "count", "scan", "rel_scan", "grid_scan", "rel_grid_scan", "mv", "move_stages", "det_exposure_time")
 
 
 def spec(item):
@@ -165,8 +165,8 @@ def test_quick_scans_return_to_where_they_began():
                          args=[["pil2M"], "sample_piezo_y", -10, 10, 3, "sample_piezo_x", -20, 20, 5])]
     spot = dict(where="spot", spot=[7, 9], name="b")
     line = quick(Quick(kind="line_y", nx=4, width=10, **spot), None, home=[1, 2])
-    assert line[0]["args"][1:] == ["sample_piezo_y", 4, 14, "sample_piezo_x", 7, 7] and line[1]["args"] == ["sample_piezo_x", 1, "sample_piezo_y", 2]
-    assert [i["name"] for i in quick(Quick(kind="image", **spot), None, home=[1, 2])] == ["mv", "count", "mv"]
+    assert line[0]["args"][1:] == ["sample_piezo_y", 4, 14, "sample_piezo_x", 7, 7] and line[1]["args"] == [dict(piezo_x=1, piezo_y=2)]
+    assert [i["name"] for i in quick(Quick(kind="image", **spot), None, home=[1, 2])] == ["move_stages", "count", "move_stages"]
     assert quick(Quick(kind="image", name="Film 0", tag=PLACES[0]), None)[0]["kwargs"]["md"]["sample_id"] == "s0"
     for bad in (dict(kind="image"), dict(kind="image", where="spot", name="x"), dict(kind="image", where="samples"), dict(kind="grid", name="x", nx=100, ny=100)):
         with pytest.raises(ValueError):
@@ -284,22 +284,28 @@ def ask(acquire, samples, **more):
     return asyncio.run(acquire.post("measure", dict(draft=dict(samples=samples, exposure=1), **more)))
 
 
-def test_samples_at_different_places_of_the_coarse_stage_are_not_one_batch():
+def test_a_position_is_both_stages():
     acquire = switching(s0="pass-1", s1="pass-1")
     acquire.bookmarks.stages = dict(s0=dict(stage_x=10.0), s1=dict(stage_x=12.0))
-    with pytest.raises(Refused, match="different places of the coarse stage"):
-        ask(acquire, PLACES[:2])
-    acquire.bookmarks.stages["s1"] = dict(stage_x=10.01)
-    acquire.current_pose = AsyncMock(return_value=dict(stage_x=10.0))
-    assert ask(acquire, PLACES[:2])["ask"] == []
-    acquire.current_pose = AsyncMock(return_value=dict(stage_x=15.0))
-    assert "has moved" in ask(acquire, PLACES[:2])["ask"][0]
+    assert ask(acquire, PLACES[:2])["ask"] == []  # the worker goes back to both
+    acquire.bookmarks.stages["s1"] = {}
+    assert "Film s1 has no saved position of the coarse stage" in ask(acquire, PLACES[:2])["ask"][0]
     acquire.bookmarks.guessed = {"s1"}
     body = dict(scan=dict(kind="image", where="samples", samples=AT[:2]))
     assert len(asyncio.run(acquire.post("quick-scan", body))["ask"]) == 2
     acquire.add_batch.assert_not_awaited()
     asyncio.run(acquire.post("quick-scan", dict(body, confirmed=True)))
     acquire.add_batch.assert_awaited_once()
+
+
+def test_an_older_worker_that_moves_only_the_piezo_is_not_given_such_a_batch():
+    acquire = service(dict(IDLE, plan_queue_mode={"ignore_failures": False}), plans=[p for p in PLANS if p != "move_stages"], s0="pass-1", s1="pass-1")
+    acquire.bookmarks.stages = dict(s0=dict(stage_x=10.0), s1=dict(stage_x=12.0))
+    with pytest.raises(Refused, match="moves only the fine stage"):
+        ask(acquire, PLACES[:2])
+    acquire.bookmarks.stages["s1"] = dict(stage_x=10.01)
+    acquire.current_pose = AsyncMock(return_value=dict(stage_x=15.0))
+    assert "has moved" in ask(acquire, PLACES[:2])["ask"][0]
 
 
 def test_scans_added_later_go_before_the_closing_of_the_shutter():

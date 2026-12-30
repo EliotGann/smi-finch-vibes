@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { STRAY } from './QueueBar';
 import { openRun } from '../windows';
 import { details, hasPosition, poseOf } from './sampleData';
 
@@ -19,7 +20,7 @@ function Outcome({ command }) {
 
 // Images, lines and grids around the present position, a clicked spot or listed samples. An image here is the same run
 // as the %snaps, %snapw and %snapsw console commands.
-export default function QuickScan({ scan, set, spot, samples, marked, setMarked, caps, ready, connected, closed, command, takeCameras, run, notice }) {
+export default function QuickScan({ scan, set, spot, samples, marked, setMarked, caps, ready, connected, closed, stray, command, takeCameras, run, notice }) {
   const [busy, setBusy] = useState(false);
   const { kind, q, where, name } = scan, line = kind.startsWith('line');
   const placed = samples.filter(hasPosition), chosen = placed.filter((s) => marked.some((m) => m.id === s.id));
@@ -36,6 +37,7 @@ export default function QuickScan({ scan, set, spot, samples, marked, setMarked,
   const asPlace = (s) => ({ id: s.id, holder_id: s.holder_id, updated: s.updated, name: s.name, project: s.md?.project_name || '', metadata: details(s) });
   const tag = where === 'samples' ? null : samples.find((s) => s.name === name.trim());
   async function send(now) {
+    if (now && stray && !window.confirm(STRAY)) return;
     if (now && closed && !window.confirm('The photon shutter is closed, so the detectors see no beam. Measure anyway?')) return;
     setBusy(true);
     await run({ now, scan: { ...asNumbers(scan), exposure: scan.exposure === '' ? null : +scan.exposure, name: name.trim() || (where === 'samples' ? '' : 'snapshot'), spot: where === 'spot' ? spot : null,

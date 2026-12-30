@@ -346,6 +346,8 @@ class Acquisition:
         pose = await asyncio.to_thread(read_pose, camera)
         if any(pose.get("piezo_" + axis) is None for axis in "xyz"):
             raise ValueError("The piezo positions cannot be read, so nothing was saved")
+        if any(k.startswith("stage_") and v is None for k, v in pose.items()):  # the stages are stacked: one alone means nothing
+            raise ValueError("The coarse stage (Huber) positions cannot be read, so nothing was saved")
         if moved(before, pose):
             raise ValueError("The stage is still moving. Click again when it stops")
         fields = ("piezo_x", "piezo_y", "piezo_z", "piezo_th", "piezo_chi",
@@ -485,17 +487,22 @@ class Acquisition:
         return {"message": "Beam mark updated"}
 
     async def doubts(self, ids):
-        """What to ask before measuring these samples: going to one moves only the fine stage."""
+        """What to ask before measuring these samples. A position is both stages, and the worker goes back to both."""
         saved = await asyncio.to_thread(self.samples().saved_with, ids) if ids else []
+        both = "move_stages" in (self.backend.controls.caps or await self.backend.controls.discover())["plans"]
         first = {}
         for name, stage, _ in saved:
             for axis, value in stage.items():
                 other, at = first.setdefault(axis, (name, value))
-                if abs(value - at) > APART_MM:
-                    raise Refused(f"“{other}” and “{name}” were saved at different places of the coarse stage (Huber), and only the fine stage moves "
-                                  "between samples. Measure them in separate batches, with the coarse stage moved in between")
+                if not both and abs(value - at) > APART_MM:
+                    raise Refused(f"“{other}” and “{name}” were saved at different places of the coarse stage (Huber), and this worker moves only the "
+                                  "fine stage between samples. Ask staff to update the profile")
         asks, guessed = [], sum(maybe for *_, maybe in saved)
-        if first:
+        lone = [name for name, stage, _ in saved if not stage]
+        if lone and first:
+            asks.append(f"{', '.join(lone[:3])}{' and others' if len(lone) > 3 else ''} {'has' if len(lone) == 1 else 'have'} no saved position of the coarse stage (Huber), "
+                        "so it stays where the sample before left it. Place them again")
+        if first and not both:
             try:
                 pose = await self.current_pose()
             except Exception:
@@ -630,19 +637,10 @@ class Acquisition:
         return dict(message=f"Added {n} quick {'scan' if n == 1 else 'scans'}. {waiting}")
 
     async def move_stage(self, targets, name):
-        """Go to these positions: the piezo axes in one move, or a single axis of the Huber."""
-        piezo, stage = ([k for k in targets if k.startswith(prefix)] for prefix in ("piezo", "stage"))
-        if piezo and stage or len(stage) > 1:
-            raise Refused("That moves more than one axis of the Huber, or the piezo and the Huber. Move the stage yourself")
-        if piezo:
-            return await self.backend.controls.submit_named(
-                "mv", [x for k in piezo for x in ("sample_" + k, targets[k])], device="sample_" + piezo[0], value=name)
-        if not stage:
+        """Both stages together to these positions, {axis: value} as the motors show them."""
+        if not targets:
             raise Refused("The stage is there already")
-        now = (await asyncio.to_thread(read_pose, self.get_camera())).get(stage[0])
-        if now is None:
-            raise Refused("The present position of the stage cannot be read")
-        return await self.backend.controls.submit_named("mvr", [stage[0], targets[stage[0]] - now], device=stage[0], value=name)
+        return await self.backend.controls.submit_named("move_stages", [targets], value=name)
 
     async def go_back(self, body):
         """Back to a position the stage was at: only the axes that differ now, by more than the readback flickers."""
@@ -671,7 +669,7 @@ class Acquisition:
         row = next((r for r in reply["rows"] if r["id"] == reply["next"]), None)
         if row is None or not row["ok"]:
             raise Refused(f'{row["name"]}: {row["why"] or "no position can be worked out"}' if row else "Every sample of this holder has a position")
-        command = await self.move_stage({k: row["pose"][k] for k in reply["step"]}, row["name"])
+        command = await self.move_stage(row["pose"], row["name"])
         return dict(command=command, name=row["name"], catalogue=reply["catalogue"])
 
     async def post(self, resource, body):

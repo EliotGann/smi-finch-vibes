@@ -102,7 +102,7 @@ def test_every_energy_gets_its_own_spot():
     assert back['x'] == axis['x'][::-1] and scans[2]['context'] == dict(piezo_x='piezo.x', piezo_y='piezo.y')
     plan, scans = energy_plan(spots=(40, 40), samples=[], here='x')
     assert scans[0]['axes'][0]['center'] == [3, 4]
-    assert plan['items'][-1]['args'] == ['sample_piezo_x', 3, 'sample_piezo_y', 4]
+    assert plan['items'][-1]['args'] == [dict(piezo_x=3, piezo_y=4)]
     for count in (1, 2, 7, 80):
         if count > 1:
             spots, apart = spread(count, 200, 100)

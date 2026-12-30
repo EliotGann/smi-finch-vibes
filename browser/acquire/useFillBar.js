@@ -17,6 +17,7 @@ export function useFillBar({ request, samples = [], mounted, enabled, accept, no
   const columns = slotColumns(list), auto = columns.find((c) => /slot|position|place/i.test(c)) || '';
   const [chosen, setChosen] = useState(null), [spacing, setSpacing] = useState({}), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false);
   const slot = chosen ?? auto;
+  useEffect(() => setNotice(''), [placed.length]); // it was about the sample placed since then
   useEffect(() => {
     setChosen(null);
     setSpacing({});
@@ -27,10 +28,11 @@ export function useFillBar({ request, samples = [], mounted, enabled, accept, no
     ready, list, columns, slot, setSlot: setChosen, spacing, setSpacing, notice, setNotice, busy, call,
     async next() {
       notify('');
+      setNotice('');
       try {
         await call({ next: true });
       } catch (err) {
-        notify(err.message);
+        setNotice(err.message);
       }
     },
     flagged: list.filter((s) => s.md?.to_confirm),

@@ -57,7 +57,6 @@ export function Microscope({ bookmarks, state, scope: status, framePose, scopeEr
   const hidden = saved.length > 0 && dims && scope && (!aligned || !project(scope, [0, 0]))
     ? !scope.center ? 'Choose one beam mark to see the samples on the image.'
       : 'Samples are not shown: the image, its calibration or a stage readback is missing.' : '';
-  const strayed = saved.filter((s) => s.holder_id === mounted && huberMoved(s, scope?.pose)).length;
   function imageClick(e) {
     const img = e.currentTarget, r = img.getBoundingClientRect();
     if (!img.naturalWidth || !r.width || !r.height) return;
@@ -136,8 +135,6 @@ export function Microscope({ bookmarks, state, scope: status, framePose, scopeEr
         </div>
       </div>
       {hidden && <small role="status">{hidden}</small>}
-      {strayed > 0 && <small role="status">The coarse stage (Huber) moved since {strayed === 1 ? 'one sample was' : `${strayed} samples were`} saved. Marks
-        allow for it, but going to a sample moves only the fine stage (piezo).</small>}
       <small className="camera-readbacks">
         Fine stage XY ({scope?.units || '—'}):{' '}
         {['piezo_x', 'piezo_y'].map((k) => scope?.pose[k]?.toFixed(2) ?? '—').join(', ')} · Z:{' '}

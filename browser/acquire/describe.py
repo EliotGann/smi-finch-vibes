@@ -61,6 +61,8 @@ def words(item):
                     what=f"{detectors(spec.get('detectors') or [])} · {text or 'one image'}", seconds=points * float(spec.get("exposure_s") or 0) + waits, **({"again": True} if spec.get("scan_name") == "energy_scan_back" else {}))
     if name == "load_sample":
         return dict(sample_id=args[1], what="Go to the sample", goes=True)
+    if name == "move_stages":
+        return dict(goes=True, what="Move to " + ", ".join(f"{k.replace('piezo_', '').replace('stage_', 'coarse ').upper() if k.startswith('piezo') else k.replace('stage_', 'coarse stage ')} {v:.6g}" for k, v in args[0].items()))
     if name in ("mv", "mvr"):
         device, value = str(args[0]), args[1]
         return dict(goes=device.startswith("sample_piezo_") and name == "mv", what=f"Move {MOVES.get(device, device.removeprefix('sample_').replace('_', ' '))} {'by' if name == 'mvr' else 'to'} {value:g}")

@@ -1266,3 +1266,5 @@ select, textarea { font: inherit; font-size: .92em; }
   .status-bar .status-item > button { padding-left: .55rem; padding-right: .55rem; font-size: .92rem; }
   .status-bar .status-project { display: none; }
 }
+.fill-plan .close { justify-self: end; margin-bottom: -1.6rem; padding: 0 .5rem; }
+.status-bar .status-item > button { max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

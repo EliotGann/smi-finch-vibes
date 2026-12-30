@@ -293,8 +293,9 @@ second port, separate acquisition interpreter or Tiled sign-in is involved.
   **Stop**, Shift+click opens a small window to add a new sample: type the name, Tab, details, Enter. Another
   Shift+click saves that one and starts the next. Saving never moves anything, and is refused while the stage moves.
 - **Sample marks** are drawn at the stage position read with each camera frame, so they move with the image. They
-  also follow the Huber if it is calibrated. **Move to now** moves only the piezo, so it warns if the Huber has moved
-  since the sample was saved.
+  also follow the Huber if it is calibrated. A saved position is both
+  stages, because they are stacked: going to a sample restores the piezo and the Huber, X, Y, Z and all angles, together
+  (`load_sample` of the profile). It is refused when the Huber cannot be read while saving.
 - **Several proposals in one queue:** if the worker's `load_sample` has the `proposal` argument, each sample's data goes
   to its own proposal: the plan switches before it moves. Every proposal is checked again before anything is queued,
   and a sample without one is refused in such a batch. The last proposal stays active afterwards, and the plan preview

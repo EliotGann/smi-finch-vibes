@@ -63,12 +63,14 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
   }
   async function goto() {
     const scope = await (await request('microscope-status')).json().catch(() => null);
-    const warning = huberMoved(selected, scope?.pose)
+    const both = state.capabilities?.plans.includes('move_stages'), poses = poseOf(selected) || {};
+    const warning = both ? (Number.isFinite(poses.stage_x) ? '' : '\n\nThis sample was saved without the coarse stage (Huber), which stays where it is. Place it again if it is not in the beam.')
+      : huberMoved(selected, scope?.pose)
       ? '\n\nThe coarse stage (Huber) moved since this was saved. Only the fine stage (piezo) moves, so the sample will not end up in the beam.' : '';
     const limit = state.bookmark_goto_max_um < 1e6 ? ` Maximum step: ${state.bookmark_goto_max_um} µm per axis.` : '';
     const other = elsewhere(selected, proposal);
     const swap = other ? `\n\nThis sample belongs to ${other}. Finch first switches new data from ${proposal || 'no proposal'} to ${other}, for everyone.` : '';
-    if (!window.confirm(`Move the fine stage (piezo) XYZ now to ${selected.name} on ${selected.holder}?${limit}${swap}${warning}`)) return;
+    if (!window.confirm(`Move ${both ? 'both stages' : 'the fine stage (piezo)'} now to where ${selected.name} on ${selected.holder} was saved?${limit}${swap}${warning}`)) return;
     camera();
     const reply = await (await request('bookmark', undefined, 'POST',
       { op: 'goto', holder_id: selected.holder_id, ...version(selected) })).json();

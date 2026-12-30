@@ -639,7 +639,7 @@ function Workspace({ lock }) {
   const [bookmarkSlot, setBookmarkSlot] = useState(null);
   const [staff, toggleStaff] = useStaff(BEAMLINE_BUILD && role !== 'analysis' ? () => controlRequest('direct-beam', undefined, 'POST', { action: 'leave' }) : undefined);
   const [page, setPage] = useState(() => !BEAMLINE_BUILD || role === 'analysis' ? (pages.some(([name, , views]) => (views || [name]).includes(sessionStorage.getItem('smi.page'))) ? sessionStorage.getItem('smi.page') : 'Explore')
-    : window.location.hash === '#experiment' ? 'Experiment' : role === 'control' ? 'Camera' : 'Explore'),
+    : window.location.hash === '#experiment' ? 'Experiment' : role === 'control' ? (controls.some(([name]) => name === sessionStorage.getItem('smi.control')) ? sessionStorage.getItem('smi.control') : 'Camera') : 'Explore'),
     [inspect, showInspector] = useState(false);
   const [search, setSearch] = useState({ filters: [], page: 0 }),
     [uids, setUids] = useState(() => (role === 'control' ? [] : restoreSelection())),
@@ -793,6 +793,7 @@ function Workspace({ lock }) {
   }, [uids, meta.result]);
   useEffect(() => {
     if (role === 'analysis') sessionStorage.setItem('smi.page', page);
+    if (role === 'control') sessionStorage.setItem('smi.control', page); // a reload comes back here
   }, [page]);
   const section = pages.find(([name, , views]) => (views || [name]).includes(page));
   const sectionName = section?.[0];
