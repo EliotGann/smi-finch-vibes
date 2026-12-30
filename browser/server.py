@@ -715,7 +715,7 @@ class Workstation:
                 raw_shape=tuple(shape[-2:]),
                 orient_for_display=True,
             )
-            return sci.image_data(mask)
+            return sci.image_data(*sci.crop(np.asarray(mask), data.get("region")))
         if action in ("mask", "mask-edit"):
             detector = classify_detector_field(field)
             if not detector:
@@ -814,7 +814,7 @@ class Workstation:
             )
             index = n - 1 if data.get("follow") else int(data["index"])
             frame = read(index)
-            display = sci.image_data(frame)
+            display = sci.visible_frame(frame, data.get("region"), data.get("cursor"))
             if frame.ndim == 2 and data.get("statistics"):
                 display.update(pixel_summary(frame))
             return dict(**display, index=index, count=n)

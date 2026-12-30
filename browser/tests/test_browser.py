@@ -674,28 +674,40 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             click('Explore')
             until(lambda: contains("12 × 16 pixels"))
             assert js('return document.querySelector(".image-overlay").hidden')
-            def image_gesture(shift=False):
+            def image_gesture(key=None):
                 x,y,w,h = js('''const el=document.querySelector('.gesture-canvas .nsewdrag');
                     el.scrollIntoView({block:'center'});
                     const r=el.getBoundingClientRect(); return [r.left,r.top,r.width,r.height]''')
                 mouse = [dict(type='pointerMove', x=int(x+w*.25), y=int(y+h*.35)), dict(type='pointerDown', button=0),
                          dict(type='pointerMove',x=int(x+w*.72),y=int(y+h*.65),duration=100),dict(type='pointerUp',button=0)]
                 actions=[dict(type='pointer',id='mouse',parameters={'pointerType':'mouse'},actions=mouse)]
-                if shift:
-                    actions.append(dict(type='key',id='keyboard',actions=[dict(type='keyDown',value='\ue008'),dict(type='pause'),dict(type='pause'),dict(type='keyUp',value='\ue008')]))
+                if key:
+                    actions.append(dict(type='key',id='keyboard',actions=[dict(type='keyDown',value=key),dict(type='pause'),dict(type='pause'),dict(type='pause'),dict(type='keyUp',value=key)]))
                 firefox('PerformActions', {'actions':actions})
 
             until(lambda: js('return !!document.querySelector(".gesture-canvas .nsewdrag")'))
             range_before = js('return document.querySelector(".detector-plot").wrappedJSObject._fullLayout.xaxis.range')
-            image_gesture(shift=True)
+            image_gesture(key='\ue009')  # Ctrl
             until(lambda: contains('Save profile CSV'))
             assert js('return document.querySelector(".detector-plot").wrappedJSObject._fullLayout.xaxis.range') == range_before
             click('Calculate for all frames')
             until(lambda: contains('3 calculated') and contains('Stack waterfall'))
             click('Close image tool')
-            # Shift is momentary: the next unmodified drag in Inspect zooms.
+            # Shift puts the cursor, a plain drag zooms, the wheel zooms, a double click shows everything.
+            image_gesture(key='\ue008')
+            until(lambda: js('''return document.querySelector(".detector-plot").wrappedJSObject.layout.annotations?.[0]?.text.startsWith("Cursor")'''))
+            assert js('return document.querySelector(".detector-plot").wrappedJSObject._fullLayout.xaxis.range') == range_before
+            click('Clear cursor')
             image_gesture()
             until(lambda: js('return document.querySelector(".detector-plot").wrappedJSObject._fullLayout.xaxis.range') != range_before)
+            def pointer(kind, **more):
+                js('''const el=document.querySelector('.gesture-canvas .nsewdrag'), r=el.getBoundingClientRect(), w=window.wrappedJSObject;
+                    const E=arguments[0]==='wheel'?WheelEvent:MouseEvent;
+                    el.dispatchEvent(new E(arguments[0],{bubbles:true,cancelable:true,clientX:r.left+r.width/2,clientY:r.top+r.height/2,...arguments[1]}));''', kind, more)
+            pointer('dblclick')
+            until(lambda: js('return document.querySelector(".detector-plot").wrappedJSObject._fullLayout.xaxis.range') == range_before)
+            pointer('wheel', deltaY=-100)
+            until(lambda: js('const a=document.querySelector(".detector-plot").wrappedJSObject._fullLayout.xaxis.range; return Math.abs(a[1]-a[0]-16/1.25)<0.01'))
             assert choose('Image tool','Line profile')
             zoomed = js('return document.querySelector(".detector-plot").wrappedJSObject._fullLayout.xaxis.range')
             image_gesture()
@@ -714,7 +726,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             until(lambda: contains("Compute ROI scalars"))
             click("Close")
             assert choose('Image view', 'Grid')
-            log_input = '''[...document.querySelectorAll('.image-toolbar label')].find(l=>l.textContent.includes('Log color')).querySelector('input')'''
+            log_input = '''[...document.querySelectorAll('.image-toolbar label')].find(l=>l.textContent.trim()==='Log').querySelector('input')'''
             assert js(f'return {log_input}.checked;')
             js(f'{log_input}.click();')  # test manual limits in linear counts
             until(lambda: contains("12 × 16 pixels"))
@@ -723,7 +735,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             )
             until(
                 lambda: js(
-                    'const ps=[...document.querySelectorAll(".detector-plot")].map(p=>p.wrappedJSObject);return ps.length===2 && ps.every(p=>p.data?.[0]?.zmin===1 && p.data[0].zmax===383)'
+                    'const ps=[...document.querySelectorAll(".detector-plot")].map(p=>p.wrappedJSObject);return ps.length===2 && ps.every(p=>p.data?.[0]?.zmin===0 && p.data[0].zmax===383)'
                 )
             )
             js(
@@ -734,7 +746,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
                     'return [...document.querySelectorAll(".detector-plot")].every(p=>Math.abs(p.wrappedJSObject.data[0].zmin-50)<1)'
                 )
             )
-            assert js('const p=document.querySelector(".detector-plot").wrappedJSObject; return p.data[0].z[0][1]===null && p.layout.plot_bgcolor==="#999";')
+            assert js('const p=document.querySelector(".detector-plot").wrappedJSObject; return p.data[0].z[0][1]<50 && p.data[0].z[0][1]!==null && p.layout.plot_bgcolor==="#8c8c8c";')
             js(
                 'const w=window.wrappedJSObject;w.Plotly.relayout(document.querySelector(".detector-plot").wrappedJSObject,w.JSON.parse(arguments[0]))',
                 json.dumps({"xaxis.range": [2, 6], "yaxis.range": [3, 7]}),

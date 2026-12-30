@@ -1,23 +1,32 @@
 import React, { useRef, useState } from 'react';
-import { mapPointer } from './ProcessedMap';
+import { boxView, useWheelZoom } from './imageView';
+import { mapPointer } from './mapPointer';
 import { download, ErrorText, Plot, request, Select, useData } from './ui';
 
-// Intercept just the measurement gesture, before Plotly sees a mouse/touch drag.
-// Positions come from the current axes, so zoom and display decimation do not
-// change the source pixel coordinates used for measurements.
-export function GestureCanvas({ tool, onSelection, children }) {
+// Takes the mouse before Plotly does. Positions come from the current axes, so zoom and display
+// decimation do not change the source pixel coordinates used for measurements.
+export function GestureCanvas({ tool = 'Inspect', onSelection, view, full, onNavigate, onCursor, children }) {
   const active = useRef(null);
   const [draft, setDraft] = useState(null);
-  function location(e) {
-    const p = mapPointer(e);
+  function location(e, element = e.currentTarget) {
+    const p = mapPointer(e, element);
     if (!p) return null;
-    const r = e.currentTarget.getBoundingClientRect();
+    const r = element.getBoundingClientRect();
     return { ...p, sx: e.clientX - r.left, sy: e.clientY - r.top };
   }
+  const node = useWheelZoom(location, view, full, onNavigate);
+  function modeOf(e) {
+    if (e.shiftKey && onCursor) return 'Cursor';
+    if (e.ctrlKey || e.metaKey) return onSelection ? 'Line profile' : null;
+    if (tool !== 'Inspect') return onSelection ? tool : null;
+    // Another drag mode chosen in Plotly's own bar, such as panning, stays with Plotly
+    const drag = e.currentTarget.querySelector('.js-plotly-plot')?._fullLayout?.dragmode;
+    return onNavigate && drag === 'zoom' ? 'Zoom' : null;
+  }
   function down(e) {
-    if (!onSelection || !e.isPrimary || e.button !== 0 || e.target.closest('.modebar')) return;
-    const mode = e.shiftKey ? 'Line profile' : tool;
-    if (!['Line profile', 'Rectangle ROI', 'Mask polygon'].includes(mode)) return;
+    if (!e.isPrimary || e.button !== 0 || e.target.closest('.modebar')) return;
+    const mode = modeOf(e);
+    if (!['Cursor', 'Zoom', 'Line profile', 'Rectangle ROI', 'Mask polygon'].includes(mode)) return;
     const start = location(e);
     if (!start?.inside) return;
     e.preventDefault();
@@ -30,7 +39,7 @@ export function GestureCanvas({ tool, onSelection, children }) {
     setDraft(null);
   }
   function move(e) {
-    if (active.current?.id !== e.pointerId) return;
+    if (active.current?.id !== e.pointerId || active.current.mode === 'Cursor') return;
     const end = location(e);
     if (end) setDraft({ ...active.current, end });
   }
@@ -41,21 +50,29 @@ export function GestureCanvas({ tool, onSelection, children }) {
     clear();
     if (!end) return;
     const dragged = Math.hypot(end.sx - start.sx, end.sy - start.sy) >= 4;
-    onSelection(mode, start, end, dragged);
+    if (mode === 'Cursor') onCursor([end.x, end.y]);
+    else if (mode === 'Zoom') {
+      const box = dragged && full && boxView(start, end, full);
+      if (box) onNavigate(box);
+    } else onSelection(mode, start, end, dragged);
   }
   return (
     <div
+      ref={node}
       className={'gesture-canvas' + (onSelection && tool !== 'Inspect' ? ' measuring' : '')}
       onPointerDownCapture={down}
       onPointerMove={move}
       onPointerUp={up}
       onLostPointerCapture={clear}
       onPointerCancel={clear}
+      onDoubleClick={(e) => {
+        if (tool === 'Inspect' && !e.shiftKey && !e.ctrlKey && !e.target.closest('.modebar')) onNavigate?.(null);
+      }}
     >
       {children}
       {draft && (
         <svg className="gesture-preview" aria-hidden="true">
-          {draft.mode === 'Rectangle ROI' ? (
+          {['Rectangle ROI', 'Zoom'].includes(draft.mode) ? (
             <rect
               x={Math.min(draft.start.sx, draft.end.sx)}
               y={Math.min(draft.start.sy, draft.end.sy)}

@@ -179,6 +179,7 @@ export function Plot({ traces, layout, onClick, onBox, onView, onShapeEdit, fill
   }, [fill]);
   useEffect(() => {
     const el = node.current;
+    if (fill && !size) return; // its shape decides where the image goes
     let active = true;
     const margin = { t: 22, r: 15, b: 54, l: 65 };
     const plotLayout = {

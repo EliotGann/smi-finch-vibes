@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Contrast, palettes } from './contrast';
+import { colorValues, cursorOverlay, HINT, logFloor, MASKED } from './imageView';
 import { download, ErrorText, Plot, request, Select, Table, Tree, useData } from './ui';
 import PeakMaps from './peaks';
 import CompareIQ from './comparison';
@@ -232,7 +233,6 @@ export function Detector({
   fallback,
   follow,
   rev,
-  onBox,
   log,
   scale = 'Viridis',
   onFrame,
@@ -246,23 +246,37 @@ export function Detector({
   rois = [],
   view = {},
   onView,
+  onNavigate,
+  cursor,
+  onCursor,
 }) {
-  const { result, error } = useData(
+  // Ask for the part on screen, once the view has settled, so that zooming in shows every pixel.
+  const [region, setRegion] = useState(null);
+  const area = view.x && view.y ? JSON.stringify([Math.floor(view.x[0]), Math.ceil(view.x[1]), Math.floor(view.y[0]), Math.ceil(view.y[1])]) : null;
+  useEffect(() => {
+    const timer = setTimeout(() => setRegion(area && JSON.parse(area)), 120);
+    return () => clearTimeout(timer);
+  }, [area]);
+  const response = useData(
     field ? 'frame' : null,
-    { uid, stream, field, index, live, follow, statistics: true },
+    { uid, stream, field, index, live, follow, statistics: true, ...(region ? { region } : {}), ...(cursor ? { cursor } : {}) },
     rev,
     fallback ? 5000 : 0,
   );
   const mask = useData(
     dynamic && field ? 'dynamic-mask' : null,
-    { uid, stream, field, index },
+    { uid, stream, field, index, ...(region ? { region } : {}) },
     rev,
   );
+  // The last image stays until the next one is here; its own frame number is shown with it.
+  const source = `${uid}/${stream}/${field}`, held = useRef({});
+  if (response.result) held.current = { source, result: response.result };
+  const result = response.result || (!response.error && held.current.source === source ? held.current.result : null), { error } = response;
   useEffect(() => {
     if (result) onFrame?.(result);
   }, [result]);
   useEffect(() => {
-    if (result?.limits) {
+    if (result && !result.rgb) {
       const id = JSON.stringify([uid, stream, field, index]);
       reportRange(id, result);
       return () => reportRange(id, null);
@@ -292,14 +306,19 @@ export function Detector({
         onView={onView}
       />
     );
-  const z = result.z.map(row => row.map(v => v > 0 && (contrast[0] == null || v >= contrast[0])
-    ? (log ? Math.log10(v) : v) : null));
+  const full = { x: [0, result.shape[1]], y: [0, result.shape[0]] };
+  const seen = view.x && view.y ? view : full;
+  // A mask for another part or frame does not fit this image
+  const valid = mask.result?.x.length === result.x.length && mask.result.x[0] === result.x[0] && mask.result.y[0] === result.y[0]
+    && mask.result.y.length === result.y.length ? mask.result.z : null;
+  const z = colorValues(result.z, log, contrast[0] ?? 1, valid);
+  const cross = cursorOverlay(cursor && result.cross, seen, log);
   return (
     <>
       <p>
         {uid} · frame {result.index + 1}/{result.count} · {result.shape.join(' × ')} pixels
       </p>
-      <GestureCanvas tool={tool} onSelection={onSelection}><Plot
+      <GestureCanvas tool={tool} onSelection={onSelection} view={seen} full={full} onNavigate={onNavigate} onCursor={onCursor}><Plot
         fill
         traces={[
           {
@@ -324,23 +343,7 @@ export function Detector({
             colorscale: palettes[scale],
             showscale: false,
           },
-          ...(mask.result
-            ? [
-                {
-                  type: 'heatmap',
-                  x: mask.result.x,
-                  y: mask.result.y,
-                  z: mask.result.z.map((row) => row.map((valid) => (valid ? null : 1))),
-                  colorscale: [
-                    [0, 'red'],
-                    [1, 'red'],
-                  ],
-                  opacity: 0.4,
-                  showscale: false,
-                  hoverinfo: 'skip',
-                },
-              ]
-            : []),
+          ...cross.traces,
           ...polygons
             .filter((p) => p.x.length)
             .map((p) => ({
@@ -365,32 +368,27 @@ export function Detector({
         layout={{
           uirevision: `${uid}/${stream}/${field}`,
           dragmode: onSelection && tool !== 'Inspect' ? false : 'zoom',
-          plot_bgcolor: '#999',
-          shapes: rois.map((r) => ({
+          plot_bgcolor: MASKED,
+          annotations: cross.annotations,
+          shapes: [...cross.shapes, ...rois.map((r) => ({
             type: 'rect',
             x0: r.x - r.width / 2,
             x1: r.x + r.width / 2,
             y0: r.y - r.height / 2,
             y1: r.y + r.height / 2,
             line: { color: '#B2D33B' },
-          })),
+          }))],
           xaxis: {
-            range: view.x,
-            autorange: !view.x,
-            constrain: 'domain',
+            range: seen.x,
             showgrid: false, zeroline: false,
             title: { text: 'Display column (px)' },
           },
           yaxis: {
-            range: view.y,
-            autorange: !view.y,
-            constrain: 'domain',
-            scaleanchor: 'x',
+            range: seen.y,
             showgrid: false, zeroline: false,
             title: { text: 'Display row (px)' },
           },
         }}
-        onBox={onBox}
         onView={onView}
       /></GestureCanvas>
       <ErrorText value={mask.error} />
@@ -462,27 +460,24 @@ export function Explore({
   const [contrast, setContrast] = useState(['', '']),
     [dynamic, setDynamic] = useState(false),
     [locked, setLocked] = useState(false);
-  const [view, setView] = useState({});
+  const [view, setView] = useState({}), [cursor, setCursor] = useState(null);
   const [roiIndex, setRoiIndex] = useState(0);
   const [stack, setStack] = useState(null);
   const [ranges, setRanges] = useState({});
   function reportRange(id, result) {
     setRanges((prev) => {
       const next = { ...prev };
-      if (result) next[id] = [...result.limits, result.positive_min];
+      if (result?.visible) next[id] = result.visible;
       else delete next[id];
       return next;
     });
   }
   const values = Object.values(ranges);
-  const low = Math.min(...values.map((r) => (log ? r[2] : r[0])).filter(Number.isFinite)),
-    high = Math.max(...values.map((r) => r[1]).filter(Number.isFinite));
-  const bounds =
-    Number.isFinite(low) && Number.isFinite(high)
-      ? [low, high > low ? high : low + Math.max(1, Math.abs(low) * 0.01)]
-      : null;
-  const windowCounts = contrast.every((v) => Number.isFinite(v) && (!log || v > 0))
-    ? contrast
+  // The color range follows what is on screen. 0 is part of it on a linear scale.
+  const top = Math.max(0, ...values.map((r) => r[1]));
+  const bounds = !values.length ? null : log ? [logFloor(top || 10), top > logFloor(top || 10) ? top : 10] : [0, top || 1];
+  const windowCounts = contrast.every(Number.isFinite) && bounds
+    ? [log && contrast[0] <= 0 ? Math.min(bounds[0], contrast[1] / 10) : contrast[0], contrast[1]]
     : bounds;
   function syncView(e) {
     setView((prev) => {
@@ -498,7 +493,7 @@ export function Explore({
   }
   useEffect(() => {
     if (!locked) setContrast(['', '']);
-  }, [frame, field, currentPage, log]);
+  }, [frame, field, currentPage, log, locked]);
   const [tool, setTool] = useState('Inspect'),
     [points, setPoints] = useState([]),
     [polygonPoints, setPolygonPoints] = useState([]),
@@ -522,6 +517,7 @@ export function Explore({
     setPolygonPoints([]);
     setMask(null);
     setView({});
+    setCursor(null);
     setRoiIndex(0);
     setOverlay('');
   }, [uids[0], stream, field]);
@@ -599,30 +595,23 @@ export function Explore({
         />
         <label>
           <input type="checkbox" checked={log} onChange={(e) => setLog(e.target.checked)} />
-          Log color
+          Log
         </label>
         <Contrast
           bounds={bounds}
           window={windowCounts}
           log={log}
           scale={scale}
-          set={setContrast}
-          reset={() => {
-            setLocked(false);
-            setContrast(['', '']);
+          set={(limits) => {
+            setContrast(limits);
+            setLocked(true);
+          }}
+          auto={!locked}
+          setAuto={(on) => {
+            setContrast(on || !windowCounts ? ['', ''] : windowCounts);
+            setLocked(!on);
           }}
         />
-        <label>
-          <input
-            type="checkbox"
-            checked={locked}
-            onChange={(e) => {
-              if (e.target.checked && windowCounts) setContrast(windowCounts);
-              setLocked(e.target.checked);
-            }}
-          />
-          Keep limits across frames
-        </label>
         {!grid && !live && stream === 'primary' && (
           <label>
             <input
@@ -630,7 +619,7 @@ export function Explore({
               checked={dynamic}
               onChange={(e) => setDynamic(e.target.checked)}
             />
-            Calculated detector mask
+            Grey out mask
           </label>
         )}
         {!grid && (
@@ -684,7 +673,8 @@ export function Explore({
             set={selectTool}
             options={['Inspect', 'Line profile', 'Rectangle ROI', 'Intensity histogram', 'Mask polygon']}
           />
-          {['Inspect','Intensity histogram'].includes(tool) && <small>Drag to zoom · Shift-drag a line profile.</small>}
+          {['Inspect','Intensity histogram'].includes(tool) && <small>{HINT}</small>}
+          <button disabled={!cursor} onClick={() => setCursor(null)}>Clear cursor</button>
           {tool === 'Rectangle ROI' && <small>Drag a rectangle to measure its pixels.</small>}
           {tool === 'Line profile' && (
             <>
@@ -913,7 +903,9 @@ export function Explore({
               live={live}
               fallback={fallback}
               follow={live && follow}
-              onBox={!grid && !live && uids.length === 1 && tool === 'Inspect' ? box : undefined}
+              onNavigate={(next) => setView(next || {})}
+              cursor={cursor}
+              onCursor={setCursor}
               onFrame={
                 uid === uids[0] && !grid
                   ? ({ index, count, rgb, stats, histogram }) => setReported({ index, count, rgb, stats, histogram })

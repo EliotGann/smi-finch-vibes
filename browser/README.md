@@ -262,9 +262,12 @@ to start again at the newest entries.
    data. In **Explore**, click a scalar point to move the detector cursor.
    Detector previews are decimated in display coordinates; ROI statistics and
    line profiles use the original pixel values. Monochrome images default to log
-   color; grey pixels are nonpositive, missing or below the low display limit.
-   In **Inspect**, drag to zoom or Shift-drag for a line. In **Line profile**,
-   drag without Shift or click two endpoints. The floating panel can pin and
+   color. Only negative, missing and masked pixels are grey; 0 is a measurement and gets
+   the lowest color. Zooming in loads every pixel of the visible part.
+   Images and reduced maps use the mouse like the Phoebus screens (`imageView.js`): drag or scroll zooms, a double
+   click shows the whole image, Shift + click puts a cursor with lineouts, Ctrl + drag takes a line profile. **Auto**
+   follows the visible part; moving a limit turns it off and keeps the limits for the next frames. **Grey out mask**
+   also greys what the reduction would mask. In **Line profile**, drag without Ctrl or click two endpoints. The floating panel can pin and
    save profiles or **Calculate for all frames**. The waterfall overview shows
    up to 24 evenly spaced frames; use pages to inspect every calculated curve.
    **Intensity histogram** measures the displayed frame. Choose **Rectangle ROI**

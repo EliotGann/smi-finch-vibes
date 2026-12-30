@@ -59,6 +59,36 @@ def key(value):
     return value
 
 
+def crop(array, region):
+    """The part of an image that is on screen, with the numbers of its columns and rows."""
+    height, width = array.shape[:2]
+    if region is None:
+        region = 0, width, 0, height
+    x0, x1, y0, y1 = (int(v) for v in region)
+    x0, y0 = max(0, min(x0, width - 1)), max(0, min(y0, height - 1))
+    x1, y1 = min(width, max(x1, x0 + 1)), min(height, max(y1, y0 + 1))
+    return array[y0:y1, x0:x1], np.arange(x0, x1) + 0.5, np.arange(y0, y1) + 0.5
+
+
+def visible_frame(frame, region, cursor=None):
+    """One frame as shown: every pixel of it counts for the color range, however few are sent."""
+    part, x, y = crop(frame, region)
+    shown = dict(image_data(part, x, y), shape=frame.shape)
+    if shown["rgb"]:
+        return shown
+    good = part[np.isfinite(part) & (part >= 0)]
+    shown["visible"] = [good.min(), good.max()] if good.size else None
+    if cursor is not None:
+        i, j = (int(math.floor(v)) for v in cursor)
+        if 0 <= i < frame.shape[1] and 0 <= j < frame.shape[0]:
+            def counts(line):
+                return [None if not np.isfinite(v) or v < 0 else v for v in line.tolist()]
+            shown["cross"] = dict(at=[i + 0.5, j + 0.5], label=[i, j], value=counts(frame[j, i:i + 1])[0], x=x, y=y,
+                                  row=counts(frame[j, int(x[0]):int(x[-1]) + 1]),
+                                  column=counts(frame[int(y[0]):int(y[-1]) + 1, i]))
+    return shown
+
+
 def image_data(array, x=None, y=None):
     """Bound display payload only. Scientific calculations use full-resolution arrays."""
     a = np.asarray(array)

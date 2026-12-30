@@ -9,7 +9,10 @@ import {
   Slash,
   Maximize,
 } from 'lucide-react';
-import { palettes } from './contrast';
+import { Contrast, palettes } from './contrast';
+import { GestureCanvas } from './ImageMeasurements';
+import { colorValues, cursorOverlay, HINT, MASKED } from './imageView';
+import { mapPointer } from './mapPointer';
 
 // Keep the slider mounted during a frame request. Label and sample the displayed
 // frame until its replacement arrives; never mix different products or runs.
@@ -145,20 +148,11 @@ function ProfilePlot({ result, axis, label, description }) {
   );
 }
 
-// In cut mode take ownership of the plot rectangle before Plotly starts zooming.
-// Use the current (possibly zoomed) linear axes, including gaps in log color.
-export function mapPointer(event) {
-  const plot = event.currentTarget.querySelector('.js-plotly-plot');
-  const rect = plot?.querySelector('.nsewdrag')?.getBoundingClientRect();
-  const layout = plot?._fullLayout;
-  if (!rect || !layout) return null;
-  const x = event.clientX - rect.left,
-    y = event.clientY - rect.top;
-  return {
-    inside: x >= 0 && y >= 0 && x <= rect.width && y <= rect.height,
-    x: layout.xaxis.p2d(Math.min(rect.width, Math.max(0, x))),
-    y: layout.yaxis.p2d(Math.min(rect.height, Math.max(0, y))),
-  };
+// The outer edges of the first and last bins.
+function edges(centers) {
+  if (centers.length < 2) return [centers[0] - 0.5, centers[0] + 0.5];
+  const first = (centers[1] - centers[0]) / 2, last = (centers.at(-1) - centers.at(-2)) / 2;
+  return [centers[0] - first, centers.at(-1) + last];
 }
 
 export default function ProcessedMap({
@@ -184,6 +178,8 @@ export default function ProcessedMap({
   const [drag, setDrag] = useState(null);
   const origin = useRef(null);
   const viewer = useRef(null);
+  const [view, setView] = useState(null), [cursor, setCursor] = useState(null);
+  const [locked, setLocked] = useState(null);
   const horizontal = tool === 'Horizontal';
   const aligned = horizontal || tool === 'Vertical';
   const cross = horizontal ? y : x;
@@ -200,10 +196,34 @@ export default function ProcessedMap({
     else if (mode === 'Vertical') place(x[Math.floor(x.length / 2)], mode);
     else setLine(null);
   }
-  const values = useMemo(
-    () => (log ? z.map((row) => row.map((v) => (v > 0 ? Math.log10(v) : null))) : z),
-    [log, z],
-  );
+  const full = useMemo(() => ({ x: edges(x), y: edges(y) }), [x, y]);
+  const seen = view || full;
+  const shape = `${x.length}/${y.length}/${x[0]}/${x.at(-1)}/${y[0]}/${y.at(-1)}`;
+  useEffect(() => {
+    setView(null);
+    setCursor(null);
+  }, [shape]);
+  // The color range follows what is on screen; a log scale starts at the smallest positive value there.
+  const bounds = useMemo(() => {
+    const within = (v, [a, b]) => v >= Math.min(a, b) && v <= Math.max(a, b);
+    const columns = x.map((v, i) => (within(v, seen.x) ? i : -1)).filter((i) => i >= 0);
+    let low = Infinity, high = -Infinity;
+    z.forEach((row, j) => within(y[j], seen.y) && columns.forEach((i) => {
+      const v = row[i];
+      if (v == null || !Number.isFinite(v) || (log && v <= 0)) return;
+      low = Math.min(low, v);
+      high = Math.max(high, v);
+    }));
+    return low <= high ? [low, high > low ? high : low + Math.max(1e-9, Math.abs(low) * 0.01)] : null;
+  }, [x, y, z, log, seen.x[0], seen.x[1], seen.y[0], seen.y[1]]);
+  const limits = locked && !(log && locked[0] <= 0) ? locked : bounds;
+  const values = useMemo(() => colorValues(z, log, limits?.[0] ?? 1, null, true), [log, z, limits?.[0]]);
+  const lineouts = useMemo(() => {
+    if (!cursor) return null;
+    const near = (list, v) => list.reduce((best, p, i) => (Math.abs(p - v) < Math.abs(list[best] - v) ? i : best), 0);
+    const i = near(x, cursor[0]), j = near(y, cursor[1]);
+    return { at: [x[i], y[j]], value: z[j][i], x, y, row: z[j], column: z.map((row) => row[i]) };
+  }, [cursor, x, y, z]);
   const profileAction = source.profileAction || (source.version ? 'workflow-profile' : 'result-profile');
   const profile = useData(line ? profileAction : null, {
     ...source,
@@ -213,7 +233,7 @@ export default function ProcessedMap({
     band,
   }, 0, 0, profileAction === 'published-profile' ? 110 : 0);
   function pointerDown(e) {
-    if (tool === 'Inspect' || e.button !== 0) return;
+    if (tool === 'Inspect' || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey) return;
     const p = mapPointer(e);
     if (!p?.inside || e.target.closest('.modebar')) return;
     e.preventDefault();
@@ -239,12 +259,13 @@ export default function ProcessedMap({
     setBand(aligned);
     setLine([a.x, a.y, p.x, p.y]);
   }
+  const overlay = cursorOverlay(lineouts, seen, log);
   const shapes = [...(layout.shapes || [])];
   const active = drag || line;
-  const bounds = profile.result?.bounds;
+  const bandBounds = profile.result?.bounds;
   if (active) {
     const [x0, y0, x1, y1] = active;
-    const [lo, hi] = (!drag && bounds) || (horizontal ? [y0, y1] : [x0, x1]);
+    const [lo, hi] = (!drag && bandBounds) || (horizontal ? [y0, y1] : [x0, x1]);
     shapes.push({
       type: aligned && lo !== hi ? 'rect' : 'line',
       ...(horizontal
@@ -284,8 +305,10 @@ export default function ProcessedMap({
         />
         <label>
           <input type="checkbox" checked={log} onChange={(e) => setLog(e.target.checked)} /> Log
-          color
         </label>
+        <Contrast bounds={bounds} window={limits} log={log} scale={palette} set={setLocked}
+          auto={!locked} setAuto={(on) => setLocked(on ? null : limits)} />
+        <button disabled={!cursor} onClick={() => setCursor(null)}>Clear cursor</button>
         <div role="group" aria-label="Line cuts" className="cut-tools">
           {tools.map(([name, Icon]) => (
             <button key={name} aria-pressed={tool === name} onClick={() => changeTool(name)}>
@@ -296,7 +319,7 @@ export default function ProcessedMap({
         </div>
       </div>
       <div className="actions cut-options">
-        {tool === 'Inspect' && <small>Drag to zoom. Select a cut tool to plot intensity.</small>}
+        {tool === 'Inspect' && <small>{HINT}. Cut tools average a band.</small>}
         {tool === 'Inspect' && rangeTool && <small>Draw a rectangle for {rangeTool}.</small>}
         {tool !== 'Inspect' && (
           <>
@@ -320,7 +343,7 @@ export default function ProcessedMap({
                 type="number"
                 min="1"
                 max="100"
-                value={band && bounds ? profile.result.bins : width}
+                value={band && bandBounds ? profile.result.bins : width}
                 onChange={(e) => {
                   if (e.target.value && e.target.validity.valid) {
                     if (aligned && line) place(position);
@@ -339,9 +362,9 @@ export default function ProcessedMap({
             </small>
             {aligned && onBand && rangeTool !== 'Peak range' && (
               <button
-                disabled={!bounds}
+                disabled={!bandBounds}
                 onClick={() =>
-                  onBand(tool, { x0: bounds[0], x1: bounds[1], y0: bounds[0], y1: bounds[1] })
+                  onBand(tool, { x0: bandBounds[0], x1: bandBounds[1], y0: bandBounds[0], y1: bandBounds[1] })
                 }
               >
                 Add to recipe
@@ -361,6 +384,14 @@ export default function ProcessedMap({
             setDrag(null);
           }}
         >
+          <GestureCanvas view={seen} full={full} onNavigate={setView} onCursor={setCursor}
+            tool={tool === 'Inspect' ? 'Inspect' : 'Cut'}
+            onSelection={(mode, a, b, dragged) => {
+              if (mode !== 'Line profile' || !dragged) return;
+              setTool('Straight line');
+              setBand(false);
+              setLine([a.x, a.y, b.x, b.y]);
+            }}>
           <Plot
             traces={[
               {
@@ -370,22 +401,31 @@ export default function ProcessedMap({
                 z: values,
                 customdata: z,
                 colorscale: palettes[palette],
+                ...(limits ? { zmin: log ? Math.log10(limits[0]) : limits[0], zmax: log ? Math.log10(limits[1]) : limits[1] } : {}),
                 hovertemplate: 'x: %{x}<br>y: %{y}<br>Value: %{customdata}<extra></extra>',
                 colorbar: { title: { text: log ? 'log₁₀' : 'Linear' } },
               },
+              ...overlay.traces,
             ]}
             layout={{
               ...layout,
               title: undefined,
-              shapes,
+              plot_bgcolor: MASKED,
+              annotations: overlay.annotations,
+              shapes: [...overlay.shapes, ...shapes],
               dragmode: tool === 'Inspect' ? 'zoom' : false,
               uirevision: `${xlabel}/${ylabel}`,
-              xaxis: { title: { text: xlabel } },
-              yaxis: { title: { text: ylabel } },
+              xaxis: { range: seen.x, title: { text: xlabel }, showgrid: false, zeroline: false },
+              yaxis: { range: seen.y, title: { text: ylabel }, showgrid: false, zeroline: false },
             }}
             onBox={tool === 'Inspect' && rangeTool ? (s) => onBand(rangeTool, s) : undefined}
-          />
-          {log && <small>Log₁₀ color · nonpositive values hidden. Cuts use original values.</small>}
+            onView={(e) => {
+              if (e['xaxis.autorange'] || e['yaxis.autorange']) return setView(null);
+              const range = (axis) => e[`${axis}axis.range`] || (`${axis}axis.range[0]` in e ? [e[`${axis}axis.range[0]`], e[`${axis}axis.range[1]`]] : seen[axis]);
+              setView({ x: range('x'), y: range('y') });
+            }}
+          /></GestureCanvas>
+          {log && <small>Log₁₀ color. Grey: no data or negative. Cuts use original values.</small>}
         </div>
         <ErrorText value={profile.error} />
         {line && !profile.error && (
@@ -394,7 +434,7 @@ export default function ProcessedMap({
             result={profile.result}
             axis={axis}
             label={valueLabel}
-            description={`${frames ? (frames.displayed < 0 ? 'Merged · ' : `Frame ${frames.displayed} · `) : ''}${bounds ? `${horizontal ? ylabel : xlabel}: ${bounds.map(short).join(' – ')} · ${profile.result.bins} bins` : `${line.slice(0, 2).map(short).join(', ')} → ${line.slice(2).map(short).join(', ')} · ${width} bins`}`}
+            description={`${frames ? (frames.displayed < 0 ? 'Merged · ' : `Frame ${frames.displayed} · `) : ''}${bandBounds ? `${horizontal ? ylabel : xlabel}: ${bandBounds.map(short).join(' – ')} · ${profile.result.bins} bins` : `${line.slice(0, 2).map(short).join(', ')} → ${line.slice(2).map(short).join(', ')} · ${width} bins`}`}
           />
         )}
       </div>

@@ -14,7 +14,7 @@ export const palettes = Object.fromEntries(
   ]),
 );
 
-export function Contrast({ bounds, window: setpoints, log, scale, set, reset }) {
+export function Contrast({ bounds, window: setpoints, log, scale, set, auto, setAuto }) {
   if (!bounds || !setpoints)
     return <small>No finite {log ? 'positive ' : ''}intensity range.</small>;
   const project = log ? Math.log10 : Number,
@@ -68,7 +68,9 @@ export function Contrast({ bounds, window: setpoints, log, scale, set, reset }) 
             />
           </label>
         ))}
-        <button onClick={reset}>Auto</button>
+        <label title="Follow the visible part of the image. Off keeps these limits for the next images.">
+          <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Auto
+        </label>
       </div>
     </div>
   );
