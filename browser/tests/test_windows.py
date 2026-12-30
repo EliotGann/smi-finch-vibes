@@ -326,7 +326,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             js("document.querySelector('.status-item [aria-label^=Proposal]').click()")
             press("Log in to choose proposals…")
             until(lambda: shows("Logged in: someone"))
-            assert shows("staff must post the SAF of each experiment")
+            assert shows("staff must post the SAF of each experiment") and shows("does not mean that it is posted")
             press("Use 654321", "staff must post the SAF")
             until(lambda: beamline.posted and beamline.posted[-1] == "proposal_swap")
             js("[...document.querySelectorAll('.login-named .scan')].find(b => b.textContent.includes('654321')).click()")

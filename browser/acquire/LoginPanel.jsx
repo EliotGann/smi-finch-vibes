@@ -3,14 +3,14 @@ import { usePoll } from './app';
 
 const number = (session) => session?.replace('pass-', '');
 // The facility API does not say whether a SAF is posted, so people have to check.
-const REMINDER = 'Reminder: beamline staff must post the SAF of each experiment before it runs. If you are unsure, check with them before changing the proposal.';
+const REMINDER = 'Reminder: beamline staff must post the SAF of each experiment before it runs. “SAF approved” does not mean that it is posted. If you are unsure, check with them before changing the proposal.';
 const PENDING = ['starting', 'waiting', 'saving'];
 
 const text = (p) => [p.id, p.title, p.pi, ...(p.team || [])].join(' ').toLowerCase();
 
 function Saf({ proposal }) {
   if (!proposal.safs) return null;
-  return proposal.saf_ok ? <span className="saf ok">SAF approved</span> : <span className="saf">No approved SAF for SMI</span>;
+  return proposal.saf_ok ? <span className="saf ok" title="Approved, but not necessarily posted. Beamline staff post it before the experiment runs.">SAF approved</span> : <span className="saf">No approved SAF for SMI</span>;
 }
 
 // One proposal of the present login. Opening it reads the rest from the facility.
