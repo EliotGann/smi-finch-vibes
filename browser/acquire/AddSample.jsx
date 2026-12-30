@@ -38,12 +38,12 @@ export default function AddSample({ at, position, holders, mounted, holder: firs
     }}>
     <label>Sample name <input ref={input} aria-label="New sample name" value={name} maxLength={128} onChange={(e) => setName(e.target.value)} /></label>
     <label>Details <textarea aria-label="New sample details" rows={2} value={notes} maxLength={2000} onChange={(e) => setNotes(e.target.value)} /></label>
-    <label>Holder <select aria-label="Holder of the new sample" value={holder} onChange={(e) => setHolder(e.target.value)}>
+    <label>Bar or holder <select aria-label="Holder of the new sample" value={holder} onChange={(e) => setHolder(e.target.value)}>
       {!holder && <option value="">Choose…</option>}
       {holders.map((h) => <option key={h.id} value={h.id}>{h.name}{h.id === mounted ? ' (on the stage)' : ''}</option>)}
-      <option value={NEW}>New holder…</option></select></label>
-    {holder === NEW && <label>New holder name <input value={newHolder} maxLength={128} onChange={(e) => setNewHolder(e.target.value)} /></label>}
-    {other && holderName && <small>Saving also records {holderName} as the holder on the stage.</small>}
+      <option value={NEW}>New bar or holder…</option></select></label>
+    {holder === NEW && <label>New bar or holder name <input value={newHolder} maxLength={128} onChange={(e) => setNewHolder(e.target.value)} /></label>}
+    {other && holderName && <small>Saving also records {holderName} as the bar or holder on the stage.</small>}
     {problem && <small role="alert">{problem}</small>}
     <div className="actions">
       <button type="submit" disabled={!ready || busy}>{busy ? 'Saving…' : 'Save'}</button>

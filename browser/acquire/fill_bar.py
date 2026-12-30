@@ -28,7 +28,7 @@ def slot_of(sample, column):
 
 def words(axis):
     stage, letter = axis.split("_")
-    return f"{'Piezo' if stage == 'piezo' else 'Huber'} {letter.upper()}"
+    return f"{'Fine stage' if stage == 'piezo' else 'Coarse stage'} {letter.upper()}"
 
 
 def beyond(pose, axes, limits):

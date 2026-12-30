@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { version } from './sampleData';
 
-const AXIS = { piezo_x: 'Piezo X', piezo_y: 'Piezo Y', piezo_z: 'Piezo Z', stage_x: 'Huber X', stage_y: 'Huber Y', stage_z: 'Huber Z' };
+const AXIS = { piezo_x: 'Fine stage X', piezo_y: 'Fine stage Y', piezo_z: 'Fine stage Z', stage_x: 'Coarse stage X', stage_y: 'Coarse stage Y', stage_z: 'Coarse stage Z' };
 const round = (v) => String(Math.round(v * 1000) / 1000);
 
 // Positions for the rest of the bar from the two samples placed last: the same spacing, or the slot number of the spreadsheet.
@@ -48,7 +48,7 @@ export function FillBar({ fill, edit, holder }) {
             {fits.length > 3 && <li>… and {fits.length - 3} more</li>}</ol>
           {beyond.length > 0 && <p role="alert" className="beyond">{beyond.length === 1 ? `${beyond[0].name} is` : `${beyond.length} samples (${beyond.slice(0, 4).map((r) => r.name).join(', ')}${beyond.length > 4 ? '…' : ''}) are`} outside
             what the stage can reach and will not be placed. {beyond[0].why}.</p>}
-          {!plan.limits_known && <small>Finch could not read the limits of the stage. Check the last positions on the camera.</small>}
+          {!plan.limits_known && <small>Finch could not read how far the stages can move. Check the last positions on the camera.</small>}
           <button className="primary" disabled={busy || !fits.length} onClick={place}>Place {fits.length} {fits.length === 1 ? 'sample' : 'samples'}, to be confirmed</button>
         </>}
       </div>}

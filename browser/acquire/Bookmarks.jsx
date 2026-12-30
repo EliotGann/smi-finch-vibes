@@ -24,7 +24,7 @@ export function HolderOptions({ holders, proposal }) {
 
 // Only one holder can be on the stage, so choosing one here is a statement about the real one.
 export async function putOnStage(bookmarks, holder) {
-  if (!window.confirm(`Is ${holder.name} on the stage now? Finch records it as the holder being measured. Nothing moves.`)) return;
+  if (!window.confirm(`Is ${holder.name} on the stage now? Finch records it as the bar or holder being measured. Nothing moves.`)) return;
   await bookmarks.edit({ op: 'mount', holder_id: holder.id, previous: bookmarks.mounted });
 }
 
@@ -64,19 +64,19 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
   async function goto() {
     const scope = await (await request('microscope-status')).json().catch(() => null);
     const warning = huberMoved(selected, scope?.pose)
-      ? '\n\nThe Huber moved since this was saved. Only the piezo moves, so the sample will not end up in the beam.' : '';
+      ? '\n\nThe coarse stage (Huber) moved since this was saved. Only the fine stage (piezo) moves, so the sample will not end up in the beam.' : '';
     const limit = state.bookmark_goto_max_um < 1e6 ? ` Maximum step: ${state.bookmark_goto_max_um} µm per axis.` : '';
     const other = elsewhere(selected, proposal);
     const swap = other ? `\n\nThis sample belongs to ${other}. Finch first switches new data from ${proposal || 'no proposal'} to ${other}, for everyone.` : '';
-    if (!window.confirm(`Move piezo XYZ now to ${selected.name} on ${selected.holder}?${limit}${swap}${warning}`)) return;
+    if (!window.confirm(`Move the fine stage (piezo) XYZ now to ${selected.name} on ${selected.holder}?${limit}${swap}${warning}`)) return;
     camera();
     const reply = await (await request('bookmark', undefined, 'POST',
       { op: 'goto', holder_id: selected.holder_id, ...version(selected) })).json();
     notify(`${selected.name}: ${reply.state} ${reply.message || ''}`);
   }
   return <section className="bookmark-layout">
-    <label className="stage-holder"><b>Holder on the stage</b>
-      <select aria-label="Holder on the stage" value={mounted || ''} disabled={!enabled}
+    <label className="stage-holder"><b title="The bar or holder that carries the samples now in the beam">Bar or holder on the stage</b>
+      <select aria-label="Bar or holder on the stage" value={mounted || ''} disabled={!enabled}
         onChange={(e) => act(() => putOnStage(bookmarks, holders.find((h) => h.id === e.target.value)))}>
         {!holder && <option value="">None recorded</option>}
         <HolderOptions holders={holders} proposal={proposal} />

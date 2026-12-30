@@ -136,12 +136,12 @@ export function Microscope({ bookmarks, state, scope: status, framePose, scopeEr
         </div>
       </div>
       {hidden && <small role="status">{hidden}</small>}
-      {strayed > 0 && <small role="status">The Huber moved since {strayed === 1 ? 'one sample was' : `${strayed} samples were`} saved. Marks
-        allow for it, but going to a sample moves only the piezo.</small>}
+      {strayed > 0 && <small role="status">The coarse stage (Huber) moved since {strayed === 1 ? 'one sample was' : `${strayed} samples were`} saved. Marks
+        allow for it, but going to a sample moves only the fine stage (piezo).</small>}
       <small className="camera-readbacks">
-        Piezo XY ({scope?.units || '—'}):{' '}
+        Fine stage XY ({scope?.units || '—'}):{' '}
         {['piezo_x', 'piezo_y'].map((k) => scope?.pose[k]?.toFixed(2) ?? '—').join(', ')} · Z:{' '}
-        {scope?.pose.piezo_z?.toFixed(2) ?? '—'} · Huber XY (mm):{' '}
+        {scope?.pose.piezo_z?.toFixed(2) ?? '—'} · Coarse stage XY (mm):{' '}
         {['stage_x', 'stage_y'].map((k) => scope?.pose[k]?.toFixed(3) ?? '—').join(', ')}
         {scope?.timestamp && <> · Read at {new Date(scope.timestamp * 1000).toLocaleTimeString()}</>} {scopeError}
         {' '}{motionStatus}

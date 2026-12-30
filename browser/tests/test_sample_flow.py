@@ -164,7 +164,7 @@ def test_import_assign_and_place(monkeypatch, tmp_path, firefox):  # noqa: F811
             press("Camera")
             until(lambda: js("return document.querySelector('.microscope .camera')?.naturalWidth === 960"))
             js("document.querySelector('[aria-controls=bookmark-panel]').click()")
-            choose("Holder on the stage", "Bar 1")
+            choose("Bar or holder on the stage", "Bar 1")
             until(lambda: alert("Is Bar 1 on the stage now?"))
             firefox("AcceptAlert", {})
             until(lambda: shows("Shift+click Film 1") and shows("0 of 3 placed"))
@@ -189,7 +189,7 @@ def test_import_assign_and_place(monkeypatch, tmp_path, firefox):  # noqa: F811
             until(lambda: marks()["Film 1"] == pytest.approx([360, 260], abs=1.5))
             shot("camera-moved")
             beamline.pose["stage_x"] += 0.03
-            until(lambda: marks()["Film 1"] == pytest.approx([390, 260], abs=1.5) and shows("The Huber moved since 3 samples"))
+            until(lambda: marks()["Film 1"] == pytest.approx([390, 260], abs=1.5) and shows("The coarse stage (Huber) moved since 3 samples"))
             beamline.pose["stage_x"] -= 0.03
             until(lambda: marks()["Film 1"] == pytest.approx([360, 260], abs=1.5))
 

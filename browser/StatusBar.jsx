@@ -6,6 +6,7 @@ import { RunLabels } from './acquire/panels';
 import { followScans } from './windows';
 
 const SHUTTERS = [['front_end', 'Front end'], ['photon', 'Photon'], ['fast', 'Fast']];
+const SHUTTER_HELP = { front_end: 'The first shutter, at the wall of the ring. Staff and the accelerator control it', photon: 'The shutter that lets the beam into the hutch. Open it on the Camera page or with the queue', fast: 'The quick shutter that opens only while an image is taken' };
 const CHAMBER = { pumped: 'Ready', vented: 'Vented', pumping: 'Pumping', venting: 'Venting',
   between: 'Not ready', failed: 'Problem', cancelled: 'Pump cancelled', unknown: 'Unknown' };
 const show = (value, digits, unit) =>
@@ -89,14 +90,14 @@ export default function StatusBar({ navigate, staff }) {
   const since = s.scan?.since && (Date.now() - new Date(s.scan.since)) / 60000;
   const items = [
     ['ring', 'Ring and beam', <><Ring on={beam} />{beam || s.ring_current == null ? show(s.ring_current, 3, ' mA') : <b className="no-beam">No beam</b>}</>,
-      [['Ring', s.ring_mode], ['Current', show(s.ring_current, 4, ' mA')],
-        ['Beam monitor (XBPM3)', show(s.beam_monitor, 3, '')]]],
+      [['Ring', s.ring_mode], ['Current', show(s.ring_current, 4, ' mA'), 'The electron current stored in the ring. No current, no X-ray beam'],
+        ['Beam monitor (XBPM3)', show(s.beam_monitor, 3, ''), 'A detector that measures how much beam arrives near the sample']]],
     ['energy', 'Energy and attenuation', <>{show(s.energy / 1000, 5, ' keV')}
       <span className={s.attenuation > 1 ? 'attenuated' : ''}>{show(s.attenuation, 3, '×')}</span></>,
-      [['Photon energy', show(s.energy, 6, ' eV')], ['Beam reduced by', show(s.attenuation, 4, '×')],
-        ['WAXS arc', show(s.waxs_arc, 4, '°')]]],
+      [['Photon energy', show(s.energy, 6, ' eV'), 'The energy of the X-rays'], ['Beam reduced by', show(s.attenuation, 4, '×'), 'Foils in the beam weaken it. 1× means no foil'],
+        ['WAXS arc', show(s.waxs_arc, 4, '°'), 'Where the wide-angle detector is. The beamstop moves with it']]],
     ['shutters', 'Shutters', <><Shutters shutters={s.shutters} />{lit ? 'Beam on sample' : closed ? `${closed} shutter closed` : 'Shutters unknown'}</>,
-      SHUTTERS.map(([key, name]) => [name, s.shutters?.[key] || 'unknown'])],
+      SHUTTERS.map(([key, name]) => [name, s.shutters?.[key] || 'unknown', SHUTTER_HELP[key]])],
     ['chamber', 'Sample chamber', <><Chamber state={chamber.state || 'unknown'} />{CHAMBER[chamber.state] || 'Unknown'}</>,
       [['State', CHAMBER[chamber.state] || 'Unknown'], ['Pressure', show(chamber.pressure, 3, ' torr')],
         ['Step', chamber.step], ['Problem', chamber.error], ['Warning', chamber.warning]],
@@ -129,7 +130,7 @@ export default function StatusBar({ navigate, staff }) {
           title={known.map(([label, value]) => `${label}: ${value}`).join('\n')}>{face}</button>
         {open === key && <Details>
           <strong>{name}</strong>
-          <dl>{known.map(([label, value]) => <React.Fragment key={label}><dt>{label}</dt><dd>{value}</dd></React.Fragment>)}</dl>
+          <dl>{known.map(([label, value, help]) => <React.Fragment key={label}><dt title={help}>{label}</dt><dd>{value}</dd></React.Fragment>)}</dl>
           {actions}
         </Details>}
       </div>;

@@ -71,7 +71,7 @@ function Trend({ points }) {
   const low = Math.min(...values) - 1, high = Math.max(...values) + 1, start = known[0][0], span = known.at(-1)[0] - start || 1;
   const line = i => known.filter(p => p[i] != null).map(p => `${(600 * (p[0] - start)) / span},${180 - (180 * (p[i] - low)) / (high - low)}`).join(' ');
   return <figure className="trend">
-    <svg viewBox="0 0 600 180" preserveAspectRatio="none" role="img" aria-label="Linkam temperature trend">
+    <svg viewBox="0 0 600 180" preserveAspectRatio="none" role="img" aria-label="Heating stage temperature trend">
       <polyline className="setpoint" points={line(2)} /><polyline points={line(1)} /></svg>
     <figcaption>{low.toFixed(0)} to {high.toFixed(0)} °C · last {Math.max(1, Math.round(span / 60))} min · dashed: setpoint</figcaption>
   </figure>;
@@ -87,7 +87,7 @@ function Linkam({ status, state, post }) {
   const command = /^linkam_/.test(state?.command?.plan) ? state.command : null;
   const body = { temperature: +temperature, rate: +rate };
   return <section aria-label="Linkam">
-    <h3>Linkam</h3>
+    <h3 title="The heating and cooling stage for samples">Heating stage (Linkam)</h3>
     {present ? <p><strong>{linkam.temperature.toFixed(1)} °C</strong> → {linkam.setpoint} °C at {linkam.rate} °C/min · {linkam.heating ? 'on' : 'off'}</p>
       : <p>Not connected: it reports no temperature.</p>}
     <Trend points={trend || []} />

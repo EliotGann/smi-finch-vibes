@@ -51,10 +51,10 @@ export default function SampleEditor({ sample, edit, close }) {
     <details>
       <summary>Saved position{md.past_positions?.length > 0 && ` and ${md.past_positions.length} earlier`}</summary>
       {opened.nominal?.frame === 'lab' && !opened.refined && <>
-        {['X', 'Y', 'Z'].map((label, i) => <label key={label}>Piezo {label} (µm)
+        {['X', 'Y', 'Z'].map((label, i) => <label key={label}>Fine stage {label} (µm)
           <input type="number" step="any" value={xyz[i]} onChange={(e) => setXYZ(xyz.map((v, j) => (j === i ? e.target.value : v)))} /></label>)}
         <button type="button" disabled={busy || xyz.some((v) => v === '' || !Number.isFinite(Number(v)))}
-          onClick={() => window.confirm(`Save piezo ${xyz.join(', ')} µm for ${opened.name}? Nothing moves.`)
+          onClick={() => window.confirm(`Save the fine stage (piezo) ${xyz.join(', ')} µm for ${opened.name}? Nothing moves.`)
             && send({ op: 'position', xyz: xyz.map(Number) })}>Save typed position</button>
       </>}
       {opened.refined && <p>From alignment: {place(opened.refined)} µm</p>}

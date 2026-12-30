@@ -151,7 +151,7 @@ export default function Samples({ bookmarks, request, enabled }) {
         </div>
         {editing && samples.some((s) => s.id === editing) && <SampleEditor key={editing} sample={samples.find((s) => s.id === editing)} edit={edit} close={() => setEditing(null)} />}
         <div className="sample-table"><table>
-          <thead><tr><th>Sample</th><th>Holder</th><th>Position</th><th title={scans ? 'Scans that carry this sample' : 'Log in to read data, in the Analysis window'}>Measured</th><th>Project</th>{everyone && <th>Proposal</th>}<th>Details</th>{columns.map((c) => <th key={c}>{c}</th>)}<th /></tr></thead>
+          <thead><tr><th>Sample</th><th title="The bar or holder that carries the sample">Holder</th><th title="Saved: the stage position that brings this sample into the beam">Position</th><th title={scans ? 'Scans that carry this sample' : 'Log in to read data, in the Analysis window'}>Measured</th><th>Project</th>{everyone && <th>Proposal</th>}<th>Details</th>{columns.map((c) => <th key={c}>{c}</th>)}<th /></tr></thead>
           <tbody>{rows.slice(0, limit).map((s, i) => <tr key={s.id} aria-selected={picked.has(s.id)} draggable={enabled && picked.has(s.id)}
             onMouseDown={(e) => e.shiftKey && e.preventDefault()} onClick={(e) => pick(e, s, i)}>
             <td><input type="checkbox" aria-label={`Choose ${s.name}`} checked={picked.has(s.id)} onChange={() => {}} /> <b>{s.name}</b></td>
@@ -170,7 +170,7 @@ export default function Samples({ bookmarks, request, enabled }) {
             await edit({ op: 'holder', name: newHolder });
             setNewHolder('');
           });
-        }}><b>Holders</b><input aria-label="Name of a new holder" placeholder="New holder" value={newHolder} maxLength={128} onChange={(e) => setNewHolder(e.target.value)} />
+        }}><b>Bars and holders</b><input aria-label="Name of a new holder" placeholder="New bar or holder" value={newHolder} maxLength={128} onChange={(e) => setNewHolder(e.target.value)} />
           <button disabled={!enabled || !newHolder.trim()}>Add holder</button></form>
         <ul className="holder-cards">{ownHolders.map((h) => <HolderCard key={h.id} holder={h} mounted={mounted} act={act} put={put} bookmarks={bookmarks}
           count={enabled ? chosen.filter((s) => s.holder_id !== h.id).length : 0} samples={samples.filter((s) => s.holder_id === h.id)}

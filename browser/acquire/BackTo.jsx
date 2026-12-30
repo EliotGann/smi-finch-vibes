@@ -1,7 +1,7 @@
 import React from 'react';
 import { apart } from './useBack';
 
-const NAMES = { piezo_x: 'X', piezo_y: 'Y', piezo_z: 'Z', stage_x: 'Huber X', stage_y: 'Huber Y', stage_z: 'Huber Z' };
+const NAMES = { piezo_x: 'X', piezo_y: 'Y', piezo_z: 'Z', stage_x: 'Coarse stage X', stage_y: 'Coarse stage Y', stage_z: 'Coarse stage Z' };
 const ago = (at) => { const m = Math.round((Date.now() - at) / 60000); return m < 1 ? 'just now' : m < 90 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
 
 // What changes by going back: the axes that differ from where the stage is now.

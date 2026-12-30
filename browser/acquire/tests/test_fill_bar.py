@@ -45,7 +45,7 @@ def test_the_huber_is_used_when_it_alone_differs():
 def test_positions_beyond_a_limit_are_named_and_not_ok():
     plan = propose([sample(0, 0.), sample(1, 2500.), *map(sample, range(2, 5))], limits=dict(piezo_x=(-1000., 6000.)))
     assert [r["ok"] for r in plan["rows"]] == [True, False, False] and plan["limits_known"]
-    assert "Piezo X 7500 µm is beyond the limit 6000" == plan["rows"][1]["why"]
+    assert "Fine stage X 7500 µm is beyond the limit 6000" == plan["rows"][1]["why"]
 
 
 @pytest.mark.parametrize("bar, kind", [([sample(0, 0.), sample(1)], {}), ([sample(0, 5.), sample(1, 5.), sample(2)], {}),
@@ -99,7 +99,7 @@ def test_next_sample_moves_the_piezo_by_the_spacing_and_refuses_beyond_the_limit
     acquire.get_camera = lambda: None
     sent = acquire.backend.controls.submit_named = AsyncMock(return_value=dict(state="accepted"))
     monkeypatch.setattr("acquire.service.read_limits", lambda camera: dict(piezo_x=(0., 1500.)))
-    with pytest.raises(Refused, match="Film 2: Piezo X 2000 µm is beyond"):
+    with pytest.raises(Refused, match="Film 2: Fine stage X 2000 µm is beyond"):
         asyncio.run(acquire.post("fill-bar", dict(holder_id=hid, next=True)))
     sent.assert_not_awaited()
     monkeypatch.setattr("acquire.service.read_limits", lambda camera: {})

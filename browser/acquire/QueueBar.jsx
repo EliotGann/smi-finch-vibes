@@ -49,13 +49,13 @@ export default function QueueBar({ state, status, navigate }) {
   return <div className={`queue-bar ${paused ? 'paused' : active ? 'running' : waits ? 'waiting' : ''}`} role="group" aria-label="Queue">
     <div className="queue-buttons">
       {paused ? <button className="primary" disabled={!can('resume')} onClick={() => send('resume', dim && `Continue without beam?\n\n${dim}`)}>Continue</button>
-        : active ? state.pause_pending ? <button disabled={!can('pause-immediate')} onClick={() => send('pause-immediate')}>Pause at once</button>
-          : <button disabled={!can('pause-deferred')} onClick={() => send('pause-deferred')}>Pause</button>
+        : active ? state.pause_pending ? <button disabled={!can('pause-immediate')} onClick={() => send('pause-immediate')} title="Pause now, in the middle of an image if need be">Pause at once</button>
+          : <button disabled={!can('pause-deferred')} title="Pause after the present image. Continue picks up from there" onClick={() => send('pause-deferred')}>Pause</button>
           : <button className={waits ? 'primary' : ''} disabled={!can('start')} onClick={() => (unlit ? setAsking(true) : send('start',
             `Start the queue now?\n\n${more}${waiting[0] ? `\nFirst: ${itemText(waiting[0])}` : ''}\n\nNew data goes to ${status?.proposal || 'an unknown proposal'}.`))}>Start</button>}
       {state.stop_pending ? <button disabled={!can('cancel-stop')} onClick={() => send('cancel-stop')}>Carry on instead</button>
-        : <button disabled={!can('stop-after')} onClick={() => send('stop-after')}>Stop after this</button>}
-      <button className="risky" disabled={!can('stop-plan')} onClick={() => send('stop-plan',
+        : <button disabled={!can('stop-after')} title="Finish the running scan, then do not start the next" onClick={() => send('stop-after')}>Stop after this</button>}
+      <button className="risky" title="Stop the running scan at once. Images already taken are kept" disabled={!can('stop-plan')} onClick={() => send('stop-plan',
         `Stop now?\n\n${name}\n\nImages taken so far are kept.${state.count ? ` What is waiting (${more}) stays in the queue and does not start by itself.` : ''}`)}>Stop now…</button>
       <button onClick={() => navigate('QueueServer')}>Show the queue</button>
       {!active && !waits && last?.run_uids?.[0] && last.outcome === 'completed' && <button className="primary" title="Shows the last scan in the Analysis window" onClick={() => openRun(last.run_uids[0])}>View scan</button>}
