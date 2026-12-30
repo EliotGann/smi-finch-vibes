@@ -87,7 +87,7 @@ export default function CompareIQ({ uids, rev }) {
     return {
       x: c.x,
       y,
-      name: `${c.label}${axis in axes ? ' · ' + axis + '=' + values[i] : ''}`,
+      name: `${c.label}${axis in axes ? ' · ' + axis + '=' + (Number.isFinite(values[i]) ? +values[i].toPrecision(7) : values[i]) : ''}`,
       mode: style,
       line: { color: values[i] == null ? 'gray' : `hsl(${240 * (1 - t)},70%,42%)` },
     };
@@ -99,7 +99,8 @@ export default function CompareIQ({ uids, rev }) {
   });
   return (
     <section>
-      <h3>Compare I(q)</h3>
+      <h3>Intensity at two q values</h3>
+      <p>Drag the two lines in the plot. To compare curves, use the page Compare I(q).</p>
       <Select label="Compare" options={['Frames', 'Selected scans']} value={mode} set={setMode} />
       {mode === 'Frames' && (
         <>
@@ -202,13 +203,14 @@ export default function CompareIQ({ uids, rev }) {
           />
           <Plot
             traces={[
-              { x: values, y: reference, name: 'Raw reference', mode: 'markers', yaxis: 'y2' },
-              { x: values, y: probes, name: norm ? 'Normalized probe' : 'Probe', mode: 'markers' },
+              { x: values, y: reference, name: 'Raw reference', mode: 'markers', yaxis: 'y2', marker: { color: '#105c78' } },
+              { x: values, y: probes, name: norm ? 'Normalized probe' : 'Probe', mode: 'markers', marker: { color: '#769e2d' } },
             ]}
             layout={{
               xaxis: { title: { text: axis } },
-              yaxis2: { overlaying: 'y', side: 'right' },
-              title: { text: 'Cursor intensities before waterfall offsets' },
+              yaxis: { title: { text: `Probe, at q ${Number(b).toPrecision(3)}` }, color: '#5a7a20' },
+              yaxis2: { overlaying: 'y', side: 'right', title: { text: `Reference, at q ${Number(a).toPrecision(3)}` }, color: '#105c78', exponentformat: 'power' },
+              margin: { t: 30, r: 75, b: 54, l: 75 },
             }}
           />
         </>

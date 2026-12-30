@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ErrorText, Plot, useData } from './ui';
 
 // I(q) of the picture on screen, once the scan has been processed, so that picture and curve are seen together.
-export default function FrameIq({ uid, index, rev, onGeometry }) {
+export default function FrameIq({ uid, index, rev, onGeometry, energy }) {
   const [asked, setAsked] = useState(index);
   useEffect(() => {
     const timer = setTimeout(() => setAsked(index), 250);
@@ -15,6 +15,6 @@ export default function FrameIq({ uid, index, rev, onGeometry }) {
   if (!result) return <p><small>Reading I(q) of this image…</small></p>;
   return <Plot
     traces={[{ x: result.q, y: result.intensity, type: 'scatter', mode: 'lines', line: { width: 1.6 } }]}
-    layout={{ height: 360, title: { text: `I(q) of image ${result.index + 1} of ${result.total}`, font: { size: 14 } }, xaxis: { type: 'log', title: { text: 'q (nm⁻¹)' } },
-      yaxis: { type: 'log', title: { text: 'Intensity (arbitrary units)' }, exponentformat: 'power' } }} />;
+    layout={{ height: 360, title: { text: `I(q) of image ${result.index + 1} of ${result.total}${Number.isFinite(energy) && result.index === index ? `, ${energy.toFixed(1)} eV` : ''}`, font: { size: 14 } }, xaxis: { type: 'log', title: { text: 'q (nm⁻¹)' } },
+      yaxis: { type: 'log', title: { text: `Intensity (${result.unit || 'arbitrary units'})` } } }} />;
 }

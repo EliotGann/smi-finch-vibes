@@ -187,6 +187,7 @@ export function Plot({ traces, layout, onClick, onBox, onView, onShapeEdit, fill
       ...(fill ? (size ? { width: size[0], height: size[1] } : {}) : { height: 400 }),
       autosize: true,
       ...layout,
+      yaxis: { exponentformat: 'power', ...layout?.yaxis }, // 10¹¹, not 100B
     };
     if (fill && size && layout.xaxis?.range && layout.yaxis?.range) {
       // Letterbox each tile rather than widening its shared pixel ranges.

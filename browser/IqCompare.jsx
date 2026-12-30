@@ -84,7 +84,7 @@ export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
     {ready.length > 0 && <div className="actions">
       {ready.some((u) => found.result[u].images > 1) && <label>Show <select value={mode} onChange={(e) => setMode(e.target.value)}>
         <option value="all">one curve for each scan</option>
-        {uids.length === 1 && <option value="each">each image of the scan</option>}
+        {uids.length === 1 && <option value="each">each image, or every 10th or so</option>}
         <option value="energies">curves at chosen energies</option></select></label>}
       {each && series.result?.total > 32 && <span className="actions">
         <label>Every <select value={every} onChange={(e) => { setEvery(+e.target.value); setFrom(0); }}>{[1, 2, 5, 10, 20, 50].map((n) => <option key={n} value={n}>{n === 1 ? 'image' : `${n}th image`}</option>)}</select></label>
@@ -107,7 +107,7 @@ export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
       <Plot traces={curves.map((c, i) => ({ x: c.x, y: c.y, name: c.label, type: 'scatter', mode: 'lines',
         opacity: c.fade || 1, line: { color: c.color || (each ? `hsl(${240 - (240 * i) / Math.max(1, curves.length - 1)}, 75%, 42%)` : COLORS[i % COLORS.length]), width: 1.6 } }))}
         layout={{ height: 560, showlegend: true, legend: { orientation: 'h', y: -0.16 }, xaxis: { type: log ? 'log' : 'linear', title: { text: 'q (nm⁻¹)' } },
-          yaxis: { type: log ? 'log' : 'linear', title: { text: `Intensity (arbitrary units${offset ? ', shifted' : ''}${empty ? `, minus ${factor} × #${known.get(background)?.scan_id ?? 'background'}` : ''})` }, exponentformat: 'power' } }} />
+          yaxis: { type: log ? 'log' : 'linear', title: { text: `Intensity (${series.result?.unit || (ready[0] && found.result[ready[0]].unit) || 'arbitrary units'}${offset ? ', shifted' : ''}${empty ? `, minus ${factor} × #${known.get(background)?.scan_id ?? 'background'}` : ''})` } } }} />
       <div className="actions">
         <button onClick={table}>Download table (CSV)</button>
         <button onClick={(e) => window.Plotly.downloadImage(e.currentTarget.closest('.iq-compare').querySelector('.js-plotly-plot'), { format: 'png', width: 1600, height: 1000, filename: 'iq' }).then(() => setSaved('Saved iq.png in the downloads of this browser.'))}>Download picture (PNG)</button>

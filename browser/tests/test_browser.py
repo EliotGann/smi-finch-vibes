@@ -840,7 +840,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             click('Horizontal')
             until(lambda: js('''return document.querySelector('.profile-plot .js-plotly-plot')?.wrappedJSObject.data?.[0]?.x.length===150'''))
             click("Compare I(q) curves")
-            until(lambda: contains("Cursor intensities before waterfall offsets"))
+            until(lambda: contains("Intensity at two q values"))
             assert js(
                 'return [...document.querySelectorAll("select")].some(el=>el.value==="Frames")'
             )

@@ -323,7 +323,7 @@ function Catalog({ known, search, setSearch, uids, select, locked, rev, session,
           known={known}
           filters={search.filters}
           counted={Boolean(proposal)}
-          widen={proposal && cycle ? widen : null}
+          widen={cycle && (proposal || search.filters.some((f) => f[0] === 'scan')) ? widen : null}
           uids={uids}
           select={select}
           locked={locked}

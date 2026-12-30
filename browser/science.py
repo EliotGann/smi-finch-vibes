@@ -350,6 +350,12 @@ def roi_stack_histogram(read, n, uid, stream, field, roi, cancel, progress):
 NEW_SMI_TILED = hasattr(smi_tiled, "export_profiles")
 
 
+def intensity_unit(params):
+    """What a value of I(q) means: a mean over pixels for one image, not divided by exposure, beam or transmission."""
+    grazing = (params or {}).get("geometry") == "grazing" or (params or {}).get("solid_angle_correction") is False
+    return "counts per pixel, per image" if grazing else "counts per steradian, per image"
+
+
 def reduction(uid, geometry, settings, progress, client=None):
     # Only analysis options are accepted: connection, cache paths, output stores,
     # progress and UID belong to the workstation, not the browser request.
@@ -829,7 +835,9 @@ def export_zip(
             if settings.get("auto_names"):
                 basename = names["suggested_basename"] or "collection"
                 labels = [s or uid for s, uid in zip(names["suggested_labels"], uids)]
-            labels = labels or uids
+            if not labels:
+                labels = [f"{s.get('scan_id', 'scan')}_{re.sub(r'[{].*', '', str(s.get('sample_name') or '')).strip('_ ')[:40]}".rstrip("_")
+                          for s in (md.get("start", {}) for md in records)]
             if len(labels) != len(uids):
                 raise ValueError("Provide one label per scan")
             safe_labels = [re.sub(r"[^\w.-]", "_", label) for label in labels]

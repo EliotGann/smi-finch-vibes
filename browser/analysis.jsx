@@ -708,6 +708,9 @@ export function Explore({
           />
         </label>
       )}
+      {!grid && Number.isFinite(columns?.energy_energy?.[frame]) && (
+        <b title="Photon energy of this image">{columns.energy_energy[frame].toFixed(1)} eV</b>
+      )}
       {!grid && !live && !reported.rgb && (
         <div className="actions">
           <Select
@@ -968,7 +971,7 @@ export function Explore({
           </div>
         ))}
       </div>
-      {alone && <FrameIq uid={uids[0]} index={frame} rev={rev} onGeometry={setGeometry} />}
+      {alone && <FrameIq uid={uids[0]} index={frame} energy={+columns?.energy_energy?.[frame]} rev={rev} onGeometry={setGeometry} />}
       </div>
       {!grid && (
         <div className="image-overlay" hidden={!overlay}>
@@ -1794,7 +1797,7 @@ function ResultPlots({ data, frames, onBand, settings, source }) {
             traces={traces}
             layout={{
               xaxis: { type: logX ? 'log' : 'linear', title: { text: 'q (nm⁻¹)' } },
-              yaxis: { type: logY ? 'log' : 'linear', title: { text: `I(q) × q^${power}` } },
+              yaxis: { type: logY ? 'log' : 'linear', title: { text: power ? `I(q) × q^${power}` : 'I(q)' } },
             }}
           />
         </>
@@ -1977,7 +1980,7 @@ export function Export({ uids, stream, collection = false, labels, notify, reduc
     'processed_qchi',
     'peakfit',
   ];
-  const [oneGrid, setOneGrid] = useState(false);
+  const [oneGrid, setOneGrid] = useState(false), [saved, setSaved] = useState('');
   const [autoNames, setAutoNames] = useState(false),
     [peakParam, setPeakParam] = useState('area');
   const output = {
@@ -2024,9 +2027,11 @@ export function Export({ uids, stream, collection = false, labels, notify, reduc
   }
   async function save() {
     setBusy(true);
+    setSaved('');
     try {
       const blob = await request(collection ? 'collection-export' : 'export', args);
       download(blob, 'smi-scans.zip');
+      setSaved(`Saved smi-scans.zip (${(blob.size / 1e6).toFixed(1)} MB) in the downloads of this browser.`);
     } catch (e) {
       notify(e.message);
     } finally {
@@ -2103,6 +2108,7 @@ export function Export({ uids, stream, collection = false, labels, notify, reduc
           <button disabled={busy || !formats.length || !uids.length} onClick={save}>
             {busy ? 'Preparing…' : 'Download ZIP'}
           </button>
+          {saved && <small role="status">{saved}</small>}
         </>
       )}
       <details>
