@@ -28,6 +28,7 @@ from smi_browser.calibrate import (
 from smi_browser.calibrants import load_calibrants
 from smi_browser.export import export_scan, export_collection, parse_name_parts
 from smi_browser import nsls2api
+import smi_tiled
 from smi_tiled import reduce_smi_combined, reduce_smi_gi
 from smi_tiled.derived.linecuts import LineCutSpec
 from smi_tiled.derived.peakfit import PeakDef
@@ -345,7 +346,11 @@ def roi_stack_histogram(read, n, uid, stream, field, roi, cancel, progress):
                 histogram=dict(x=(edges[:-1]+edges[1:])/2, y=bins))
 
 
-def reduction(uid, geometry, settings, progress):
+# Since smi-tiled can use Finch's login it also splits pixels by itself and can put scans on one grid.
+NEW_SMI_TILED = hasattr(smi_tiled, "export_profiles")
+
+
+def reduction(uid, geometry, settings, progress, client=None):
     # Only analysis options are accepted: connection, cache paths, output stores,
     # progress and UID belong to the workstation, not the browser request.
     common = {
@@ -391,6 +396,9 @@ def reduction(uid, geometry, settings, progress):
     ):
         if k in params and not isinstance(params[k], dict):
             raise ValueError(f"{k} must be a JSON object")
+    split = params.get("pixel_splitting", 1)
+    if not (split == "auto" and NEW_SMI_TILED and geometry == "transmission") and (type(split) is not int or not 1 <= split <= 8):
+        raise ValueError("pixel_splitting must be 1–8")
     for k in ("n_q", "n_chi", "n_qxy", "n_qz"):
         if k in params and (type(params[k]) is not int or not 2 <= params[k] <= 8192):
             raise ValueError(f"{k} must be 2–8192")
@@ -403,10 +411,14 @@ def reduction(uid, geometry, settings, progress):
     elif geometry == "transmission":
         fn = reduce_smi_combined
         params.setdefault("n_q", 3000)
+        if NEW_SMI_TILED:
+            params.setdefault("pixel_splitting", "auto")  # no gaps between pixels wider than a bin
+            params.update(populate_disk_cache=False, image_cache_path=None)  # reading again is faster than keeping
     else:
         raise ValueError("Unknown geometry")
     return fn(
-        uid=uid, tiled_uri=tb.TILED_URI, catalog=tb.CATALOG, progress=progress, **params
+        uid=uid, tiled_uri=tb.TILED_URI, catalog=tb.CATALOG, progress=progress,
+        **({"client": client} if client is not None and NEW_SMI_TILED else {}), **params
     )
 
 
@@ -781,16 +793,19 @@ def export_zip(
                 raise ValueError(
                     "A collection export requires a transmission I(q) for each scan"
                 )
-            if any(
+            one_grid = settings.get("common_grid") is True
+            if one_grid and not NEW_SMI_TILED:
+                raise ValueError("One q grid for all scans needs a newer smi-tiled")
+            if not one_grid and any(
                 not np.array_equal(
                     result.merged_iq.q.values, pairs[0][1].merged_iq.q.values
                 )
                 for _, result in pairs[1:]
             ):
                 raise ValueError(
-                    "Combined export needs a common q grid. Export individual collection members instead."
+                    "These scans have different q values. Tick “One q grid for all scans”, or export them one by one."
                 )
-            if "h5" in formats:
+            if "h5" in formats and not one_grid:
                 reference = pairs[0][1].merged_qchi
                 if reference is None or any(
                     result.merged_qchi is None
@@ -824,15 +839,19 @@ def export_zip(
                 else label
                 for label, safe, uid in zip(labels, safe_labels, uids)
             ]
-            export_collection(
-                out_dir=root,
-                results=pairs,
-                scan_labels=labels,
-                basename=basename,
-                formats=formats,
-                metadata_list=records,
-                params_list=[results[k][1] for k in uids],
-            )
+            if one_grid:
+                smi_tiled.export_profiles({label: result.merged_iq for label, (_, result) in zip(labels, pairs)},
+                                          root / f"{basename}_one_q_grid.dat", common_grid=True)
+            else:
+                export_collection(
+                    out_dir=root,
+                    results=pairs,
+                    scan_labels=labels,
+                    basename=basename,
+                    formats=formats,
+                    metadata_list=records,
+                    params_list=[results[k][1] for k in uids],
+                )
         else:
             for index, uid in enumerate(uids):
                 if index:

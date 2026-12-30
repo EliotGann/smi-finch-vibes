@@ -1345,6 +1345,8 @@ function StandardProcess({
         {settings && (
           <>
             <p>Blank values use backend defaults.</p>
+            {geometry === 'transmission' && <label title="Pixels wider than a step in q or angle are shared between steps. Without this, the maps and I(q) have gaps near the beam and between modules.">
+              <input type="checkbox" checked={settings.pixel_splitting !== 1} onChange={(e) => setOption('pixel_splitting', e.target.checked ? undefined : 1)} /> Fill gaps between pixels</label>}
             <GeometryOptions
               settings={settings}
               geometry={geometry}
@@ -1354,7 +1356,7 @@ function StandardProcess({
             {[
               'dezinger_threshold',
               'dezinger_kernel',
-              'pixel_splitting',
+              ...(geometry === 'grazing' ? ['pixel_splitting'] : []),
               'waxs_beam_col_per_arc_deg',
               ...(geometry === 'grazing'
                 ? ['incident_angle_deg', 'theta_offset', 'beamstop_max_abs_arc_deg']
@@ -1975,11 +1977,13 @@ export function Export({ uids, stream, collection = false, labels, notify, reduc
     'processed_qchi',
     'peakfit',
   ];
+  const [oneGrid, setOneGrid] = useState(false);
   const [autoNames, setAutoNames] = useState(false),
     [peakParam, setPeakParam] = useState('area');
   const output = {
     basename,
     auto_names: autoNames,
+    ...(collection && oneGrid ? { common_grid: true } : {}),
     peak_param: peakParam,
     frame_fields: fields
       .split(',')
@@ -2036,7 +2040,10 @@ export function Export({ uids, stream, collection = false, labels, notify, reduc
       <label>
         Filename prefix <input value={basename} onChange={(e) => setBasename(e.target.value)} />
       </label>
-      {collection && (
+      {collection && (<>
+        <label title="Scans at different energies or detector distances have different q values. One text table: each scan keeps its own range, and nothing is added outside it.">
+          <input type="checkbox" checked={oneGrid} onChange={(e) => setOneGrid(e.target.checked)} /> One q grid for all scans (a text table instead of the formats below)
+        </label>
         <label>
           <input
             type="checkbox"
@@ -2045,7 +2052,7 @@ export function Export({ uids, stream, collection = false, labels, notify, reduc
           />
           Use shared sample name parts for basename and distinct parts for scan labels
         </label>
-      )}
+      </>)}
       {formats.includes('png_peaks') && (
         <Select
           label="Peak plot quantity"

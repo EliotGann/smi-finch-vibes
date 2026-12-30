@@ -1,13 +1,16 @@
 import io
 import sys
 import time
+from types import SimpleNamespace
 from zipfile import ZipFile
 
 import h5py
 import numpy as np
+import xarray as xr
 import pytest
 from fastapi.testclient import TestClient
 
+import science as sci
 from examples import fixture_app
 
 
@@ -461,10 +464,10 @@ def test_backend_and_post_reduction_analysis(workstation, monkeypatch):
     ids = ["fixture-a", "fixture-b"]
     standard_reduce = ws.backend.reduce
 
-    def flaky(uid, *args):
+    def flaky(uid, *args, **more):
         if uid == ids[1]:
             raise ValueError("Missing detector")
-        return standard_reduce(uid, *args)
+        return standard_reduce(uid, *args, **more)
 
     monkeypatch.setattr(ws.backend, "reduce", flaky)
     call("reduce", uids=ids, geometry="transmission", settings={})
@@ -521,3 +524,39 @@ def test_catalog_hierarchy(workstation, monkeypatch):
     assert call("projects", session="pass-123", cycle="fixture") == [
         dict(value="film", count=2)
     ]
+
+
+@pytest.mark.skipif(not sci.NEW_SMI_TILED, reason="needs a newer smi-tiled")
+def test_scans_with_different_q_go_on_one_grid(tmp_path, monkeypatch):
+    def scan(q):
+        q = np.asarray(q, float)
+        return SimpleNamespace(merged_iq=xr.Dataset({"I": ("q", q + 1)}, coords={"q": q}), merged_qchi=None)
+    results = {"a": (scan([1, 2, 3]), {}), "b": (scan([2, 3, 4, 5]), {})}
+    catalog = {uid: SimpleNamespace(metadata={"start": {"sample_name": uid}}) for uid in results}
+
+    target = tmp_path / "out.zip"
+
+    def export(**settings):
+        sci.export_zip(target, catalog, list(results), "primary", results, ["dat"], collection=True, settings=settings)
+    with pytest.raises(ValueError, match="different q"):
+        export()
+    export(common_grid=True)
+    with ZipFile(target) as z:
+        name = next(n for n in z.namelist() if n.endswith("one_q_grid.dat"))
+        table = np.genfromtxt(io.BytesIO(z.read(name)))
+    assert list(table[:, 0]) == [1, 2, 3, 4, 5]
+    assert np.isnan(table[3:, 1]).all() and np.isnan(table[0, 2]) and table[4, 2] == 6
+
+
+def test_gap_filling_is_the_default_and_can_be_switched_off(monkeypatch):
+    seen = []
+    monkeypatch.setattr(sci, "reduce_smi_combined", lambda **k: seen.append(k))
+    sci.reduction("u", "transmission", {}, None, client="mine")
+    sci.reduction("u", "transmission", {"pixel_splitting": 1}, None)
+    if sci.NEW_SMI_TILED:
+        assert seen[0]["pixel_splitting"] == "auto" and seen[0]["client"] == "mine" and seen[1]["pixel_splitting"] == 1
+    else:
+        assert "pixel_splitting" not in seen[0] and "client" not in seen[0]
+    for bad in (0, 9, "yes"):
+        with pytest.raises(ValueError):
+            sci.reduction("u", "transmission", {"pixel_splitting": bad}, None)

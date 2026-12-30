@@ -44,6 +44,8 @@ def reduce(runs, technique, settings, catalog, progress=None):
             raise ValueError('Use zero-based frames [first, exclusive stop]')
         params['frames'] = slice(first, stop)
     for key, maximum in [('n_q', 8192), ('n_chi', 4096), ('n_qxy', 4096), ('n_qz', 4096), ('pixel_splitting', 8)]:
+        if key == 'pixel_splitting' and technique == 'transmission' and params.get(key) == 'auto':
+            continue
         if key in params and (type(params[key]) is not int or not 1 <= params[key] <= maximum):
             raise ValueError(f'{key} must be an integer from 1 to {maximum}')
     if 'q_edges' in params and not 2 <= len(params['q_edges']) <= 8193:

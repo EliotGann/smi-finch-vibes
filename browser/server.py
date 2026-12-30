@@ -620,7 +620,7 @@ class Workstation:
                         continue
                     try:
                         result = self.backend.reduce(
-                            uid, data["geometry"], data["settings"], progress
+                            uid, data["geometry"], data["settings"], progress, client=self.cat()
                         )
                     except CancelledError:
                         raise
