@@ -10,7 +10,7 @@ export default function SampleRuns({ sample }) {
   const rows = found.result?.rows || [];
   return <section className="sample-runs" aria-label={`Scans of ${sample.name}`}>
     <h4>Scans of this sample</h4>
-    {found.error && <small>Sign in to Tiled in the Analysis window to list scans. {found.error}</small>}
+    {found.error && <small>To list scans, log in to read data in the Analysis window. {found.error}</small>}
     {!found.error && !found.result && <small>Looking for scans…</small>}
     {found.result && !rows.length && <small>No scans found.</small>}
     {none && rows.length > 0 && <small>Matched by name only, so these may be another sample.</small>}

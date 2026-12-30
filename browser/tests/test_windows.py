@@ -324,7 +324,8 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             until(lambda: js("return !document.querySelector('.axis-pair button').disabled"))
             # The data collection login: commissioning is for staff and alone; the code comes from the command.
             js("document.querySelector('.status-item [aria-label^=Proposal]').click()")
-            press("Log in to choose proposals…")
+            press("Log in to take data…")
+            assert not js("return !!document.querySelector('.reading-login')")  # that login is for Analysis
             until(lambda: shows("Logged in: someone"))
             assert shows("staff must post the SAF of each experiment") and shows("does not mean that it is posted")
             press("Use 654321", "staff must post the SAF")
@@ -359,6 +360,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             popup = until(lambda: next(iter(set(firefox("GetWindowHandles", {})) - before), None))
             firefox("SwitchToWindow", {"handle": popup})
             until(lambda: shows("ABCD-1234") and js("return document.activeElement.textContent") == "Copy code and continue")
+            assert shows("Data taking login")
             shot("login-popup")
             firefox("PerformActions", {"actions": [{"type": "key", "id": "keys", "actions": [
                 {"type": "keyDown", "value": "\ue007"}, {"type": "keyUp", "value": "\ue007"}]}]})

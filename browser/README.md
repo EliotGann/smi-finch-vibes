@@ -34,9 +34,10 @@ pixi run local-browser
 Open <http://127.0.0.1:5017/browser>. A browser on the same computer and account unlocks by itself
 (`local_account.py`). The workstation password stays the
 same after a restart (`--new-password` replaces it), so open windows keep working. It keeps other
-accounts on the same computer from controlling the beamline through this port. Use **Microsoft sign-in** for Tiled if your usual
-cached Tiled session has expired. **Lock workstation** clears the local browser
-key; **Tiled logout** explicitly clears the user's cached Tiled session. Stop
+accounts on the same computer from controlling the beamline through this port. There are two separate Microsoft logins, and neither does the other's job (`signIn.js`): the **data
+reading login** in Analysis reads scans and results from Tiled and is kept on this computer until **Log out of
+data reading**; the **data taking login** in Control says who takes data, for which proposals.
+**Lock workstation** clears the local browser key. Stop
 the process with Ctrl-C. `--port` changes the loopback port.
 
 The root task prepares dependencies and builds the frontend as needed. Use a
@@ -75,7 +76,7 @@ selects it in Control. It does not matter how a window was opened: middle-click 
 one that is already unlocked. They must be in the same browser. If no window shows the other side,
 opening a scan opens one.
 
-- **Status bar** (`StatusBar.jsx`, `acquire/beamline_status.py`): read-only. A reading that is missing
+- **Status bar** (`StatusBar.jsx`, `acquire/beamline_status.py`), in Control: read-only. A reading that is missing
   shows as unknown, never as a safe state. Click an item for details.
 - **Staff tools** adds worker open/close, autostart, reload, manual plan entry and settings for 30
   minutes. It guards against accidents only; the server does not enforce it.
@@ -97,7 +98,7 @@ opening a scan opens one.
   controls. Closing the shutter during a scan asks whether to stop the scan now or pause it after the
   present step; it closes even if the scan cannot be stopped. Pump and vent run at once on an idle
   queue, or join the queue followed by `queue_stop`.
-- **Log in to choose proposals** (`acquire/login.py`, in the proposal drop-down of the status bar) runs the profile's own
+- **Log in to take data** (`acquire/login.py`, in the proposal drop-down of the status bar) runs the profile's own
   `sync-experiment` and shows its Microsoft link and code. Choose every proposal for the night from this cycle's SMI
   list (search by number, title, PI or team), or type a number; the first becomes active. Commissioning proposals show with **Staff tools** on and can only
   be used alone. It is refused while a scan runs or the queue would start one. Finch finds the profile through

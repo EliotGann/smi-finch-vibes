@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { DerivedLogbook } from './logbook';
 import { findKey, onRequest, onUnlock, shareUnlock, openRun, openWindow, role, setShowing, showSample } from './windows';
+import ReadingLogin from './ReadingLogin';
 import { useStaff } from './staff';
 import { CatalogActivity, ErrorText, request, Select, Table, Tree, useData, useLive } from './ui';
 import { Baselines, Collection, Explore, Export, TiledExport, Published, Primary, Process } from './analysis';
@@ -689,7 +690,8 @@ function Workspace({ lock }) {
     try {
       const value = await request(action, args);
       if (action === 'login') setChallenge(value);
-      setJob({ state: 'running', label: action });
+      setJob({ state: 'running', label: action === 'login' ? 'Sign in' : action });
+      return true;
     } catch (e) {
       notify(e.message);
     }
@@ -759,35 +761,19 @@ function Workspace({ lock }) {
                 {inspect ? 'Hide' : 'Show'} inspector
               </button>
               </>}
-              {session.result && !session.result.user && !challenge && (
-                <>
-                  <span>Tiled sign-in required</span>
-                  <button disabled={job?.state === 'running'} onClick={() => start('login', {})}>
-                    Microsoft sign-in
-                  </button>
-                </>
-              )}
+              {!control && <ReadingLogin user={session.result?.user} loading={session.loading} challenge={challenge} job={job}
+                start={() => start('login', {})} cancel={() => request('cancel').catch((e) => notify(e.message))}
+                logout={async () => {
+                  try {
+                    await request('logout');
+                    reset();
+                  } catch (e) {
+                    notify(e.message);
+                  }
+                }} />}
               <details className="account">
                 <summary>Session</summary>
                 <div>
-                  {session.result?.user && (
-                    <>
-                      <span>{session.result.user}</span>
-                      <button
-                        disabled={job?.state === 'running'}
-                        onClick={async () => {
-                          try {
-                            await request('logout');
-                            reset();
-                          } catch (e) {
-                            notify(e.message);
-                          }
-                        }}
-                      >
-                        Tiled logout
-                      </button>
-                    </>
-                  )}
                   <button onClick={lock}>Lock workstation</button>
                 </div>
               </details>
@@ -804,18 +790,9 @@ function Workspace({ lock }) {
           </>
         }
       />
-      {BEAMLINE_BUILD && <StatusBar navigate={role === 'analysis' ? null : changePage} staff={staff} />}
+      {BEAMLINE_BUILD && control && <StatusBar navigate={changePage} staff={staff} />}
       <CatalogActivity />
-      {challenge && (
-        <p>
-          Enter <b>{challenge.code}</b> at{' '}
-          <a target="_blank" rel="noreferrer" href={challenge.url}>
-            Microsoft sign-in
-          </a>
-          .
-        </p>
-      )}
-      {job && (
+      {job && job.label !== 'Sign in' && (
         <div className="job-status" role="status">
           <strong>
             {job.label}: {job.state}

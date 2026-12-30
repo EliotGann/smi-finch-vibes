@@ -1007,6 +1007,14 @@ main:has(> .qserver-frame:not([hidden])) {
 .login-named .scan span { white-space: normal; }
 .login-named strong { color: #318344; }
 .login-named li > small, .proposal-more { flex-basis: 100%; }
+.login-panel h2, .reading-login h2 { margin: 0 0 .2rem; }
+.login-panel { border-top: .3rem solid #e0a100; }
+.reading-login { position: relative; }
+.reading-login > button { font-weight: 500; }
+.reading-login > .needed { background: #ffd84d; border-color: #ffd84d; color: #263b45; font-weight: 700; }
+.reading-login > section { position: absolute; top: calc(100% + .3rem); right: 0; z-index: 20; box-sizing: border-box; width: min(27rem, 90vw); padding: .8rem; color: #263b45; background: white; border: 1px solid #aebfc6; border-top: .3rem solid #2574b3; box-shadow: 0 3px 12px #163b4b55; }
+.reading-login p { margin: .4rem 0; }
+.reading-login .primary { background: #105c78; color: white; }
 .saf { color: #8a4600; }
 .saf.ok { color: #318344; }
 .login-panel .saf-reminder { padding: .4rem .6rem; border-left: .4rem solid #e0a100; background: #fff8e1; color: #263b45; }

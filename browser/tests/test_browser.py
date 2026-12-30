@@ -538,7 +538,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             assert immediate_items[-1]['name'] == 'load_sample' and immediate_items[-1]['args'] == ['h','s',1.,10]
             click('Analysis')
             click('Explore')
-            assert not contains("Microsoft sign-in") and not contains("Tiled logout")
+            assert contains("Reading data as offline-operator") and not contains("mA")  # no beamline status in Analysis
             assert js("""return document.querySelector('header .workspace-modes [aria-current]').textContent==='Analysis'
                 && document.querySelectorAll('.page-rail button svg').length===5
                 && document.querySelector('.workspace-modes a').textContent.trim()==='Control'

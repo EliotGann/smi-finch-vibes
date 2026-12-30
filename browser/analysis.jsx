@@ -1837,7 +1837,7 @@ export function Published({ uid, revisions, signedIn }) {
   const rows = revisions.result || [];
   const id = row => [...row.group, row.revision].join('/');
   const selected = rows.find(row => id(row) === choice) || rows[0];
-  if (!signedIn) return <p>Sign in to Tiled to browse published reductions.</p>;
+  if (!signedIn) return <p>Log in to read data (top right) to browse published reductions.</p>;
   if (!selected) return revisions.error ? <ErrorText value={revisions.error} /> :
     <p>{revisions.loading ? 'Checking smi/processed…' : 'No published reduction for this scan.'}</p>;
   return <>
