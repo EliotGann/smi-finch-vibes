@@ -68,15 +68,20 @@ class Beamline:
         login = self.service.login
 
         async def choices():
-            return dict(cycle="2026-3", commissioning=[dict(id="444444", title="New detector")],
-                        proposals=[dict(id="111111", title="Solar cells"), dict(id="222222", title="Block copolymers")])
+            return dict(cycle="2026-3", commissioning=[dict(id="444444", title="New detector")], proposals=[
+                dict(id="111111", title="Solar cells: a rather long title that needs more than one line in the list of proposals", pi="Cy Fox", team=[], safs=[], saf_ok=False),
+                dict(id="222222", title="Block copolymers", pi="Ann Lee", team=["Bo Ek"], safs=[{}], saf_ok=True)])
+
+        async def details(number):
+            return dict(id=number, title="Quantum dots", pi="Ann Lee", team=["Bo Ek"], type="General User", cycles=["2026-3"], locked=False,
+                        safs=[dict(id="9", status="approved", here=True)], saf_ok=True, folders=["/nsls2/data/pass-654321"])
 
         def sign_in(numbers=None):
             self.logins.append(numbers)
             login.state = dict(state="waiting", url="https://login.microsoft.com/device", code="ABCD-1234", message="")
-        login.choices, login.start = choices, sign_in
+        login.choices, login.start, login.details = choices, sign_in, details
         self.service.store = SimpleNamespace(read=lambda db, *keys: [
-            {"data_session": "pass-123", "username": "someone"}.get(k) for k in keys])
+            {"data_session": "pass-123", "username": "someone", "data_sessions_authorized": ["pass-123", "pass-654321"]}.get(k) for k in keys])
         self.shutter = "closed"
         self.service.get_camera = lambda: self
         self.epics_cfg = SimpleNamespace(camera_prefix="side:")
@@ -317,16 +322,18 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             assert beamline.sent[-1]["name"] == "move_piezo_xz"
             assert beamline.sent[-1]["args"] == pytest.approx([1200, 5000, 2, 42], abs=0.5)
             until(lambda: js("return !document.querySelector('.axis-pair button').disabled"))
-            js("document.querySelector('.status-item [aria-label^=Proposal]').click()")
-            fill("New proposal number", "654321")
-            press("Switch proposal", "from pass-123 to 654321")
-            until(lambda: beamline.posted and beamline.posted[-1] == "proposal_swap")
-            js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
-
             # The data collection login: commissioning is for staff and alone; the code comes from the command.
             js("document.querySelector('.status-item [aria-label^=Proposal]').click()")
             press("Log in to choose proposals…")
             until(lambda: shows("Logged in: someone"))
+            press("Use 654321", "Send new data to 654321")
+            until(lambda: beamline.posted and beamline.posted[-1] == "proposal_swap")
+            js("[...document.querySelectorAll('.login-named .scan')].find(b => b.textContent.includes('654321')).click()")
+            until(lambda: shows("Ann Lee") and shows("/nsls2/data/pass-654321") and shows("9 approved"))
+            shot("proposal-details")
+            fill("Find a proposal", "lee copol")
+            until(lambda: js("return document.querySelectorAll('.login-list li label').length") == 1)
+            fill("Find a proposal", "")
             until(lambda: js("return document.querySelectorAll('.login-list li label').length") == 2)
             tick = """[...document.querySelectorAll('.login-panel label')].find(l => l.textContent.includes(arguments[0])).querySelector('input').click()"""
             js(tick, "Commissioning (one")

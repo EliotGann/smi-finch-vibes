@@ -36,6 +36,21 @@ def environment():
     return dict(env, PYTHONUNBUFFERED="1", BROWSER="true")
 
 
+def card(record):
+    """What to show of a proposal. E-mail addresses and BNL numbers in the record are left out."""
+    def name(user):
+        return f"{user.get('first_name') or ''} {user.get('last_name') or ''}".strip() or user.get("username") or ""
+
+    users = record.get("users") or []
+    safs = [dict(id=s.get("saf_id"), status=(s.get("status") or "unknown").lower(), here=BEAMLINE in (s.get("instruments") or []))
+            for s in record.get("safs") or []]
+    return dict(
+        id=str(record["proposal_id"]), title=record.get("title") or "", type=record.get("type") or "",
+        pi=", ".join(name(u) for u in users if u.get("is_pi")), team=[name(u) for u in users if not u.get("is_pi")],
+        safs=safs, saf_ok=any(s["here"] and s["status"] == "approved" for s in safs),
+        cycles=record.get("cycles") or [], locked=bool(record.get("locked")))
+
+
 class Login:
     def __init__(self, transport=None):
         self.transport = transport
@@ -60,13 +75,33 @@ class Login:
                     get(f"proposals/commissioning?beamline={tla}"))
                 cycle = current["cycle"]
                 valid = set((await get(f"facility/nsls2/cycle/{cycle}/proposals"))["proposals"])
-            special = set(special["commissioning_proposals"])
-            rows = [dict(id=p["proposal_id"], title=p.get("title") or "") for p in recent["proposals"]]
-            unlisted = [dict(id=n, title="") for n in sorted(special - {r["id"] for r in rows})]
-            self.options = dict(cycle=cycle, proposals=[r for r in rows if r["id"] in valid and r["id"] not in special],
-                                commissioning=[r for r in rows if r["id"] in special] + unlisted)
+                special = set(special["commissioning_proposals"])
+                titles = {p["proposal_id"]: p.get("title") or "" for p in recent["proposals"]}
+                wanted = [n for n in titles if n in valid or n in special] + sorted(special - set(titles))
+                slots = asyncio.Semaphore(8)
+
+                async def one(number):
+                    async with slots:
+                        try:
+                            return card((await get(f"proposal/{number}"))["proposal"])
+                        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+                            return dict(id=number, title=titles.get(number, ""))  # still good enough to choose
+                rows = await asyncio.gather(*map(one, wanted))
+            self.options = dict(cycle=cycle, proposals=[r for r in rows if r["id"] not in special],
+                                commissioning=[r for r in rows if r["id"] in special])
             self.options_at = time.monotonic()
         return self.options
+
+    async def details(self, number):
+        """One proposal in full, with its data folders at this beamline, newest first."""
+        if not re.fullmatch(r"\d{6}", number):
+            raise ValueError("Not a proposal number")
+        async with httpx.AsyncClient(base_url=API, timeout=15, transport=self.transport) as client:
+            record, folders = await asyncio.gather(client.get(f"proposal/{number}"), client.get(f"proposal/{number}/directories"))
+        found = card(record.raise_for_status().json()["proposal"])
+        listed = folders.json().get("directories") or [] if folders.is_success else []
+        return dict(found, folders=[d["path"] for d in sorted(
+            (d for d in listed if d.get("beamline") == BEAMLINE), key=lambda d: d.get("cycle") or "", reverse=True)])
 
     def start(self, numbers=None):
         """Log in for these proposals, the first one active, or log out without any."""
@@ -103,7 +138,7 @@ class Login:
                 error = re.sub(r"^[\w.]*(Error|Exception): ", "", lines[-1]) if lines else "it printed nothing"
                 self.finish("failed", f"Not {'logged in' if login else 'logged out'}: {error}")
             else:
-                self.finish("done", done)
+                self.finish("done", done.rstrip("."))
         except TimeoutError:
             self.stop()
             self.finish("failed", "The code ran out before anyone signed in. The previous login is unchanged")

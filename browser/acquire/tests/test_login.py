@@ -21,8 +21,20 @@ echo "Activated experiment with data session pass-222222 by someone."
 """
 
 
+def record(number):
+    return dict(proposal_id=number, title=f"T{number}", type="General User", cycles=["2026-3"], instruments=["SMI"],
+                users=[dict(first_name="Ann", last_name="Lee", is_pi=True, email="a@b.c", bnl_id="1"), dict(first_name="Bo", last_name="Ek")],
+                safs=[dict(saf_id="9", status="APPROVED", instruments=["CMS" if number == "222222" else "SMI"])])
+
+
 def api(request):
     path = request.url.path.removeprefix("/v1/")
+    if path.endswith("/directories"):
+        return httpx.Response(200, json=dict(directories=[
+            dict(path="/old/2026-2", beamline="SMI", cycle="2026-2"), dict(path="/new/2026-3", beamline="SMI", cycle="2026-3"), dict(path="/x", beamline="CMS")]))
+    if path.startswith("proposal/"):
+        number = path.split("/")[1]
+        return httpx.Response(500) if number == "555555" else httpx.Response(200, json=dict(proposal=record(number)))
     rows = [dict(proposal_id=n, title=f"T{n}") for n in ("111111", "222222", "333333", "444444")]
     return httpx.Response(200, json={
         "proposals/recent/1000": dict(proposals=rows), "facility/nsls2/cycles/current": dict(cycle="2026-3"),
@@ -52,7 +64,18 @@ async def reach(login, state):
 def test_the_list_has_this_cycle_and_commissioning_apart():
     choices = asyncio.run(Login(httpx.MockTransport(api)).choices())
     assert [p["id"] for p in choices["proposals"]] == ["111111", "222222"]
-    assert choices["commissioning"] == [dict(id="444444", title="T444444"), dict(id="555555", title="")]
+    assert [p["id"] for p in choices["commissioning"]] == ["444444", "555555"]
+    assert choices["commissioning"][1] == dict(id="555555", title="")  # its record could not be read
+    first, second = choices["proposals"]
+    assert (first["pi"], first["team"], first["saf_ok"], second["saf_ok"]) == ("Ann Lee", ["Bo Ek"], True, False)
+    assert "a@b.c" not in str(choices)
+
+
+def test_details_have_the_data_folders_of_this_beamline():
+    login = Login(httpx.MockTransport(api))
+    assert asyncio.run(login.details("111111"))["folders"] == ["/new/2026-3", "/old/2026-2"]
+    with pytest.raises(ValueError):
+        asyncio.run(login.details("../x"))
 
 
 def test_code_then_result(profile):

@@ -998,7 +998,17 @@ main:has(> .qserver-frame:not([hidden])) {
 .login-open { width: 100%; margin-bottom: .5rem; }
 .login-list { max-height: 32vh; background: white; border: 1px solid #c0c0c0; margin: .4rem 0; }
 .login-list li { padding: .2rem .5rem; }
-.login-list label { display: flex; gap: .5rem; cursor: pointer; }
+.login-list label { display: grid; grid-template-columns: auto auto 1fr; gap: .5rem; align-items: start; cursor: pointer; }
+.login-list b, .login-named b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.login-named { max-height: 45vh; margin: .4rem 0; }
+.login-named li { flex-wrap: wrap; gap: .4rem; background: white; border-left: .4rem solid #c0c0c0; padding: .2rem .4rem; margin-bottom: .2rem; }
+.login-named li.active { border-color: #318344; }
+.login-named .scan { flex: 1; border: 0; }
+.login-named .scan span { white-space: normal; }
+.login-named strong { color: #318344; }
+.login-named li > small, .proposal-more { flex-basis: 100%; }
+.saf { color: #8a4600; }
+.saf.ok { color: #318344; }
 .login-picked { display: grid; gap: .2rem; margin: .5rem 0; padding: .5rem; background: #e6f0f3; }
 .login-picked small { display: inline; }
 .login-code { padding: .6rem 1rem; background: #e6f0f3; }

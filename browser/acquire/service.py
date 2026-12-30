@@ -332,6 +332,8 @@ class Acquisition:
             return list(self.trend)
         if resource == "login-choices":
             return await self.login.choices()
+        if resource == "login-proposal":
+            return await self.login.details(params["number"])
         if resource == "login-status":
             user, named, active = await asyncio.to_thread(
                 login_records, self.store, "username", "data_sessions_authorized", "data_session")

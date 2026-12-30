@@ -99,9 +99,11 @@ opening a scan opens one.
   queue, or join the queue followed by `queue_stop`.
 - **Log in to choose proposals** (`acquire/login.py`, in the proposal drop-down of the status bar) runs the profile's own
   `sync-experiment` and shows its Microsoft link and code. Choose every proposal for the night from this cycle's SMI
-  list, or type a number; the first becomes active. Commissioning proposals show with **Staff tools** on and can only
+  list (search by number, title, PI or team), or type a number; the first becomes active. Commissioning proposals show with **Staff tools** on and can only
   be used alone. It is refused while a scan runs or the queue would start one. Finch finds the profile through
   `SMI_PROFILE_SOURCE` or `~/.ipython/profile_collection`; its `terminal` environment must have nslsii 0.14.
+- **Proposals of the login** are listed above it. Click one for its PI, team, type, SAFs, cycles and data folder from
+  the facility API; **Use** makes it the active one (`proposal_swap`).
 - **Quick shot** runs the same `count` as `%snaps`, `%snapw` and `%snapsw`, at once, and links to the run.
 - **Lighting** belongs to the large camera. The top-down one needs the worker device `oav2_acquire_time`.
 - The **top-down camera** shows the beam path (ROI1) and beam centre (ROI4). Clicks move X and Z once it

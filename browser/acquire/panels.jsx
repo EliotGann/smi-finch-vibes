@@ -144,11 +144,8 @@ function Rename({ path, field, label, button, placeholder, request, question }) 
   </form>;
 }
 
-export function RunLabels({ status, staff, waiting, request }) {
+export function RunLabels({ status, request }) {
   return <>
     <Rename path="project" field="name" label="New project name" button="Change project" placeholder={status.project || 'Project name'} request={request} />
-    {staff && <Rename path="proposal" field="number" label="New proposal number" button="Switch proposal" placeholder="Proposal number" request={request}
-      question={number => `Switch from ${status.proposal || 'the present proposal'} to ${number}? New runs are saved there and its users can read them.${
-        waiting ? ` The ${waiting} waiting scan${waiting > 1 ? 's' : ''} will go there too.` : ''}`} />}
   </>;
 }
