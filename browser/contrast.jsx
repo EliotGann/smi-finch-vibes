@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 // Use the very same stops for the heatmap and the interactive display window.
 const colors = {
@@ -15,6 +15,7 @@ export const palettes = Object.fromEntries(
 );
 
 export function Contrast({ bounds, window: setpoints, log, scale, set, auto, setAuto }) {
+  const [wrong, setWrong] = useState('');
   if (!bounds || !setpoints)
     return <small>No finite {log ? 'positive ' : ''}intensity range.</small>;
   const project = log ? Math.log10 : Number,
@@ -26,8 +27,10 @@ export function Contrast({ bounds, window: setpoints, log, scale, set, auto, set
     .map(([t, c]) => `${c} ${pct(setpoints[0]) + t * (pct(setpoints[1]) - pct(setpoints[0]))}%`)
     .join(',');
   function change(i, v) {
-    if (Number.isFinite(v) && (!log || v > 0) && (i === 0 ? v < setpoints[1] : v > setpoints[0]))
-      set(i === 0 ? [v, setpoints[1]] : [setpoints[0], v]);
+    const problem = !Number.isFinite(v) ? 'is not a number' : log && !(v > 0) ? 'must be above 0 on a log scale'
+      : i === 0 ? (v < setpoints[1] ? '' : 'must be below High') : v > setpoints[0] ? '' : 'must be above Low';
+    if (!problem) set(i === 0 ? [v, setpoints[1]] : [setpoints[0], v]);
+    return problem;
   }
   return (
     <div className="contrast-window" aria-label="Shared display limits">
@@ -56,11 +59,15 @@ export function Contrast({ bounds, window: setpoints, log, scale, set, auto, set
             {name}{' '}
             <input
               key={setpoints[i]}
-              type="number"
-              step="any"
+              type="text"
+              inputMode="decimal"
               defaultValue={Number(setpoints[i].toPrecision(8))}
               onBlur={(e) => {
-                if (e.target.value) change(i, Number(e.target.value));
+                const typed = e.target.value.trim(), shown = String(Number(setpoints[i].toPrecision(8)));
+                if (typed === shown) return;
+                const problem = typed && change(i, Number(typed.replace(',', '.')));
+                if (!typed || problem) e.target.value = shown;
+                setWrong(problem ? `${name}: “${typed}” ${problem}. Still ${shown}.` : '');
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') e.currentTarget.blur();
@@ -71,6 +78,7 @@ export function Contrast({ bounds, window: setpoints, log, scale, set, auto, set
         <label title="Follow the visible part of the image. Off keeps these limits for the next images.">
           <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Auto
         </label>
+        {wrong && <small role="alert">{wrong}</small>}
       </div>
     </div>
   );
