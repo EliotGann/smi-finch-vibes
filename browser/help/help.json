@@ -84,7 +84,7 @@
           "text": "Under Measurement choose what to do at each sample (one image, images at several WAXS angles, an energy scan, or images at several temperatures), the detectors, and the exposure of each image. Leave the two Photon shutter boxes ticked: Finch then opens the shutter before the first image and closes it after the last."
         },
         {
-          "text": "Press Check the plan. Finch lists every step and says how long it takes at least, not counting moves, readout and heating. Read the red lines: they say what happens if a scan fails, and what is not certain. Samples that were saved at different places of the coarse stage (Huber) cannot be in one batch, because only the fine stage moves between samples: Finch says so. Measure them in separate batches and move the coarse stage in between.",
+          "text": "Press Check the plan. Finch lists every step and says how long it takes at least, not counting moves, readout and heating. Read the red lines: they say what happens if a scan fails, and what is not certain. Between samples both stages move to where each sample was saved.",
           "picture": "measure-3-plan.webp",
           "alt": "The plan with the number of scans, the minimum time and the list of steps"
         },
@@ -225,12 +225,10 @@
           "text": "Or find a scan in the Scans panel by sample name (a part of the name is enough) or scan number, and click it."
         },
         {
-          "text": "Explore shows the detector pictures, SAXS and WAXS. Step through the images of a scan with the Frame slider or by typing an Image number. Drag or scroll on the picture to zoom, double click shows it whole. Grey pixels are masked or negative.",
-          "picture": "results-2-explore.webp",
-          "alt": "A detector picture in the Explore page"
+          "text": "Explore shows the detector pictures, SAXS and WAXS. Step through the images of a scan with the Frame slider or by typing an Image number. Drag or scroll on the picture to zoom, double click shows it whole. Grey pixels are masked or negative."
         },
         {
-          "text": "Process data turns the pictures into curves of intensity against q: press Process primary scan, or Batch process for several selected scans, and wait: a scan of 800 images takes about ten minutes. Fill gaps between pixels, under Reduction parameters, is on by default."
+          "text": "Process data turns the pictures into curves of intensity against q: press Process primary scan, or Batch process for several selected scans, and wait: the page says how long before it starts. Fill gaps between pixels, under Reduction parameters, is on by default."
         },
         {
           "text": "Compare I(q) puts several samples, or several energies, in one plot. Tick several scans in the Scans panel and their I(q) appear in one plot. A scan is calculated first (the button says how long, about 20 s for a small one). You can subtract or shift curves and download the data or the picture. See I(q) in the words below for the unit.",
@@ -396,7 +394,7 @@
         "go to",
         "bookmark"
       ],
-      "text": "A sample in Finch is a name with the position of the stage that puts it in the beam. Go to moves there. The positions belong to the sample, so they stay when you change the order. A position can be saved (confirmed) or worked out and still to be confirmed. Samples that were saved at different places of the coarse stage cannot be measured in one batch."
+      "text": "A sample in Finch is a name with the position of the stage that puts it in the beam. Go to moves there. The positions belong to the sample, so they stay when you change the order. A position can be saved (confirmed) or worked out and still to be confirmed. A position is always both stages, the coarse and the fine one, because one sits on the other."
     },
     {
       "id": "fine-stage",
@@ -414,7 +412,7 @@
         "huber",
         "stage"
       ],
-      "text": "The large motors under the fine stage. They move in millimetres to centimetres, for example from one bar to another, or along a long bar. Samples saved at different places of the coarse stage are measured in separate batches, because only the fine stage moves between samples."
+      "text": "The large motors under the fine stage. They move in millimetres to centimetres, for example from one bar to another, or along a long bar. A saved sample remembers both stages, and going to it moves both."
     },
     {
       "id": "heating-stage",
