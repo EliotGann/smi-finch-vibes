@@ -18,7 +18,7 @@ from redis.exceptions import RedisError
 from tornado.httpclient import HTTPClientError
 
 from . import overlays, planner
-from .beamline_status import StatusStore, beamline_status, login_records
+from .beamline_status import direct_beam, StatusStore, beamline_status, login_records
 from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, check_setpoint, idle_blocker, pose_key
 from .login import Login
 from .proposals import ProposalAccess
@@ -281,8 +281,13 @@ class Acquisition:
             await self.refuse_closed(sorted({p for _, p in own.values()}))
         return {i: p for i, (_, p) in own.items() if p} if can_switch else {}, active
 
+    async def refuse_direct_beam(self):
+        if await asyncio.to_thread(direct_beam, self.store):
+            raise Refused("The fast shutter is held open by hand. Close it first")
+
     async def goto(self, spec, cap):
         """Go to one sample, after switching to its proposal so that its data lands there."""
+        await self.refuse_direct_beam()
         ctrl = self.backend.controls
         args = [spec.holder_id, spec.sample_id, spec.updated, cap]
         own = await asyncio.to_thread(self.samples().proposals, [spec.sample_id])
@@ -527,6 +532,7 @@ class Acquisition:
         if missing:
             raise Refused(f"The worker does not offer {', '.join(sorted(missing))}")
         if now:
+            await self.refuse_direct_beam()
             if len(items) != 1:
                 raise Refused("An image at another spot goes through the queue")
             blocker = idle_blocker(await self.backend.read("status"))
@@ -552,6 +558,8 @@ class Acquisition:
         if resource == "login":
             return await self.change_login(body)
         if resource == "queue-action" and backend.queue_controls:
+            if body["action"] in ("start", "resume"):
+                await self.refuse_direct_beam()
             return {"message": await backend.queue_controls.run(body["action"], body["expected"], body.get("shutter"))}
         if resource == "click-move" and self.review:
             if set(body) - {"camera"} != {"move_id"}:
@@ -581,6 +589,15 @@ class Acquisition:
         if resource == "top-exposure":
             rbv = await asyncio.to_thread(self.get_top().exposure_readback)
             return await ctrl.submit(resource, body["value"], exposure_rbv=rbv)
+        if self.controls and resource == "direct-beam":
+            if body.get("action") == "leave":  # staff tools are being hidden
+                if not await asyncio.to_thread(direct_beam, self.store):
+                    return {"message": ""}
+                body = {"action": "close"}
+            try:
+                return await self.controls.direct_beam(body)
+            finally:
+                self.beamline_time = -math.inf
         if self.controls and resource in ("shutter", "chamber", "linkam", "project", "proposal"):
             return await getattr(self.controls, resource)(body)
         if resource == "calibrate":

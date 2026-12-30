@@ -8,7 +8,14 @@ from .addresses import BOOK, LINKAM, STATUS
 from .readbacks import attenuation, foils, number, photon_energy
 from .shared_redis import redis_client
 
+DIRECT_BEAM = "swaxsstatus:direct_beam"  # staff hold the fast shutter open; the worker writes and ends it
 VENTED_TORR, PUMPED_TORR = 700, 0.007
+
+
+def direct_beam(store):
+    """The mode while staff hold the fast shutter open."""
+    mode = store.read(3, DIRECT_BEAM)[0] if store else None
+    return mode if mode and mode.get("active") else None
 
 
 class StatusStore:
@@ -89,6 +96,7 @@ def beamline_status(store):
             pressure=pressure,
             **{k: (chamber or {}).get(k) for k in ("step", "error", "warning", "elapsed_s")},
         ),
+        direct_beam=direct_beam(store),
         linkam=dict(linkam, heating=linkam["heating"] == 1),
         detectors=dict(saxs=raw["saxs_detector"], waxs=raw["waxs_detector"]),
         scan={k: busy.get(k) for k in ("plan", "scan_id", "sample_name", "since")} if busy else None,

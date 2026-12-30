@@ -25,6 +25,7 @@ import { CatalogActivity, ErrorText, request, Select, Table, Tree, useData, useL
 import { Baselines, Collection, Explore, Export, TiledExport, Published, Primary, Process } from './analysis';
 
 const Acquire = BEAMLINE_BUILD ? require('./acquire/app').default : null;
+const controlRequest = BEAMLINE_BUILD ? require('./acquire/app').request : null;
 const StatusBar = BEAMLINE_BUILD ? require('./StatusBar').default : null;
 
 const pages = [
@@ -615,7 +616,7 @@ function restoreSelection() {
 
 function Workspace({ lock }) {
   const [bookmarkSlot, setBookmarkSlot] = useState(null);
-  const [staff, toggleStaff] = useStaff();
+  const [staff, toggleStaff] = useStaff(BEAMLINE_BUILD && role !== 'analysis' ? () => controlRequest('direct-beam', undefined, 'POST', { action: 'leave' }) : undefined);
   const [page, setPage] = useState(() => !BEAMLINE_BUILD || role === 'analysis' ? (pages.some(([name, , views]) => (views || [name]).includes(sessionStorage.getItem('smi.page'))) ? sessionStorage.getItem('smi.page') : 'Explore')
     : window.location.hash === '#experiment' ? 'Experiment' : role === 'control' ? 'Camera' : 'Explore'),
     [inspect, showInspector] = useState(false);

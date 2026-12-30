@@ -1124,3 +1124,11 @@ select, textarea { font: inherit; font-size: .92em; }
 .measure .sizes { display: flex; flex-wrap: wrap; gap: .2rem .8rem; }
 .measure .sizes input { width: 5rem; }
 .acquisition .measure .sizes label { flex-wrap: nowrap; white-space: nowrap; }
+
+.direct-beam { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; padding: .5rem 1rem; background: #b3261e; color: white; font-size: 1.1rem; }
+.direct-beam strong { font-size: 1.5rem; letter-spacing: .04em; }
+.direct-beam .lamp { width: 1.8rem; height: 1.8rem; border-radius: 50%; background: #ff5c4d; border: 3px solid white; box-shadow: 0 0 .9rem #ffd0c9; }
+.direct-beam.soon .lamp { animation: lamp 1s steps(2) infinite; }
+.direct-beam em { flex-basis: 100%; font-weight: 700; }
+.direct-beam-note { padding: .3rem 1rem; background: #fff4e0; font-weight: 700; }
+@keyframes lamp { 50% { background: white; } }

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { request, usePoll } from './acquire/app';
 import LoginPanel from './acquire/LoginPanel';
+import DirectBeam from './acquire/DirectBeam';
 import QueueBar, { itemText } from './acquire/QueueBar';
 import { RunLabels } from './acquire/panels';
 import { followScans } from './windows';
@@ -121,5 +122,6 @@ export default function StatusBar({ navigate, staff }) {
     {s.problem && <span role="alert">{s.problem}</span>}
     {error && <span role="alert">Status unavailable: {error}</span>}
   </div>
+  <DirectBeam status={status} queue={queue} staff={staff} request={request} />
   <QueueBar state={queue} status={status} navigate={navigate} /></div>;
 }

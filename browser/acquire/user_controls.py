@@ -57,6 +57,19 @@ class UserControls:
             return await self.report(self._close(body.get("when"), body.get("expected")))
         raise Refused("Unknown shutter action")
 
+    async def direct_beam(self, body):
+        """Staff: the fast shutter held open by hand. The worker closes it after 30 minutes, whatever happens to this window."""
+        action = body.get("action")
+        if action == "open":
+            if body.get("confirmed") is not True:
+                raise Refused("Confirm first that the YAG is in, or that the beamline is safe for the direct beam")
+            return await self.report(self._simple("direct_beam_open", "The fast shutter is open", confirmed=True, by="finch"))
+        if action == "renew":
+            return await self.report(self._simple("direct_beam_renew", "30 more minutes"))
+        if action == "close":
+            return await self.report(self._simple("direct_beam_close", "The fast shutter is closed"))
+        raise Refused("Unknown direct beam action")
+
     async def _open(self):
         if self.closing and not self.closing.done():
             raise Refused("The shutter is about to close after this step")

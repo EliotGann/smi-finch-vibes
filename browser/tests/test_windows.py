@@ -7,6 +7,7 @@ from pathlib import Path
 import secrets
 import socket
 import threading
+import time
 from types import SimpleNamespace
 
 import httpx
@@ -81,8 +82,8 @@ class Beamline:
             login.state = dict(state="waiting", url="/browser?signin", code="ABCD-1234", message="")
         login.choices, login.start, login.details = choices, sign_in, details
         self.service.store = SimpleNamespace(read=lambda db, *keys: [
-            {"data_session": "pass-123", "username": "someone", "data_sessions_authorized": ["pass-123", "pass-654321"]}.get(k) for k in keys])
-        self.shutter = "closed"
+            {"data_session": "pass-123", "username": "someone", "data_sessions_authorized": ["pass-123", "pass-654321"], "swaxsstatus:direct_beam": self.direct}.get(k) for k in keys])
+        self.shutter, self.direct = "closed", None
         self.service.get_camera = lambda: self
         self.epics_cfg = SimpleNamespace(camera_prefix="side:")
         self.config = SimpleNamespace(ui=SimpleNamespace(display_max_dim=1280))
@@ -174,7 +175,8 @@ class Beamline:
     def beamline(self, store):
         return dict(
             ring_current=400.2, ring_mode="Operations", beam_monitor=55.1, energy=16100.0, attenuation=12.5,
-            waxs_arc=0.0, shutters=dict(front_end="open", photon=self.shutter, fast="open"),
+            waxs_arc=0.0, shutters=dict(front_end="open", photon=self.shutter, fast="open" if self.direct or self.running else "closed"),
+            direct_beam=self.direct,
             linkam=dict(temperature=24.6, setpoint=25.0, rate=10.0, heating=True),
             chamber=dict(state=self.chamber, pressure=0.0018), detectors=dict(saxs="Idle", waxs="Idle"),
             scan=dict(plan="acquire", sample_name="Film A", scan_id=7) if self.running else None,
@@ -211,6 +213,8 @@ class Beamline:
         self.posted.append(path)
         if path == "function/execute":
             self.posted[-1] = name = body["item"]["name"]
+            if name.startswith("direct_beam_"):
+                self.direct = None if name.endswith("close") else dict(active=True, since=time.time(), until=time.time() + 1800, by="finch", problem="")
             self.shutter = {"shutter_open_now": "open", "shutter_close_now": "closed"}.get(name, self.shutter)
             return {"task_uid": name}
         if path == "queue/item/add/batch":
@@ -286,7 +290,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             assert not js("return !!document.querySelector('#scan-panel')")
             until(lambda: js("return document.querySelectorAll('.camera-page img').length === 2"))
             until(lambda: shows("400 mA") and shows("16.1 keV") and shows("Idle"))
-            assert js("return document.querySelectorAll('.status-shutters .gate.open').length") == 2
+            assert js("return document.querySelectorAll('.status-shutters .gate.open').length") == 1
             assert js("return document.documentElement.scrollWidth <= innerWidth + 1")
             assert js("""return [...document.querySelectorAll('.camera-side > *, .zoom-view')]
                 .every(el => el.getBoundingClientRect().bottom <= innerHeight)""")
@@ -455,6 +459,17 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             until(lambda: shows("After this step, and pause the scan"))
             assert beamline.posted[-1] == "shutter_open_now"
             press("Keep open")
+            beamline.running = False
+
+            # Staff hold the fast shutter open; hiding the staff tools closes it.
+            press("Staff tools", "really beamline staff")
+            press("Open the fast shutter…", "Is the YAG in")
+            until(lambda: shows("FAST SHUTTER OPEN") and shows("30 more minutes"))
+            shot("direct-beam")
+            press("Hide staff tools")
+            until(lambda: not shows("FAST SHUTTER OPEN"))
+            assert beamline.posted[-1] == "direct_beam_close" and beamline.direct is None
+            beamline.running = True
             press("Environment")
             until(lambda: shows("24.6 °C"))
             press("Vent after the queue, then pause", "safe for air")

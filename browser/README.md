@@ -116,6 +116,10 @@ opening a scan opens one.
 - **Samples on both cameras** (`acquire/SampleMarks.jsx`): the on-axis camera shows X and Y, the one from above X and Z, once
   calibrated for the piezo. An arrow says that the sample is above or below the present position in the third axis.
   Either camera moves to a clicked spot or saves it as a sample; the third axis is then the present one.
+- **Direct beam** (staff tools, `acquire/DirectBeam.jsx`): the fast shutter held open by hand, after a question about the YAG. A
+  red bar on every page counts down 30 minutes and has the button to close, for everybody. Meanwhile no queue, quick scan or
+  sample recall starts. The worker keeps the mode in Redis (`swaxsstatus:direct_beam`), refuses SAXS and WAXS plans and closes
+  the shutter at the end of the time, also without a window. Hiding the staff tools closes it at once.
 - **Starting a queue with the photon shutter closed** asks first, since the suspenders do not watch it, and can add
   opening it before and closing it after.
 - **Lighting** belongs to the large camera. The top-down one needs the worker device `oav2_acquire_time`.

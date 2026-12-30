@@ -13,7 +13,8 @@ export function itemText(item) {
 export default function QueueBar({ state, status, navigate }) {
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState(''), [asking, setAsking] = useState(false);
   if (!state?.queue_enabled) return null;
-  const can = (action) => !busy && !state.errors?.queue && state.queue_actions?.includes(action);
+  const held = status?.direct_beam; // nothing starts while staff hold the fast shutter open
+  const can = (action) => !busy && !(held && ['start', 'resume'].includes(action)) && !state.errors?.queue && state.queue_actions?.includes(action);
   async function send(action, question, shutter) {
     setAsking(false);
     if (question && !window.confirm(question)) return;

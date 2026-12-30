@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { usePoll } from './app';
+import { openFastShutter } from './DirectBeam';
 
 const BUSY = ['sending', 'accepted', 'unknown'];
 
@@ -9,7 +10,7 @@ function outcome(command) {
   return `${command.state} ${command.message || ''}`;
 }
 
-export function Shutter({ status, state, post }) {
+export function Shutter({ status, state, post, staff }) {
   const [asking, setAsking] = useState(false), [busy, setBusy] = useState(false);
   const position = status?.shutters?.photon, controls = state?.controls;
   const running = state?.running_uid && state.re !== 'paused';
@@ -30,6 +31,8 @@ export function Shutter({ status, state, post }) {
       <button onClick={() => send({ action: 'close', when: 'after', expected: asking })}>After this step, and pause the scan</button>
       <button onClick={() => setAsking(false)}>Keep open</button>
     </>}
+    {staff && !status?.direct_beam && <button className="risky" disabled={busy || !state?.connected || !state.idle}
+      title={state?.idle ? 'Hold the fast shutter open to see the direct beam' : 'Stop the scan first'} onClick={() => openFastShutter(post, setBusy)}>Open the fast shutter…</button>}
     <small role="status">{busy ? 'Working…' : controls?.closing ? 'Closing after this step…' : controls?.message}</small>
   </div>;
 }

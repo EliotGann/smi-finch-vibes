@@ -354,7 +354,7 @@ function Camera({ state, bookmarks, staff, placing }) {
   return (
     <section>
       {state?.mode === 'simulation' && <p>Synthetic image</p>}
-      <Shutter status={beamline} state={state} post={async (path, body) => {
+      <Shutter status={beamline} state={state} staff={staff} post={async (path, body) => {
         try {
           await request(path, undefined, 'POST', body);
           setMessage('');

@@ -175,3 +175,39 @@ def test_linkam_and_project():
     run(ui.project({"name": " films "}))
     assert worker.functions[-1] == {"item": {"item_type": "function", "name": "project_set",
                                              "kwargs": {"project_name": "films"}}, "run_in_background": False}
+
+
+def test_direct_beam_needs_a_confirmation_and_closing_does_not():
+    worker = Worker()
+    ui = rig(worker)
+    with pytest.raises(Refused, match="YAG"):
+        run(ui.direct_beam({"action": "open"}))
+    assert worker.functions == []
+    for action in ("open", "renew", "close"):
+        run(ui.direct_beam({"action": action, "confirmed": True}))
+    assert [f["item"]["name"] for f in worker.functions] == ["direct_beam_open", "direct_beam_renew", "direct_beam_close"]
+    assert worker.functions[0]["item"]["kwargs"] == dict(confirmed=True, by="finch") and all(f["run_in_background"] for f in worker.functions)
+
+
+def test_nothing_starts_while_the_fast_shutter_is_held_open():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from acquire.service import Acquisition
+
+    mode = dict(active=True, until=1)
+    app = Acquisition(SimpleNamespace(controls=SimpleNamespace(), queue_controls=SimpleNamespace(run=AsyncMock(return_value="ok")), read=AsyncMock()), {})
+    app.store = SimpleNamespace(read=lambda db, *keys: [mode])
+    app.controls = SimpleNamespace(direct_beam=AsyncMock(return_value={"message": "closed"}))
+    for body in ({"action": "start", "expected": "q"}, {"action": "resume", "expected": "any"}):
+        with pytest.raises(Refused, match="held open by hand"):
+            run(app.post("queue-action", body))
+    with pytest.raises(Refused, match="held open by hand"):
+        run(app.goto(None, 1))
+    run(app.post("queue-action", {"action": "stop-plan", "expected": "any"}))
+    run(app.post("direct-beam", {"action": "leave"}))
+    assert app.controls.direct_beam.await_args.args[0] == {"action": "close"}
+    mode["active"] = False
+    app.controls.direct_beam.reset_mock()
+    run(app.post("direct-beam", {"action": "leave"}))
+    run(app.post("queue-action", {"action": "start", "expected": "q"}))
+    app.controls.direct_beam.assert_not_awaited()
