@@ -118,7 +118,7 @@ function Catalog({ known, search, setSearch, uids, select, locked, rev, session 
   function widen() {
     sessionStorage.setItem('smi.cycle', '');
     remember('', proposal);
-    filters(search.filters.filter((f) => f[1] !== 'cycle'));
+    filters(search.filters.filter((f) => f[1] !== 'cycle' && !(f[1] === 'data_session' && search.filters.some((g) => g[0] === 'scan'))));
   }
   function scope(key, value) {
     const levels = ['cycle', 'data_session', 'project_name'];
@@ -132,7 +132,9 @@ function Catalog({ known, search, setSearch, uids, select, locked, rev, session 
   }
   function append(t, k, v) {
     const number = t === 'anywhere' && v.trim().match(/^#?(\d{4,8})$/)?.[1];
-    if (v.trim()) filters([...search.filters, number ? ['scan', 'scan_id', number] : [t, k, v.trim()]]);
+    // A number means one scan, so what was filtered before must not hide it.
+    if (number) filters([...search.filters.filter((f) => ['cycle', 'data_session'].includes(f[1])), ['scan', 'scan_id', number]]);
+    else if (v.trim()) filters([...search.filters, [t, k, v.trim()]]);
   }
   const controls = (
     <fieldset disabled={locked}>
@@ -405,7 +407,7 @@ function ScanResults({ known, filters, counted, widen, uids, select, locked }) {
       </p>
       {widen && total === 0 && !loading && (
         <p className="choose-first">
-          Nothing found in this cycle.{' '}
+          Nothing found in this cycle{filters.length > 2 && ' with these filters'}.{' '}
           <button type="button" onClick={widen}>
             Look in all cycles
           </button>
@@ -434,7 +436,10 @@ function ScanResults({ known, filters, counted, widen, uids, select, locked }) {
         <button disabled={locked || !uids.length} onClick={() => select([])}>
           Unselect all
         </button>
-        <small aria-live="polite">{uids.length} selected</small>
+        <small aria-live="polite">{uids.length} selected{(() => {
+          const hidden = uids.filter((u) => !seen.current.has(u)).length;
+          return hidden ? `, ${hidden} not in this list` : '';
+        })()}</small>
       </div>
       <ul
         className="scan-window"
@@ -957,8 +962,8 @@ function Workspace({ lock }) {
         </div>
         {BEAMLINE_BUILD && control ? <Acquire page={page} navigate={changePage} SidePanel={SidePanel} bookmarkSlot={bookmarkSlot} staff={staff} openRun={openRun} /> : <main>
           <h2>{TITLES[sectionName] || sectionName}</h2>
-          {sectionName === 'Explore' ? <Select label="Image view" options={['Single image', 'Grid']}
-            value={page === 'Grid' ? 'Grid' : 'Single image'} set={value => changePage(value === 'Grid' ? 'Grid' : 'Explore')} /> :
+          {sectionName === 'Explore' ? <Select label="Image view" options={['One image per scan', 'Grid']}
+            value={page === 'Grid' ? 'Grid' : 'One image per scan'} set={value => changePage(value === 'Grid' ? 'Grid' : 'Explore')} /> :
             section?.[2] && <nav aria-label={`${sectionName} views`}>
               {section[2].map(view => <button key={view} aria-current={page === view ? 'page' : undefined}
                 onClick={() => changePage(view)}>{view}{view === 'Published reductions' && publications.result?.length > 0 && ` (${publications.result.length})`}</button>)}

@@ -651,15 +651,15 @@ export function Explore({
       )}
       {!grid && (
         <label>
-          Exact frame (zero based){' '}
+          Image number{' '}
           <input
             type="number"
-            min="0"
-            max={n - 1}
-            value={frame}
+            min="1"
+            max={n}
+            value={frame + 1}
             onChange={(e) => {
               setFollow(false);
-              setFrame(Math.max(0, Math.min(n - 1, +e.target.value)));
+              setFrame(Math.max(0, Math.min(n - 1, e.target.value - 1)));
             }}
           />
         </label>

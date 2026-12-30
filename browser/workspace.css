@@ -1059,7 +1059,7 @@ fieldset:has(> .primary-filters) .primary-filters { position: relative; }
 .proposal-picker ul { max-height: 50vh; margin: .4rem 0; padding: 0; overflow-y: auto; list-style: none; }
 .proposal-picker li > button { display: grid; grid-template-columns: auto 1fr auto; gap: .5rem; width: 100%; padding: .3rem .4rem; border: 0; background: none; font: inherit; text-align: left; }
 .proposal-picker li > button:is(:hover, :focus-visible) { background: #e8f1f5; }
-.proposal-picker li > button[aria-pressed=true] { background: #d3e6ee; }
+.proposal-picker li > button[aria-pressed=true] { background: #d3e6ee; color: #105c78; }
 .proposal-picker .title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .proposal-picker li small { display: block; color: #56676f; }
 .proposal-picker li strong { font-variant-numeric: tabular-nums; }

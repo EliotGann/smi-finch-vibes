@@ -1,9 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ErrorText, Plot, download, useData } from './ui';
-import { scanLabel } from './scans';
+import { known, measured, scanLabel } from './scans';
 
 const PARTS = { I: 'SAXS and WAXS joined', saxs_I: 'SAXS only', waxs_I: 'WAXS only' };
 const COLORS = ['#1f77b4', '#d62728', '#2ca02c', '#ff7f0e', '#9467bd', '#17becf', '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22'];
+
+// From scans timed on real data: a fixed part, and a third of a second for each image of each detector.
+function estimate(uids) {
+  const s = uids.reduce((sum, u) => {
+    const row = known.get(u);
+    return sum + 10 + .36 * (Number(row?.n_steps) || 1) * (measured(row?.detectors).includes('+') ? 2 : 1);
+  }, 0);
+  return s < 100 ? `${Math.ceil(s / 10) * 10} s` : `${Math.ceil(s / 60)} min`;
+}
+const kept = () => { try { return JSON.parse(sessionStorage.getItem('smi.iq')) || {}; } catch { return {}; } };
 
 function at(x, y, q) {
   let hi = x.findIndex((v) => v >= q);
@@ -20,8 +30,12 @@ function energyOf(axes = {}) {
 
 // I(q) of the selected scans in one plot, processed here if needed. The results stay on this computer.
 export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
-  const [part, setPart] = useState('I'), [mode, setMode] = useState('all'), [typed, setTyped] = useState(''), [offset, setOffset] = useState(0);
-  const [log, setLog] = useState(true), [background, setBackground] = useState(''), [scale, setScale] = useState('1');
+  const [view, setView] = useState(() => ({ part: 'I', mode: 'all', typed: '', offset: 0, log: true, background: '', scale: '1', ...kept() }));
+  const { part, mode, typed, offset, log, scale } = view, background = uids.includes(view.background) ? view.background : '';
+  const set = (key) => (value) => setView((v) => ({ ...v, [key]: value }));
+  const [setPart, setMode, setTyped, setOffset, setLog, setBackground, setScale] = ['part', 'mode', 'typed', 'offset', 'log', 'background', 'scale'].map(set);
+  const [saved, setSaved] = useState('');
+  useEffect(() => sessionStorage.setItem('smi.iq', JSON.stringify(view)), [view]);
   const wanted = typed.split(/[\s,;]+/).map(Number).filter((e) => e >= 1000), several = mode === 'energies', each = mode === 'each' && uids.length === 1;
   // Curves appear as each scan is done, not only when all are.
   const begun = job?.state === 'running' ? job.stages?.filter((s) => s.stage.startsWith('Scan ')).length || 0 : 0;
@@ -35,10 +49,10 @@ export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
   const shown = each
     ? (series.result?.intensities || []).map((y, i) => ({ id: `image ${i + 1}`, x: series.result.q, y, label: energies ? `${Number(energies[i]).toFixed(1)} eV` : `image ${i + 1}` }))
     : several ? ready.flatMap((u, n) => (chosen.result?.[u]?.series || []).map((c, i, all) => ({ ...c, id: `${u} ${i}`,
-      label: `${scanLabel(u)}, ${c.energy.toFixed(1)} eV`, color: COLORS[n % COLORS.length], fade: 1 - (.7 * i) / Math.max(1, all.length - 1) })))
+      label: `${scanLabel(u)}, ${c.energy.toFixed(1)} eV`, ...(ready.length > 1 ? { color: COLORS[n % COLORS.length], fade: 1 - (.7 * i) / Math.max(1, all.length - 1) } : {}) })))
     : ready.filter((u) => u !== background && found.result[u].parts?.[part]).map((u) => {
-      const [low, high] = (found.result[u].ends || []).map(energyOf), kev = (e) => (e / 1000).toFixed(3);
-      return { id: u, ...found.result[u].parts[part], label: `${scanLabel(u)}${!low ? '' : high - low > 1 ? `, ${kev(low)} to ${kev(high)} keV` : `, ${kev(low)} keV`}` };
+      const [low, high] = (found.result[u].ends || []).map(energyOf), kev = (e) => e.toFixed(1);
+      return { id: u, ...found.result[u].parts[part], label: `${scanLabel(u)}${!low ? '' : high - low > 1 ? `, ${kev(low)} to ${kev(high)} eV` : `, ${kev(low)} eV`}` };
     });
   const empty = mode !== 'all' ? null : background && found.result?.[background]?.parts?.[part];
   const factor = Number(scale.replace(',', '.'));
@@ -59,13 +73,14 @@ export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
     const lines = [curves.flatMap((c) => [quote(`q (1/nm) ${c.label}`), quote(`I ${c.label}`)]).join(',')];
     for (let i = 0; i < rows; i++) lines.push(curves.flatMap((c) => [c.x[i] ?? '', c.y[i] ?? '']).join(','));
     download(new Blob([lines.join('\n')], { type: 'text/csv' }), 'iq.csv');
+    setSaved('Saved iq.csv in the downloads of this browser.');
   }
   return <section className="iq-compare" aria-label="Compare I(q)">
     <p>Select scans in the list: tick the boxes to have several. Their I(q) appear in one plot.</p>
     <ErrorText value={found.error || series.error || chosen.error} />
     {found.result && missing.length > 0 && <div className="actions">
       <button className="primary" disabled={busy} onClick={() => process(missing)}>Calculate I(q) of {missing.length === 1 ? 'this scan' : `${missing.length} scans`}</button>
-      <small>{busy ? 'Working, see the bar at the top…' : `Not calculated yet: ${missing.slice(0, 4).map(scanLabel).join(', ')}${missing.length > 4 ? ` and ${missing.length - 4} more` : ''}. About 10 to 20 s each, for transmission. For grazing incidence, use Process.`}</small>
+      <small>{busy ? 'Working, see the bar at the top…' : `Not calculated yet: ${missing.slice(0, 4).map(scanLabel).join(', ')}${missing.length > 4 ? ` and ${missing.length - 4} more` : ''}. About ${estimate(missing)} in all, for transmission. For grazing incidence, use Process.`}</small>
     </div>}
     {Object.entries(failures).filter(([u]) => uids.includes(u)).map(([u, why]) => <p key={u} role="alert">{scanLabel(u)}: {why}</p>)}
     {ready.length > 0 && <div className="actions">
@@ -83,15 +98,16 @@ export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
     </div>}
     {without.length > 0 && <p role="status">No {part === 'waxs_I' ? 'WAXS' : part === 'saxs_I' ? 'SAXS' : ''} curve for {without.map(scanLabel).join(', ')}: that detector was not used, or nothing could be calculated.</p>}
     {several && wanted.length > 0 && chosen.result && !curves.length && <p role="status">These scans have no images at different energies.</p>}
-    {several && curves.length > 0 && <small>The nearest measured energy is shown in each name. One colour for each scan, paler with energy.</small>}
+    {several && curves.length > 0 && <small>The nearest measured energy is shown in each name. {ready.length > 1 && 'One colour for each scan, paler with energy.'}</small>}
     {curves.length > 0 && <>
       <Plot traces={curves.map((c, i) => ({ x: c.x, y: c.y, name: c.label, type: 'scatter', mode: 'lines',
         opacity: c.fade || 1, line: { color: c.color || (each ? `hsl(${240 - (240 * i) / Math.max(1, curves.length - 1)}, 75%, 42%)` : COLORS[i % COLORS.length]), width: 1.6 } }))}
         layout={{ height: 560, showlegend: true, legend: { orientation: 'h', y: -0.16 }, xaxis: { type: log ? 'log' : 'linear', title: { text: 'q (nm⁻¹)' } },
-          yaxis: { type: log ? 'log' : 'linear', title: { text: offset ? 'Intensity (arbitrary units, shifted)' : 'Intensity (arbitrary units)' }, exponentformat: 'power' } }} />
+          yaxis: { type: log ? 'log' : 'linear', title: { text: `Intensity (arbitrary units${offset ? ', shifted' : ''}${empty ? `, minus ${factor} × #${known.get(background)?.scan_id ?? 'background'}` : ''})` }, exponentformat: 'power' } }} />
       <div className="actions">
         <button onClick={table}>Download table (CSV)</button>
-        <button onClick={(e) => window.Plotly.downloadImage(e.currentTarget.closest('.iq-compare').querySelector('.js-plotly-plot'), { format: 'png', width: 1600, height: 1000, filename: 'iq' })}>Download picture (PNG)</button>
+        <button onClick={(e) => window.Plotly.downloadImage(e.currentTarget.closest('.iq-compare').querySelector('.js-plotly-plot'), { format: 'png', width: 1600, height: 1000, filename: 'iq' }).then(() => setSaved('Saved iq.png in the downloads of this browser.'))}>Download picture (PNG)</button>
+        {saved && <small role="status">{saved}</small>}
         <small>Click a name below the plot to hide its curve. Drag to zoom, double-click for everything.</small>
       </div>
     </>}

@@ -24,7 +24,7 @@ export function fieldName(field) {
 export function measured(detectors) {
   const list = String(detectors || '').split(', ').filter((d) => d && d !== '?');
   const known = list.filter((d) => NAMES[d]).map((d) => NAMES[d]);
-  return known.length ? known.join(' + ') : list[0] || '';
+  return known.length ? known.join(' + ') : list[0]?.startsWith('OAV') ? 'sample camera' : list[0] || '';
 }
 
 const thisYear = String(new Date().getFullYear());
@@ -41,10 +41,13 @@ export function size(row) {
   return n === 1 ? '1 point' : Number.isFinite(n) ? `${n} points` : 'no data';
 }
 
+// The end of a long name often tells two scans apart, so the middle goes.
+const shortName = (name) => (name.length > 36 ? `${name.slice(0, 20)}…${name.slice(-14)}` : name);
+
 export function ScanRow({ row, ...button }) {
   const failed = !['success', '?', undefined, 'no-run'].includes(row.exit_status);
   return <button className="scan" title={[`#${row.scan_id}`, row.sample_name, row.plan_name, row.exit_status, row.data_session, row.detectors, row.time, row.uid].filter(Boolean).join('\n')} {...button}>
-    <span className="scan-name">{plainName(row.sample_name)}</span>
+    <span className="scan-name">{shortName(plainName(row.sample_name))}</span>
     <b>#{row.scan_id}</b>
     <small>{[when(row.time), row.plan_name, measured(row.detectors)].filter(Boolean).join(' · ')}</small>
     <small className={failed ? 'failed' : ''}>{failed ? `${row.exit_status === 'abort' ? 'stopped' : 'failed'}, ` : ''}{size(row)}</small>
@@ -63,11 +66,11 @@ export function QuickFilters({ filters, change }) {
   const span = ([from, to]) => change([...others('time'), ['since', 'time', String(from)], ...(to ? [['before', 'time', String(to)]] : [])]);
   return <div className="quick-filters">
     <label>Detector <select value={detector} onChange={(e) => change([...others('detectors'), ...(e.target.value ? [['contains', 'detectors', e.target.value]] : [])])}>
-      <option value="">Any</option><option value="pil2M">SAXS</option><option value="pil900KW">WAXS</option></select></label>
+      <option value="">Any</option><option value="pil2M">SAXS</option><option value="pil900KW">WAXS</option><option value="OAV_writing">Sample camera</option></select></label>
     <label>Taken <select value={since ? period || 'day' : ''} onChange={(e) => (e.target.value === 'day' ? span([day(0), day(1)]) : e.target.value ? span(PERIODS[e.target.value]()) : change(others('time')))}>
       <option value="">Any day</option>{Object.keys(PERIODS).map((p) => <option key={p}>{p}</option>)}<option value="day">on one day…</option></select></label>
-    {since && !period && <input type="date" aria-label="Day" value={new Date(since * 1000).toLocaleDateString('en-CA')} onChange={(e) => {
-      if (!e.target.value) return;
+    {since && !period && <input type="date" aria-label="Day" defaultValue={new Date(since * 1000).toLocaleDateString('en-CA')} onChange={(e) => {
+      if (!(e.target.value >= '2015')) return; // still being typed
       const start = new Date(`${e.target.value}T00:00`), end = new Date(start);
       end.setDate(end.getDate() + 1);
       span([start / 1000, end / 1000]);
@@ -79,7 +82,7 @@ export function filterText([type, key, value]) {
   if (type === 'since') return `from ${new Date(value * 1000).toLocaleDateString()}`;
   if (type === 'before') return `before ${new Date(value * 1000).toLocaleDateString()}`;
   if (type === 'scan') return `scan #${value}`;
-  if (key === 'detectors') return NAMES[value] || value;
+  if (key === 'detectors') return NAMES[value] || (value === 'OAV_writing' ? 'sample camera' : value);
   return `${{ anywhere: 'text', data_session: 'proposal', project_name: 'project', cycle: 'cycle' }[type === 'anywhere' ? type : key] || key}: ${value}`;
 }
 
