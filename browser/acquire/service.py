@@ -473,9 +473,9 @@ class Acquisition:
             raise Refused("Moving to bookmarks was not enabled at launch")
         caps = await self.backend.controls.discover()
         proposals, active = await self.check_proposals([s.id for s in draft.samples]) if draft.samples else ({}, None)
-        energy = None
+        now = await self.beamline_state(max_age=0) if self.store else {}
+        energy = now.get("energy")
         if draft.energy:
-            energy = (await self.beamline_state(max_age=0)).get("energy")
             for value in (min(draft.energy.boundaries), max(draft.energy.boundaries)):
                 check_setpoint("energy", value, energy)
         plan = await asyncio.to_thread(planner.measure, draft, cap, proposals, active, energy)
@@ -483,6 +483,11 @@ class Acquisition:
         if missing:
             raise Refused(f"The worker does not offer {', '.join(sorted(missing))}")
         items = plan.pop("items")
+        chamber = (now.get("chamber") or {}).get("state")
+        if chamber not in ("pumped", "unknown", None):
+            plan["warnings"].insert(0, f"The sample chamber is not ready for scans ({chamber}). Pump it on the Environment page first.")
+        if now.get("ring_current") is not None and now["ring_current"] < 1:
+            plan["warnings"].insert(0, "There is no beam in the ring now.")
         if body.get("submit") is not True:
             return plan
         status = await self.backend.read("status")

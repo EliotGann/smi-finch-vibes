@@ -429,8 +429,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             until(lambda: len(beamline.sent) == 3)
             assert beamline.sent[-1]["args"] == ["sample_piezo_x", 1500]
             fill("Energy target (eV)", "3000")
-            press("Move Energy", "Change Energy")
-            until(lambda: shows("Ask beamline staff"))
+            press("Move Energy", "Ask beamline staff")
             assert len(beamline.sent) == 3
 
             # A pump leaves sample moves available; another background task does not.

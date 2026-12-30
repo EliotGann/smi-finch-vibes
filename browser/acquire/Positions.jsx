@@ -4,17 +4,19 @@ const UNITS = { um: 'µm', deg: '°' };
 
 function Target({ label, value, unit, digits, blocked, submit }) {
   const [text, setText] = useState('');
-  const amount = Number(text);
-  const valid = text.trim() !== '' && Number.isFinite(amount);
+  // 1,5 and 500 µm are what people type.
+  const typed = text.trim().replace(',', '.').replace(/\s*(um|µm|μm|mm|ev|deg|°|×|x)$/i, '');
+  const amount = Number(typed), valid = typed !== '' && Number.isFinite(amount);
   return <form className="target" onSubmit={e => {
     e.preventDefault();
     if (valid && !blocked && submit(amount)) setText('');
   }}>
     <strong>{label}</strong>
     <output>{Number.isFinite(value) ? value.toFixed(digits) : '—'} {unit}</output>
-    <input type="number" step="any" value={text} placeholder="Go to" aria-label={`${label} target (${unit})`}
+    <input type="text" inputMode="decimal" value={text} placeholder="Go to" aria-invalid={text.trim() !== '' && !valid} aria-label={`${label} target (${unit})`}
       onChange={e => setText(e.target.value)} />
     <button disabled={blocked || !valid} aria-label={`Move ${label}`}>Go</button>
+    {text.trim() !== '' && !valid && <small role="status">Enter a number in {unit}.</small>}
   </form>;
 }
 
@@ -48,6 +50,10 @@ export function BeamlineTargets({ status, setpoints = [], allowed, move }) {
     {rows.map(([device, label, value, unit, digits, note]) => <Target key={device} {...{ label, value, unit, digits }}
       blocked={!setpoints.includes(device) || !allowed('mv', device)}
       submit={target => {
+        if (device === 'energy' && Number.isFinite(value) && (target > 4000) !== (value > 4000)) {
+          window.alert('Energy cannot cross 4 keV from here: the mirrors must change too. Ask beamline staff.');
+          return false;
+        }
         if (!window.confirm(`Change ${label} to ${target} ${unit} now?\n${note}`)) return false;
         move('setpoint', target, device);
         return true;

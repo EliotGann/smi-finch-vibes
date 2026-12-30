@@ -111,3 +111,31 @@ def test_reload_does_not_open_or_retry_after_lost_close_ack():
         assert "unknown" in control.message
 
     asyncio.run(scenario())
+
+
+def test_stop_works_on_whatever_runs_now():
+    """The scan often changes between reading the screen and pressing Stop."""
+    import asyncio
+    from types import SimpleNamespace
+    from acquire.queue_controls import QueueControls
+
+    status = dict(worker_environment_exists=True, manager_state="executing_queue", re_state="running", running_item_uid="second", plan_queue_uid="q")
+    sent = []
+
+    async def get(_):
+        return dict(status)
+
+    async def post(path, body):
+        sent.append(path)
+        if path == "re/pause":
+            status.update(manager_state="paused", re_state="paused", running_item_uid="third")
+
+    async def go(action, expected):
+        return await QueueControls(get, post, SimpleNamespace(lock=asyncio.Lock(), pending=None)).run(action, expected)
+
+    with pytest.raises(Refused):
+        asyncio.run(go("stop-plan", "first"))
+    assert "stopped" in asyncio.run(go("stop-plan", "any")) and sent == ["re/pause", "re/stop"]
+    status.update(manager_state="idle", re_state="idle", running_item_uid=None, items_in_queue=1)
+    with pytest.raises(Refused):  # starting still needs the queue that was shown
+        asyncio.run(go("start", "any"))

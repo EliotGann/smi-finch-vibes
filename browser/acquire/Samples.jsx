@@ -27,9 +27,9 @@ function HolderCard({ holder, samples, mounted, count, open, toggle, put, act, b
       <ol>{samples.map((s, i) => <li key={s.id}>
         <span className={`placed ${hasPosition(s) ? 'yes' : ''}`} title={hasPosition(s) ? 'Has a position' : 'Needs a position'}>{hasPosition(s) ? '●' : '○'}</span>
         <span className="name">{s.name}</span>
-        <button aria-label={`Move ${s.name} up`} disabled={!i} onClick={() => shift(i, -1)}>↑</button>
-        <button aria-label={`Move ${s.name} down`} disabled={i === samples.length - 1} onClick={() => shift(i, 1)}>↓</button>
-        <button aria-label={`Take ${s.name} off`} onClick={() => put(null, [s])}>×</button>
+        <button aria-label={`Move ${s.name} up`} title="Earlier in the order of measuring. Positions stay with their samples." disabled={!i} onClick={() => shift(i, -1)}>↑</button>
+        <button aria-label={`Move ${s.name} down`} title="Later in the order of measuring. Positions stay with their samples." disabled={i === samples.length - 1} onClick={() => shift(i, 1)}>↓</button>
+        <button aria-label={`Take ${s.name} off`} title={`Take ${s.name} off this holder. It stays in the list.`} onClick={() => put(null, [s])}>×</button>
       </li>)}</ol>
       <div className="actions">
         {!onStage && <button onClick={() => act(() => putOnStage(bookmarks, holder))}>This is on the stage…</button>}
@@ -86,6 +86,9 @@ export default function Samples({ bookmarks, request, enabled }) {
     const moving = list.filter((s) => s.holder_id !== holderId), placed = moving.filter(hasPosition).length;
     if (!moving.length) return;
     const holder = holders.find((h) => h.id === holderId)?.name;
+    const taken = moving.filter((s) => s.holder_id);
+    if (holder && taken.length && !placed && !window.confirm(`${taken.length === 1 ? `${taken[0].name} is` : `${taken.length} of these samples are`} on `
+      + `${[...new Set(taken.map((s) => s.holder))].join(' and ')} now. Move ${taken.length === 1 ? 'it' : 'them'} to ${holder}?`)) return;
     if (placed && !window.confirm(`${placed === 1 ? 'One of these samples has a saved position' : `${placed} of these samples have saved positions`}. `
       + `${holder ? `Moving to ${holder}` : 'Taking them off'} clears that, and they need placing again. The old position is kept in the sample's history.`)) return;
     act(async () => {

@@ -17,6 +17,7 @@ REQUESTS = {
 
 
 ENDINGS = {"stop-plan": "re/stop", "abort-plan": "re/abort"}
+ANY = "any"  # whatever runs now: the scan often changes between reading the screen and pressing Stop
 
 
 def available(status):
@@ -69,8 +70,10 @@ class QueueControls:
             self.message = "Waiting for the scan to pause"
         while True:
             status = await self.get("status")
-            if status.get("running_item_uid") != uid:
+            if uid != ANY and status.get("running_item_uid") != uid:
                 raise Refused("The scan finished before it could be stopped")
+            if status.get("manager_state") == "idle":
+                raise Refused("Everything had finished before it could be stopped")
             if status.get("manager_state") == "paused" and status.get("re_state") == "paused":
                 break
             if time.monotonic() > deadline:
@@ -94,7 +97,7 @@ class QueueControls:
             if action in ("start", "reload") and self.commissioning.pending:
                 raise Refused("Resolve the outstanding immediate command first")
             key = "plan_queue_uid" if action in ("start", "reload") else "running_item_uid"
-            if not expected or expected != status.get(key):
+            if not (expected == ANY and action not in ("start", "reload", "abort-plan")) and (not expected or expected != status.get(key)):
                 raise Refused("The queue or running item changed; review it again")
             self.message = f"{action}: requested"
             try:

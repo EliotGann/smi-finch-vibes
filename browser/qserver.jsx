@@ -188,7 +188,7 @@ function Controls() {
         <button disabled={!canOpen} title={blocked || (exists ? 'Worker is already open.' : 'Open the worker.')}
           onClick={() => setConfirm('open')}>Open worker environment</button>
         <button disabled={!canClose} title={blocked || (!exists ? 'Worker is already closed.' : !canClose ? 'Worker is busy.' : 'Close the idle worker.')}
-          onClick={() => setConfirm('close')}>Close worker environment</button>
+          className="risky" onClick={() => window.confirm('Close the worker? Nothing can run until it is opened again, which takes about a minute.') && send('close')}>Close worker environment</button>
         {confirm && <>
           <button disabled={confirm === 'open' ? !canOpen : !canClose} onClick={() => send(confirm)}>Confirm {confirm}</button>
           <button onClick={() => setConfirm(null)}>Cancel</button>

@@ -19,7 +19,7 @@ export default function QueueBar({ state, status, navigate }) {
     setBusy(true);
     setNotice('');
     try {
-      const expected = action === 'start' ? state.queue_revision : state.running_uid;
+      const expected = action === 'start' ? state.queue_revision : 'any';
       await request('queue-action', undefined, 'POST', { action, expected });
     } catch (err) {
       setNotice(err.message);
@@ -44,13 +44,13 @@ export default function QueueBar({ state, status, navigate }) {
             : <button disabled={!can('pause-deferred')} onClick={() => send('pause-deferred')}>Pause</button>}
         {state.count > 0 && (state.stop_pending ? <><em>The queue stops after this.</em><button disabled={!can('cancel-stop')} onClick={() => send('cancel-stop')}>Carry on instead</button></>
           : !paused && <button disabled={!can('stop-after')} onClick={() => send('stop-after')}>Stop after this</button>)}
-        <button className="stop" disabled={!can('stop-plan')} onClick={() => send('stop-plan',
+        <button className="risky" disabled={!can('stop-plan')} onClick={() => send('stop-plan',
           `Stop now?\n\n${name}\n\nImages taken so far are kept.${state.count ? ` What is waiting (${more}) stays in the queue and does not start by itself.` : ''}`)}>Stop now…</button>
       </> : state.count > 0 ? <>
         <strong>{state.autostart ? 'Starting' : 'Not started'}</strong> <span className="queue-now">{more}{waiting[0] && ` · first ${itemText(waiting[0])}`}</span>
         <button className="primary" disabled={!can('start')} onClick={() => send('start',
           `Start the queue now?\n\n${more}${waiting[0] ? `\nFirst: ${itemText(waiting[0])}` : ''}\n\nNew data goes to ${status?.proposal || 'an unknown proposal'}.`)}>Start</button>
-      </> : <span>Nothing is running or waiting.</span>}
+      </> : <span>Nothing is running or waiting.{status?.shutters?.photon === 'open' && ' The photon shutter is open.'}</span>}
     {(state.count > 0 || running) && <button onClick={() => navigate('QueueServer')}>Show the queue</button>}
     {(notice || dark) && <span role="alert">{notice || dark}</span>}
   </div>;

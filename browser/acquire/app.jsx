@@ -500,6 +500,7 @@ export function QueuePanel({ state, staff }) {
           {queueButtons.filter(([action]) => staff || action !== 'reload').map(([action, label]) => (
             <button
               key={action}
+              className={['stop-plan', 'abort-plan', 'reload'].includes(action) ? 'risky' : ''}
               disabled={busy || !!state.errors.queue || !state.queue_actions?.includes(action)}
               onClick={() => issue(action)}
             >

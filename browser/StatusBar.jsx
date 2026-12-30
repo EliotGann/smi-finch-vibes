@@ -68,20 +68,22 @@ export default function StatusBar({ navigate, staff }) {
   const s = status || {}, chamber = s.chamber || {}, detectors = s.detectors || {};
   const beam = s.ring_current > 1;
   const running = Boolean(queue?.running_uid);
+  const closed = SHUTTERS.find(([key]) => s.shutters?.[key] === 'closed')?.[1];
+  const lit = beam && SHUTTERS.every(([key]) => s.shutters?.[key] === 'open');
   const activity = !queue?.connected ? 'unknown' : queue.worker_open === false ? 'off'
     : queue.re === 'paused' ? 'paused' : running ? 'running' : 'idle';
   const activityText = { unknown: 'No connection', off: 'Worker closed', paused: 'Paused',
     running: s.scan?.sample_name || itemText(queue?.running_item) || 'Running', idle: 'Idle' }[activity];
   const since = s.scan?.since && (Date.now() - new Date(s.scan.since)) / 60000;
   const items = [
-    ['ring', 'Ring and beam', <><Ring on={beam} />{show(s.ring_current, 3, ' mA')}</>,
+    ['ring', 'Ring and beam', <><Ring on={beam} />{beam || s.ring_current == null ? show(s.ring_current, 3, ' mA') : <b className="no-beam">No beam</b>}</>,
       [['Ring', s.ring_mode], ['Current', show(s.ring_current, 4, ' mA')],
         ['Beam monitor (XBPM3)', show(s.beam_monitor, 3, '')]]],
     ['energy', 'Energy and attenuation', <>{show(s.energy / 1000, 5, ' keV')}
       <span className={s.attenuation > 1 ? 'attenuated' : ''}>{show(s.attenuation, 3, '×')}</span></>,
       [['Photon energy', show(s.energy, 6, ' eV')], ['Beam reduced by', show(s.attenuation, 4, '×')],
         ['WAXS arc', show(s.waxs_arc, 4, '°')]]],
-    ['shutters', 'Shutters', <Shutters shutters={s.shutters} />,
+    ['shutters', 'Shutters', <><Shutters shutters={s.shutters} />{lit ? 'Beam on sample' : closed ? `${closed} shutter closed` : 'Shutters unknown'}</>,
       SHUTTERS.map(([key, name]) => [name, s.shutters?.[key] || 'unknown'])],
     ['chamber', 'Sample chamber', <><Chamber state={chamber.state || 'unknown'} />{CHAMBER[chamber.state] || 'Unknown'}</>,
       [['State', CHAMBER[chamber.state] || 'Unknown'], ['Pressure', show(chamber.pressure, 3, ' torr')],
@@ -102,7 +104,7 @@ export default function StatusBar({ navigate, staff }) {
       <span key={key} className={`status-detector ${detectorState(detectors[key])}`}>{name}</span>)}</>,
       [['SAXS Pilatus 2M', detectors.saxs || 'No answer'], ['WAXS Pilatus 900KW', detectors.waxs || 'No answer']]],
   ];
-  return <><div className="status-bar" ref={bar} role="group" aria-label="Beamline status">
+  return <div className="control-top"><div className="status-bar" ref={bar} role="group" aria-label="Beamline status">
     {items.map(([key, name, face, rows, actions]) => {
       const known = rows.filter(([, value]) => value != null && value !== '');
       return <div key={key} className="status-item">
@@ -119,5 +121,5 @@ export default function StatusBar({ navigate, staff }) {
     {s.problem && <span role="alert">{s.problem}</span>}
     {error && <span role="alert">Status unavailable: {error}</span>}
   </div>
-  <QueueBar state={queue} status={status} navigate={navigate} /></>;
+  <QueueBar state={queue} status={status} navigate={navigate} /></div>;
 }

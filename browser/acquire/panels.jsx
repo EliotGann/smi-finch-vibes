@@ -42,13 +42,13 @@ function Chamber({ status, state, staff, post }) {
   const button = (action, queue) => {
     const name = action === 'pump' ? 'Pump' : 'Vent';
     const text = queue ? `${name} after the queue, then pause` : `${name} now`;
-    return <button key={text} disabled={!state?.connected || !plans.includes(`start_${action}`) || (!queue && (active || !state.idle || BUSY.includes(state.command?.state)))}
+    return <button key={text} className={action === 'vent' ? 'risky' : ''} disabled={!state?.connected || !plans.includes(`start_${action}`) || (!queue && (active || !state.idle || BUSY.includes(state.command?.state)))}
       onClick={() => window.confirm(`${text}?${action === 'vent' ? ' Check that the sample and heater are safe for air.' : ' Check that the chamber door is closed.'}`)
         && post('chamber', { action, queue })}>{text}</button>;
   };
   return <section aria-label="Sample chamber">
     <h3>Sample chamber</h3>
-    <p className={`chamber-state ${chamber.state}`}><strong>{{ pumped: 'Ready for scans', vented: 'Vented: safe to open',
+    <p className={`chamber-state ${chamber.state}`}><strong>{{ pumped: 'Ready for scans', vented: 'Vented',
       pumping: 'Pumping', venting: 'Venting', between: 'Not ready', failed: 'Problem', cancelled: 'Pump cancelled' }[chamber.state] || 'Unknown'}</strong>
       {' '}{Number.isFinite(chamber.pressure) ? `${chamber.pressure.toPrecision(2)} torr` : ''}</p>
     {active && <p>{chamber.step}{chamber.elapsed_s > 0 && ` · ${Math.round(chamber.elapsed_s / 60)} min`}. Sample moves and cameras still work.</p>}
@@ -94,10 +94,11 @@ function Linkam({ status, state, post }) {
     <div className="actions">
       <label>Temperature (°C) <input type="number" step="any" value={temperature} onChange={e => setTemperature(e.target.value)} /></label>
       <label>Rate (°C/min) <input type="number" min="0" step="any" value={rate} onChange={e => setRate(e.target.value)} /></label>
-      <button disabled={!present || !valid || !free || !plans.includes('linkam_set')} onClick={() => post('linkam', body)}>Set now</button>
+      <button disabled={!present || !valid || !free || !plans.includes('linkam_set')} onClick={() => window.confirm(`Heat or cool to ${body.temperature} °C at ${body.rate} °C/min now?`) && post('linkam', body)}>Set now</button>
       <button disabled={!valid || !state?.connected || !plans.includes('linkam_set')} onClick={() => post('linkam', { ...body, queue: true })}>Add to queue</button>
       <button disabled={!free || !plans.includes('linkam_off')} onClick={() => post('linkam', { off: true })}>Turn off</button>
     </div>
+    {(temperature || rate) && !valid && <small role="status">Enter a temperature in °C and a rate above 0 °C/min.</small>}
     <small>Sets the target and returns. It does not wait for the temperature.</small>
     {command && <small role="status">{command.value}: {outcome(command)}</small>}
   </section>;
