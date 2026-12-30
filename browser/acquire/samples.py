@@ -13,6 +13,7 @@ from redis.exceptions import WatchError
 from smi_plans import Holder, Position, Sample, SampleStore
 from smi_plans._store import SCHEMA_VERSION
 
+from .fill_bar import propose
 from .sample_sheet import proposal_id, read_rows
 
 PREFIX = "swaxssamples"  # RedisJSONDict joins it to the key without a separator
@@ -127,6 +128,12 @@ class Assign(Spec):
     holder_id: ID | None
 
 
+class Confirm(Spec):
+    """Someone looked at positions that were worked out, and they are right."""
+    op: Literal["confirm"]
+    samples: list[Version] = Field(min_length=1, max_length=SAMPLES_AT_ONCE)
+
+
 class Remove(Spec):
     op: Literal["remove"]
     samples: list[Version] = Field(min_length=1, max_length=SAMPLES_AT_ONCE)
@@ -143,7 +150,7 @@ class Import(Spec):
 
 EDITS = TypeAdapter(Annotated[
     AddHolder | RenameHolder | RemoveHolder | Mount | Order | Add | Place | Edit | SetXYZ | Duplicate | Active
-    | Assign | Remove | Import, Field(discriminator="op")])
+    | Assign | Confirm | Remove | Import, Field(discriminator="op")])
 
 
 class Recall(Version):
@@ -160,7 +167,12 @@ class Row(Spec):
     columns: dict[Column, bool | int | Number | Text | None] = Field({}, max_length=100)
 
 
-def set_pose(sample, pose):
+def set_pose(sample, pose, proposed=False):
+    """A proposed position was worked out, not seen, and stays marked until someone confirms it."""
+    if proposed:
+        sample.md["to_confirm"] = True
+    else:
+        sample.md.pop("to_confirm", None)
     values = pose.model_dump(exclude={"piezo_chi"})
     sample.nominal = Position(frame="lab", incident_angles=sample.nominal.incident_angles, **values)
     sample.refined = None
@@ -182,6 +194,7 @@ def clear_pose(sample):
         setattr(sample, f"piezo_{axis}", None)
         setattr(sample, f"hexa_{axis}", None)
     sample.md.pop("capture_piezo_chi", None)
+    sample.md.pop("to_confirm", None)
 
 
 def remember(sample, holder):
@@ -203,7 +216,7 @@ def summary(record):
         nominal=record.get("nominal"), refined=record.get("refined"),
         scans=len(record.get("history") or []) + len(record.get("alignments") or []),
         md={k: md[k] for k in ("notes", "priority", "project_name", "proposal", "columns", "capture_piezo_chi",
-                               "past_positions") if k in md})
+                               "past_positions", "to_confirm") if k in md})
 
 
 class SampleBook:
@@ -534,6 +547,41 @@ class SampleBook:
         self.transact(["index:name", self.key_of(spec.holder_id), *map(self.key_of, homes.values()),
                        *("sample:" + v.sample_id for v in moving)], edit)
         return dict(moved=len(moving))
+
+    def confirm(self, spec, proposal):
+        self.many(spec.samples)
+
+        def edit(records):
+            store = SampleStore(records)
+            for version in spec.samples:
+                sample = self.member(records, version)
+                sample.md.pop("to_confirm", None)
+                store.put_sample(sample)
+        self.transact(["index:name", *("sample:" + v.sample_id for v in spec.samples)], edit)
+
+    def fill_bar(self, holder_id, limits, spacing=None, slot=None, submit=False):
+        """Positions for the samples of the holder on the stage that have none, and with `submit` saved as to be confirmed."""
+        with self.lock:
+            if time.monotonic() - self.read_at > 2:
+                self.load()
+            holder = self.records.get("holder:" + holder_id)
+            if holder is None or self.catalogue["mounted"] != holder_id:
+                raise ValueError("Choose the holder that is on the stage")
+            samples = [self.records[k] for k in ("sample:" + i for i in holder["sample_ids"]) if k in self.records]
+            plan = propose(samples, spacing, slot, limits)
+            if submit:
+                rows, versions = [r for r in plan["rows"] if r["ok"]], {s["id"]: s["updated"] for s in samples}
+
+                def edit(records):
+                    self.check_on_stage(records, holder_id)
+                    store = SampleStore(records)
+                    for row in rows:
+                        sample = self.member(records, Version(sample_id=row["id"], updated=versions[row["id"]]))
+                        set_pose(sample, Pose(**row["pose"]), proposed=True)
+                        store.put_sample(sample)
+                self.transact(["magazine", "index:name", *("sample:" + r["id"] for r in rows)], edit)
+                plan["placed"] = len(rows)
+            return dict(plan, catalogue=self.catalogue)
 
     def remove(self, spec, proposal):
         homes = self.many(spec.samples)

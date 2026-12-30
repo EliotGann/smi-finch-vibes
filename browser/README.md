@@ -112,6 +112,11 @@ opening a scan opens one.
   same run as `%snaps`, `%snapw` and `%snapsw`. A typed **Exposure** is set first with the worker plan `det_exposure_time(t, t)`,
   one image: as a queue item before the scans, and for an immediate scan as its own plan that is waited for. That plan is not in
   the `gui` group of the profile's permissions, so without it the field is greyed out. After a scan **View** opens it in Analysis.
+- **Filling a bar** (`acquire/fill_bar.py`, `acquire/FillBar.jsx`): from the two placed samples with the highest places **Next sample** moves the
+  stage by their spacing, and **Place the rest** works out all the others, at that spacing (editable) or from a numeric spreadsheet column such as
+  “Slot on bar”. The piezo or the Huber, whichever differs between the two. Axes are checked against the motors' own limits (`.LLM` and `.HLM`
+  read from the position records, read only); those beyond are named and not placed. Placed samples carry `md.to_confirm` until someone
+  confirms them or places them again; they show ◐ and a dashed ring, and Measure samples warns about them.
 - **Energy scans** (`acquire/edges.js`, `planner.measure`): from 3 % below the edge to 10 % above with steps of 5 : 1 : 3, finest
   within 1 %, about 80 energies. Always up or in turn, again backwards to check for damage, and a new spot for each energy.
   The last needs `energy_path` from smi-plans in the worker, and is greyed out without it.

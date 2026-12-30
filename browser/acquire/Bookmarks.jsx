@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import SampleEditor from './SampleEditor';
 import SampleRuns from './SampleRuns';
+import { FillBar } from './FillBar';
 import { elsewhere, hasPosition, huberMoved, poseOf, version } from './sampleData';
 
 function recallBlocker(state, sample, mounted) {
@@ -86,6 +87,7 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
     {bookmarks.error && <small role="alert">{bookmarks.error}</small>}
     {!samples && !bookmarks.error && <small role="status">Loading samples…</small>}
     {samples && <small role="status">{list.length - placing.left} of {list.length} placed</small>}
+    <FillBar fill={placing.fill} edit={bookmarks.edit} holder={holder?.name} />
     {list.length > 12 && <input type="search" aria-label="Find a sample on this holder" placeholder="Find…" value={filter} onChange={(e) => setFilter(e.target.value)} />}
     {samples && holder && !list.length && <small>No samples on {holder.name} yet. Shift+click the camera image to add one, or put listed samples on it under Samples and holders.</small>}
     <ol className="bookmark-list" aria-label="Samples on the stage">{listed.map((s) => {
@@ -94,8 +96,8 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
         <input type="checkbox" aria-label={`Mark ${s.name} for camera scans`} disabled={!placed} checked={marked.some((m) => m.id === s.id)}
           onChange={(e) => setMarked(e.target.checked ? [...marked, s] : marked.filter((m) => m.id !== s.id))} />
         <button className="scan" aria-pressed={s.id === selected?.id} onClick={() => choose(s)}
-          title={placed ? 'Has a position' : 'Needs a position: choose it, then Shift+click it on the image'}>
-          <span className={`placed ${placed ? 'yes' : ''}`} aria-hidden="true">{placed ? '●' : '○'}</span>
+          title={s.md.to_confirm ? 'The position is worked out, not seen: check it on the camera, then confirm it' : placed ? 'Has a position' : 'Needs a position: choose it, then Shift+click it on the image'}>
+          <span className={`placed ${placed ? (s.md.to_confirm ? 'maybe' : 'yes') : ''}`} aria-hidden="true">{placed ? (s.md.to_confirm ? '◐' : '●') : '○'}</span>
           <b>{s.name}</b>{s.id === active && ' · active'}
           {s.id === target?.id && <small>Shift+click it on the image</small>}
         </button>
@@ -104,6 +106,8 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
     {selected && <section className="bookmark-detail" aria-label="Chosen sample">
       <h3>{selected.name}</h3>
       <small>{selected.holder || 'On no holder'}{selected.md.notes && ` · ${selected.md.notes}`}</small>
+      {selected.md.to_confirm && <small className="other-proposal">The position is worked out, not seen. Move there and look, then
+        <button disabled={!enabled} onClick={() => act(() => bookmarks.edit({ op: 'confirm', samples: [version(selected)] }), 'Position confirmed.')}>It is right</button></small>}
       {elsewhere(selected, proposal) && <small className="other-proposal">Belongs to {selected.md.proposal}, not the active proposal</small>}
       <div className="actions">
         <button disabled={!!why || busy} title={why} onClick={() => act(goto)}>Move to now…</button>

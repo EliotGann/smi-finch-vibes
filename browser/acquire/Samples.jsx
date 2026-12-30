@@ -26,7 +26,7 @@ function HolderCard({ holder, samples, mounted, count, open, toggle, put, act, b
     </div>
     {open && <>
       <ol>{samples.map((s, i) => <li key={s.id}>
-        <span className={`placed ${hasPosition(s) ? 'yes' : ''}`} title={hasPosition(s) ? 'Has a position' : 'Needs a position'}>{hasPosition(s) ? '●' : '○'}</span>
+        <span className={`placed ${hasPosition(s) ? (s.md.to_confirm ? 'maybe' : 'yes') : ''}`} title={s.md.to_confirm ? 'Worked out, not yet confirmed' : hasPosition(s) ? 'Has a position' : 'Needs a position'}>{hasPosition(s) ? (s.md.to_confirm ? '◐' : '●') : '○'}</span>
         <span className="name">{s.name}</span>
         <button aria-label={`Move ${s.name} up`} title="Earlier in the order of measuring. Positions stay with their samples." disabled={!i} onClick={() => shift(i, -1)}>↑</button>
         <button aria-label={`Move ${s.name} down`} title="Later in the order of measuring. Positions stay with their samples." disabled={i === samples.length - 1} onClick={() => shift(i, 1)}>↓</button>
@@ -153,7 +153,7 @@ export default function Samples({ bookmarks, request, enabled }) {
           <tbody>{rows.slice(0, limit).map((s, i) => <tr key={s.id} aria-selected={picked.has(s.id)} draggable={enabled && picked.has(s.id)}
             onMouseDown={(e) => e.shiftKey && e.preventDefault()} onClick={(e) => pick(e, s, i)}>
             <td><input type="checkbox" aria-label={`Choose ${s.name}`} checked={picked.has(s.id)} onChange={() => {}} /> <b>{s.name}</b></td>
-            <td>{s.holder || '—'}</td><td>{hasPosition(s) ? 'Saved' : '—'}</td><td>{!scans ? '?' : scans[s.id] ? `${scans[s.id]} ${scans[s.id] === 1 ? 'scan' : 'scans'}` : 'not yet'}</td><td>{s.md.project_name}</td>{everyone && <td>{s.md.proposal || '—'}</td>}<td>{s.md.notes}</td>
+            <td>{s.holder || '—'}</td><td>{hasPosition(s) ? (s.md.to_confirm ? 'To be confirmed' : 'Saved') : '—'}</td><td>{!scans ? '?' : scans[s.id] ? `${scans[s.id]} ${scans[s.id] === 1 ? 'scan' : 'scans'}` : 'not yet'}</td><td>{s.md.project_name}</td>{everyone && <td>{s.md.proposal || '—'}</td>}<td>{s.md.notes}</td>
             {columns.map((c) => <td key={c}>{s.md.columns?.[c] === undefined ? '' : String(s.md.columns[c])}</td>)}
             <td><button disabled={!enabled} aria-label={`Edit ${s.name}`} onClick={(e) => { e.stopPropagation(); setEditing(s.id); }}>Edit</button></td>
           </tr>)}</tbody>

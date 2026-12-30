@@ -969,6 +969,16 @@ main:has(> .qserver-frame:not([hidden])) {
 .bookmark-list .next .scan:not([aria-pressed=true]) { border-color: #ff9a38; background: #fff3e6; }
 .placed { color: #858889; }
 .placed.yes { color: #318344; }
+.placed.maybe { color: #b36b00; }
+.fill-bar { display: grid; gap: .4rem; }
+.fill-plan { display: grid; gap: .4rem; padding: .4rem; background: white; border-left: 3px solid #e0a100; }
+.fill-plan input[type=number] { width: 5.5rem; }
+.acquisition .fill-plan label { display: flex; align-items: center; gap: .4rem; white-space: nowrap; }
+.fill-plan select { min-width: 0; flex: 1; }
+.fill-plan .sizes { display: flex; flex-wrap: wrap; gap: .3rem .8rem; }
+.fill-plan .beyond { margin: 0; color: #8a1c13; font-weight: 600; }
+.fill-rows { margin: 0; padding-left: 1.2rem; }
+.scope-frame .sample-mark.unsure circle { stroke: #e0a100; stroke-dasharray: 2 2; }
 .scan[aria-pressed=true] .placed, .scan:hover .placed { color: inherit; }
 .bookmark-detail h3 { margin: 0; }
 .sample-editor { display: grid; gap: .4rem; background: white; padding: .5rem; }

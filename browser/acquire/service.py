@@ -23,7 +23,7 @@ from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, check_se
 from .login import Login
 from .proposals import ProposalAccess
 from .queue_controls import QueueControls
-from .readbacks import microscope_status, read_pose
+from .readbacks import microscope_status, read_limits, read_pose
 from .sample_sheet import parse
 from .samples import Recall, SampleBook
 from .settings import FileSettings, Settings
@@ -557,12 +557,45 @@ class Acquisition:
         waiting = "It starts by itself." if status.get("queue_autostart_enabled") else "Now press Start in the queue bar at the top."
         return dict(message=f"Added {n} quick {'scan' if n == 1 else 'scans'}. {waiting}")
 
+    async def fill_bar(self, body):
+        """Positions for the rest of the bar from two placed samples; saved as to be confirmed, or the stage steps to the next one."""
+        if not self.options.get("bookmarks"):
+            raise Refused("Samples cannot be changed: Finch was started without --bookmarks")
+        spacing, slot = body.get("spacing") or {}, body.get("slot") or None
+        if not isinstance(spacing, dict) or not (slot is None or isinstance(slot, str)):
+            raise ValueError("Invalid spacing or column")
+        try:
+            limits = await asyncio.to_thread(read_limits, self.get_camera())
+        except Exception:
+            limits = {}  # not readable now: the plan says that the limits are not known
+        book, submit = self.samples(), body.get("submit") is True and not body.get("next")
+        reply = await asyncio.to_thread(book.fill_bar, body["holder_id"], limits, spacing, slot, submit)
+        if not body.get("next"):
+            return reply
+        row = next((r for r in reply["rows"] if r["id"] == reply["next"]), None)
+        if row is None or not row["ok"]:
+            raise Refused(f'{row["name"]}: {row["why"] or "no position can be worked out"}' if row else "Every sample of this holder has a position")
+        piezo, stage = ([k for k in reply["step"] if k.startswith(prefix)] for prefix in ("piezo", "stage"))
+        if piezo and stage or len(stage) > 1:
+            raise Refused("The spacing moves more than one axis of the Huber, or the piezo and the Huber. Move the stage yourself")
+        if piezo:
+            command = await self.backend.controls.submit_named(
+                "mv", [x for k in piezo for x in ("sample_" + k, row["pose"][k])], device="sample_" + piezo[0], value=row["name"])
+        else:
+            now = (await asyncio.to_thread(read_pose, self.get_camera())).get(stage[0])
+            if now is None:
+                raise Refused("The present position of the stage cannot be read")
+            command = await self.backend.controls.submit_named("mvr", [stage[0], row["pose"][stage[0]] - now], device=stage[0], value=row["name"])
+        return dict(command=command, name=row["name"], catalogue=reply["catalogue"])
+
     async def post(self, resource, body):
         backend, ctrl = self.backend, self.backend.controls
         if resource == "measure":
             return await self.measure(body)
         if resource == "quick-scan":
             return await self.quick_scan(body)
+        if resource == "fill-bar":
+            return await self.fill_bar(body)
         if resource == "login":
             return await self.change_login(body)
         if resource == "queue-action" and backend.queue_controls:

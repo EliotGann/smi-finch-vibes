@@ -56,6 +56,7 @@ export default function QuickScan({ scan, set, spot, samples, marked, setMarked,
       <div className="quick-samples">{placed.map((s) => <label key={s.id}><input type="checkbox" checked={chosen.includes(s)}
         onChange={(e) => setMarked(e.target.checked ? [...marked, s] : marked.filter((m) => m.id !== s.id))} /> {s.name}</label>)}
         {!placed.length && <small>No sample of the holder on the stage has a position yet.</small>}</div>
+      {chosen.some((s) => s.md?.to_confirm) && <small>◐ Some positions were worked out and are not yet confirmed.</small>}
       {placed.length > 1 && <button type="button" onClick={() => setMarked(chosen.length === placed.length ? [] : placed)}>{chosen.length === placed.length ? 'Choose none' : `Choose all ${placed.length}`}</button>}
     </>}
     {where !== 'samples' && <label>Name <input aria-label="Name of the quick scan" value={name} maxLength={128} placeholder={kind === 'image' ? 'snapshot' : ''} onChange={(e) => set({ name: e.target.value })} list="quick-names" />

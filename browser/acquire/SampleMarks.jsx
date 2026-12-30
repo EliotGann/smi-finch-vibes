@@ -25,7 +25,7 @@ export default function SampleMarks({ samples, at, now, axis, size: [w, h], targ
       if (!p || !near(p)) return null;
       const picked = chosen.includes(s.id), um = depth(now, pose, axis);
       return <g key={s.id} transform={`translate(${p})`}
-        className={`sample-mark ${picked ? 'picked' : ''} ${s.id === target ? 'target' : ''} ${s.holder_id === mounted ? '' : 'away'}`}>
+        className={`sample-mark ${picked ? 'picked' : ''} ${s.id === target ? 'target' : ''} ${s.holder_id === mounted ? '' : 'away'} ${s.md?.to_confirm ? 'unsure' : ''}`}>
         <circle className="spot" />
         <Arrow um={um} />
         <text dx=".7em" dy=".35em">{s.name}{picked && um != null && Math.abs(um) >= NEAR ? ` · ${axis.toUpperCase()} ${um > 0 ? '+' : '−'}${far(um)}` : ''}</text>

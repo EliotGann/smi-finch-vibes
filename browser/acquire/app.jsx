@@ -18,6 +18,7 @@ import { Microscope, stageMoved } from './microscope';
 import MoveMark, { MoveBar, sameSpot } from './MoveMark';
 import Samples from './Samples';
 import { usePlacing } from './usePlacing';
+import { useFillBar } from './useFillBar';
 import { AxisTargets, BeamlineTargets } from './Positions';
 import { onRequest } from '../windows';
 
@@ -602,7 +603,8 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
     return () => window.removeEventListener('message', openExperiment);
   }, [navigate, openRun]);
   const bookmarks = { ...catalog, selected, select, marked, setMarked };
-  const placing = usePlacing(bookmarks);
+  const fill = useFillBar({ request, samples: catalog.samples, mounted: catalog.mounted, enabled: state?.bookmarks_enabled, accept: catalog.accept, notify: setReceipt });
+  const placing = { ...usePlacing(bookmarks), fill };
   return (
     <>
       {bookmarkSlot && createPortal(<SidePanel id="bookmark-panel" label="bookmarks" title="sample list" summary={<span>{selected?.name || 'On the stage'}</span>}>
