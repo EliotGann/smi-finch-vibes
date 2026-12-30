@@ -6,7 +6,8 @@ import { QServerApiProvider } from '@/api/qServerRuntime/QServerApiProvider';
 import { qServerQueryRoots, useQueueGetStatusQuery, useQueueOpenEnvironmentMutation, useQueueCloseEnvironmentMutation, useQueueSetAutostartMutation } from '@/api/qServer';
 import './queue-layout.css';
 import { request } from './ui';
-import { Capabilities, Items, QueuePanel, usePoll } from './acquire/app';
+import { Capabilities, QueuePanel, request as acquire, usePoll } from './acquire/app';
+import QueueTable from './acquire/QueueTable';
 
 const client = {};
 for (const name of ['getQueue', 'getStatus', 'getQueueHistory', 'getPlansAllowed', 'getDevicesAllowed']) {
@@ -168,7 +169,8 @@ function Controls() {
         'On plan failure': snapshot.ignore_failures == null ? null : snapshot.ignore_failures ? 'Continue' : 'Stop',
       }).map(([label, value]) => <React.Fragment key={label}><dt>{label}</dt><dd>{value ?? '—'}</dd></React.Fragment>)}
     </dl>}
-    {snapshot.errors.queue ? <p>Pending queue unavailable: {snapshot.errors.queue}</p> : <Items title="Waiting" items={snapshot.queue} ids={staff} />}
+    {snapshot.running_item && snapshot.progress?.line && <p className="worker-line">Last message while measuring: <code>{snapshot.progress.line}</code></p>}
+    {snapshot.errors.queue ? <p>Pending queue unavailable: {snapshot.errors.queue}</p> : <QueueTable state={{ ...snapshot, staff }} request={acquire} />}
   </> : <p>{unavailable}</p>;
   return <>
     <header className="queue-toolbar">

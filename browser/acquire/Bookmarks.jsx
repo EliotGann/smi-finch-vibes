@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import SampleEditor from './SampleEditor';
 import SampleRuns from './SampleRuns';
+import { FillBar } from './FillBar';
+import { swapPositions } from './swap';
 import { elsewhere, hasPosition, huberMoved, poseOf, version } from './sampleData';
 
 function recallBlocker(state, sample, mounted) {
@@ -22,7 +24,7 @@ export function HolderOptions({ holders, proposal }) {
 
 // Only one holder can be on the stage, so choosing one here is a statement about the real one.
 export async function putOnStage(bookmarks, holder) {
-  if (!window.confirm(`Is ${holder.name} on the stage now? Finch records it as the holder being measured. Nothing moves.`)) return;
+  if (!window.confirm(`Is ${holder.name} on the stage now? Finch records it as the bar or holder being measured. Nothing moves.`)) return;
   await bookmarks.edit({ op: 'mount', holder_id: holder.id, previous: bookmarks.mounted });
 }
 
@@ -62,19 +64,19 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
   async function goto() {
     const scope = await (await request('microscope-status')).json().catch(() => null);
     const warning = huberMoved(selected, scope?.pose)
-      ? '\n\nThe Huber moved since this was saved. Only the piezo moves, so the sample will not end up in the beam.' : '';
+      ? '\n\nThe coarse stage (Huber) moved since this was saved. Only the fine stage (piezo) moves, so the sample will not end up in the beam.' : '';
     const limit = state.bookmark_goto_max_um < 1e6 ? ` Maximum step: ${state.bookmark_goto_max_um} µm per axis.` : '';
     const other = elsewhere(selected, proposal);
     const swap = other ? `\n\nThis sample belongs to ${other}. Finch first switches new data from ${proposal || 'no proposal'} to ${other}, for everyone.` : '';
-    if (!window.confirm(`Move piezo XYZ now to ${selected.name} on ${selected.holder}?${limit}${swap}${warning}`)) return;
+    if (!window.confirm(`Move the fine stage (piezo) XYZ now to ${selected.name} on ${selected.holder}?${limit}${swap}${warning}`)) return;
     camera();
     const reply = await (await request('bookmark', undefined, 'POST',
       { op: 'goto', holder_id: selected.holder_id, ...version(selected) })).json();
     notify(`${selected.name}: ${reply.state} ${reply.message || ''}`);
   }
   return <section className="bookmark-layout">
-    <label className="stage-holder"><b>Holder on the stage</b>
-      <select aria-label="Holder on the stage" value={mounted || ''} disabled={!enabled}
+    <label className="stage-holder"><b title="The bar or holder that carries the samples now in the beam">Bar or holder on the stage</b>
+      <select aria-label="Bar or holder on the stage" value={mounted || ''} disabled={!enabled}
         onChange={(e) => act(() => putOnStage(bookmarks, holders.find((h) => h.id === e.target.value)))}>
         {!holder && <option value="">None recorded</option>}
         <HolderOptions holders={holders} proposal={proposal} />
@@ -82,10 +84,12 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
     <div className="actions">
       <button onClick={manage}>Samples and holders…</button>
       {marked.length > 0 && <button onClick={() => setMarked([])}>Clear {marked.length} checked</button>}
+      {marked.length === 2 && <button disabled={!enabled} onClick={() => swapPositions(marked.map((m) => samples.find((s) => s.id === m.id)).filter(Boolean), act, bookmarks.edit)}>Swap positions…</button>}
     </div>
     {bookmarks.error && <small role="alert">{bookmarks.error}</small>}
     {!samples && !bookmarks.error && <small role="status">Loading samples…</small>}
     {samples && <small role="status">{list.length - placing.left} of {list.length} placed</small>}
+    <FillBar fill={placing.fill} edit={bookmarks.edit} holder={holder?.name} />
     {list.length > 12 && <input type="search" aria-label="Find a sample on this holder" placeholder="Find…" value={filter} onChange={(e) => setFilter(e.target.value)} />}
     {samples && holder && !list.length && <small>No samples on {holder.name} yet. Shift+click the camera image to add one, or put listed samples on it under Samples and holders.</small>}
     <ol className="bookmark-list" aria-label="Samples on the stage">{listed.map((s) => {
@@ -94,8 +98,8 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
         <input type="checkbox" aria-label={`Mark ${s.name} for camera scans`} disabled={!placed} checked={marked.some((m) => m.id === s.id)}
           onChange={(e) => setMarked(e.target.checked ? [...marked, s] : marked.filter((m) => m.id !== s.id))} />
         <button className="scan" aria-pressed={s.id === selected?.id} onClick={() => choose(s)}
-          title={placed ? 'Has a position' : 'Needs a position: choose it, then Shift+click it on the image'}>
-          <span className={`placed ${placed ? 'yes' : ''}`} aria-hidden="true">{placed ? '●' : '○'}</span>
+          title={s.md.to_confirm ? 'The position is worked out, not seen: check it on the camera, then confirm it' : placed ? 'Has a position' : 'Needs a position: choose it, then Shift+click it on the image'}>
+          <span className={`placed ${placed ? (s.md.to_confirm ? 'maybe' : 'yes') : ''}`} aria-hidden="true">{placed ? (s.md.to_confirm ? '◐' : '●') : '○'}</span>
           <b>{s.name}</b>{s.id === active && ' · active'}
           {s.id === target?.id && <small>Shift+click it on the image</small>}
         </button>
@@ -104,6 +108,8 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
     {selected && <section className="bookmark-detail" aria-label="Chosen sample">
       <h3>{selected.name}</h3>
       <small>{selected.holder || 'On no holder'}{selected.md.notes && ` · ${selected.md.notes}`}</small>
+      {selected.md.to_confirm && <small className="other-proposal">The position is worked out, not seen. Move there and look, then
+        <button disabled={!enabled} onClick={() => act(() => bookmarks.edit({ op: 'confirm', samples: [version(selected)] }), 'Position confirmed.')}>It is right</button></small>}
       {elsewhere(selected, proposal) && <small className="other-proposal">Belongs to {selected.md.proposal}, not the active proposal</small>}
       <div className="actions">
         <button disabled={!!why || busy} title={why} onClick={() => act(goto)}>Move to now…</button>

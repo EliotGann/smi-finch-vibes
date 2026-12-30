@@ -10,7 +10,7 @@ export default function BeamMarks({ top, marks = [], change, notice, staff }) {
   const nudge = (text, name, body) => <button disabled={!valid} aria-label={name}
     onClick={() => change({ n: mark.n, ...body })}>{text}</button>;
   return <section className="beam-marks" aria-label="Beam mark">
-    <h3>Beam mark</h3>
+    <h3 title="A mark on the camera picture where the X-ray beam hits. A click moves the sample to it">Beam mark</h3>
     <div className="mark-choice">{marks.map(m => <button key={m.n} aria-pressed={top ? m.n === picked : m.shown}
       title={top ? 'Choose which mark to adjust' : 'Use this overlay as the beam position, here and in Phoebus'}
       onClick={() => (top ? setPicked(m.n) : change({ n: m.n, show: true }))}>{label(m)}</button>)}</div>

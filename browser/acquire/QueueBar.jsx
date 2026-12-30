@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { request } from './app';
 import { HelpLink } from '../help/topic';
+import { openRun } from '../windows';
 
 export const duration = (s) => (s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
 const scans = (n) => `${n} ${n === 1 ? 'scan' : 'scans'}`;
@@ -35,6 +36,8 @@ export default function QueueBar({ state, status, navigate }) {
   const more = !state.count ? '' : state.count > 100 ? `${state.count} steps waiting` : waiting.length
     ? `${scans(waiting.length)} waiting${left ? `, ${duration(left)} of exposure` : ''}` : `${state.count} ${state.count === 1 ? 'step' : 'steps'} waiting`;
   const running = state.running_item, name = itemText(running), paused = state.re === 'paused';
+  // Only what the worker's console said about this item: no number without one.
+  const done = state.progress?.uid === running?.uid && state.progress?.count > 0 && state.progress.count <= running.points ? state.progress.count : null;
   const dim = status && (!(status.ring_current > 1) ? 'There is no beam in the ring, so images taken now are empty.'
     : status.shutters?.photon === 'closed' ? 'The photon shutter is closed, so images taken now are empty. It opens on the Camera page.' : '');
   const dark = running?.data && !paused && dim;
@@ -48,20 +51,21 @@ export default function QueueBar({ state, status, navigate }) {
   return <div className={`queue-bar ${paused ? 'paused' : active ? 'running' : waits ? 'waiting' : ''}`} role="group" aria-label="Queue">
     <div className="queue-buttons">
       {paused ? <button className="primary" disabled={!can('resume')} onClick={() => send('resume', dim && `Continue without beam?\n\n${dim}`)}>Continue</button>
-        : active ? state.pause_pending ? <button disabled={!can('pause-immediate')} onClick={() => send('pause-immediate')}>Pause at once</button>
-          : <button disabled={!can('pause-deferred')} onClick={() => send('pause-deferred')}>Pause</button>
+        : active ? state.pause_pending ? <button disabled={!can('pause-immediate')} onClick={() => send('pause-immediate')} title="Pause now, in the middle of an image if need be">Pause at once</button>
+          : <button disabled={!can('pause-deferred')} title="Pause after the present image. Continue picks up from there" onClick={() => send('pause-deferred')}>Pause</button>
           : <button className={waits ? 'primary' : ''} disabled={!can('start')} onClick={() => (unlit ? setAsking(true) : send('start',
             `Start the queue now?\n\n${more}${waiting[0] ? `\nFirst: ${itemText(waiting[0])}` : ''}\n\nNew data goes to ${status?.proposal || 'an unknown proposal'}.`))}>Start</button>}
       {state.stop_pending ? <button disabled={!can('cancel-stop')} onClick={() => send('cancel-stop')}>Carry on instead</button>
-        : <button disabled={!can('stop-after')} onClick={() => send('stop-after')}>Stop after this</button>}
-      <button className="risky" disabled={!can('stop-plan')} onClick={() => send('stop-plan',
+        : <button disabled={!can('stop-after')} title="Finish the running scan, then do not start the next" onClick={() => send('stop-after')}>Stop after this</button>}
+      <button className="risky" title="Stop the running scan at once. Images already taken are kept" disabled={!can('stop-plan')} onClick={() => send('stop-plan',
         `Stop now?\n\n${name}\n\nImages taken so far are kept.${state.count ? ` What is waiting (${more}) stays in the queue and does not start by itself.` : ''}`)}>Stop now…</button>
       <button onClick={() => navigate('QueueServer')}>Show the queue</button>
+      {!active && !waits && last?.run_uids?.[0] && last.outcome === 'completed' && <button className="primary" title="Shows the last scan in the Analysis window" onClick={() => openRun(last.run_uids[0])}>View scan</button>}
     </div>
     {!state.connected ? <span>No connection to the queue.</span> : state.worker_open === false ? <span>The queue cannot run now. Ask beamline staff to open the worker.</span>
       : active ? <>
         <strong>{paused ? 'Paused' : 'Running'}</strong> <span className="queue-now" title={name}>{name || 'going to the next step'}</span>
-        <span>{[running?.points > 1 && `${running.points} images`, running?.seconds > 0 && duration(running.seconds), more && `then ${more}`].filter(Boolean).join(' · ')}</span>
+        <span>{[running?.points > 1 && (done != null ? `image ${done} of ${running.points}` : `${running.points} images`), running?.seconds > 0 && duration(running.seconds), more && `then ${more}`].filter(Boolean).join(' · ')}</span>
         {paused ? beamOn && <strong>{beamOn}</strong> : state.pause_pending ? <em>Pausing after this image…</em> : state.stop_pending && <em>The queue stops after this.</em>}
       </> : waits ? <><strong>{state.autostart ? 'Starting' : 'Not running'}</strong> <span className="queue-now">{more}{waiting[0] && ` · next ${itemText(waiting[0])}`}</span>{beamOn && <strong>{beamOn}</strong>}</>
         : <span>Nothing is running or waiting.{beamOn}{last && ` Last: ${itemText(last)}, ${last.outcome === 'completed' ? 'done' : `ended with “${last.outcome}”`}${last.finished ? ` at ${new Date(last.finished * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}${last.scan_ids?.length ? `, scan ${last.scan_ids[0]}` : ''}.`}</span>}

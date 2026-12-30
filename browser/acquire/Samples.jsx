@@ -4,6 +4,7 @@ import ImportSamples from './ImportSamples';
 import { useData } from '../ui';
 import SampleEditor from './SampleEditor';
 import { hasPosition, version } from './sampleData';
+import { swapPositions } from './swap';
 
 const LOOSE = 'loose', ALL = 'all', NEW = 'new', STEP = 200;
 
@@ -26,7 +27,7 @@ function HolderCard({ holder, samples, mounted, count, open, toggle, put, act, b
     </div>
     {open && <>
       <ol>{samples.map((s, i) => <li key={s.id}>
-        <span className={`placed ${hasPosition(s) ? 'yes' : ''}`} title={hasPosition(s) ? 'Has a position' : 'Needs a position'}>{hasPosition(s) ? '●' : '○'}</span>
+        <span className={`placed ${hasPosition(s) ? (s.md.to_confirm ? 'maybe' : 'yes') : ''}`} title={s.md.to_confirm ? 'Worked out, not yet confirmed' : hasPosition(s) ? 'Has a position' : 'Needs a position'}>{hasPosition(s) ? (s.md.to_confirm ? '◐' : '●') : '○'}</span>
         <span className="name">{s.name}</span>
         <button aria-label={`Move ${s.name} up`} title="Earlier in the order of measuring. Positions stay with their samples." disabled={!i} onClick={() => shift(i, -1)}>↑</button>
         <button aria-label={`Move ${s.name} down`} title="Later in the order of measuring. Positions stay with their samples." disabled={i === samples.length - 1} onClick={() => shift(i, 1)}>↓</button>
@@ -139,6 +140,7 @@ export default function Samples({ bookmarks, request, enabled }) {
             <select aria-label="Put chosen samples on" value="" onChange={(e) => put(e.target.value)}>
               <option value="">Put on…</option><HolderOptions holders={ownHolders} proposal={proposal} /></select>
             {chosen.some((s) => s.holder_id) && <button onClick={() => put(null)}>Take off holder</button>}
+            {chosen.length === 2 && <button onClick={() => swapPositions(chosen, act, edit)}>Swap positions…</button>}
             <button onClick={() => window.confirm(`Delete ${chosen.length} ${chosen.length === 1 ? 'sample' : 'samples'}? They disappear for everyone.`)
               && act(async () => {
                 await edit({ op: 'remove', samples: chosen.map(version) });
@@ -149,11 +151,11 @@ export default function Samples({ bookmarks, request, enabled }) {
         </div>
         {editing && samples.some((s) => s.id === editing) && <SampleEditor key={editing} sample={samples.find((s) => s.id === editing)} edit={edit} close={() => setEditing(null)} />}
         <div className="sample-table"><table>
-          <thead><tr><th>Sample</th><th>Holder</th><th>Position</th><th title={scans ? 'Scans that carry this sample' : 'Log in to read data, in the Analysis window'}>Measured</th><th>Project</th>{everyone && <th>Proposal</th>}<th>Details</th>{columns.map((c) => <th key={c}>{c}</th>)}<th /></tr></thead>
+          <thead><tr><th>Sample</th><th title="The bar or holder that carries the sample">Holder</th><th title="Saved: the stage position that brings this sample into the beam">Position</th><th title={scans ? 'Scans that carry this sample' : 'Log in to read data, in the Analysis window'}>Measured</th><th>Project</th>{everyone && <th>Proposal</th>}<th>Details</th>{columns.map((c) => <th key={c}>{c}</th>)}<th /></tr></thead>
           <tbody>{rows.slice(0, limit).map((s, i) => <tr key={s.id} aria-selected={picked.has(s.id)} draggable={enabled && picked.has(s.id)}
             onMouseDown={(e) => e.shiftKey && e.preventDefault()} onClick={(e) => pick(e, s, i)}>
             <td><input type="checkbox" aria-label={`Choose ${s.name}`} checked={picked.has(s.id)} onChange={() => {}} /> <b>{s.name}</b></td>
-            <td>{s.holder || '—'}</td><td>{hasPosition(s) ? 'Saved' : '—'}</td><td>{!scans ? '?' : scans[s.id] ? `${scans[s.id]} ${scans[s.id] === 1 ? 'scan' : 'scans'}` : 'not yet'}</td><td>{s.md.project_name}</td>{everyone && <td>{s.md.proposal || '—'}</td>}<td>{s.md.notes}</td>
+            <td>{s.holder || '—'}</td><td>{hasPosition(s) ? (s.md.to_confirm ? 'To be confirmed' : 'Saved') : '—'}</td><td>{!scans ? '?' : scans[s.id] ? `${scans[s.id]} ${scans[s.id] === 1 ? 'scan' : 'scans'}` : 'not yet'}</td><td>{s.md.project_name}</td>{everyone && <td>{s.md.proposal || '—'}</td>}<td>{s.md.notes}</td>
             {columns.map((c) => <td key={c}>{s.md.columns?.[c] === undefined ? '' : String(s.md.columns[c])}</td>)}
             <td><button disabled={!enabled} aria-label={`Edit ${s.name}`} onClick={(e) => { e.stopPropagation(); setEditing(s.id); }}>Edit</button></td>
           </tr>)}</tbody>
@@ -168,7 +170,7 @@ export default function Samples({ bookmarks, request, enabled }) {
             await edit({ op: 'holder', name: newHolder });
             setNewHolder('');
           });
-        }}><b>Holders</b><input aria-label="Name of a new holder" placeholder="New holder" value={newHolder} maxLength={128} onChange={(e) => setNewHolder(e.target.value)} />
+        }}><b>Bars and holders</b><input aria-label="Name of a new holder" placeholder="New bar or holder" value={newHolder} maxLength={128} onChange={(e) => setNewHolder(e.target.value)} />
           <button disabled={!enabled || !newHolder.trim()}>Add holder</button></form>
         <ul className="holder-cards">{ownHolders.map((h) => <HolderCard key={h.id} holder={h} mounted={mounted} act={act} put={put} bookmarks={bookmarks}
           count={enabled ? chosen.filter((s) => s.holder_id !== h.id).length : 0} samples={samples.filter((s) => s.holder_id === h.id)}

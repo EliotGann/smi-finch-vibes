@@ -75,6 +75,14 @@ def read_pose(camera):
     return read_numbers(pose_pvs(camera.config))
 
 
+def read_limits(camera):
+    """The motors' own travel, {axis: (low, high)}, for the axes where both limits can be read and differ."""
+    pvs = {f"{name}.{end}": pv.removesuffix(".RBV") + f".{end}" for name, pv in pose_pvs(camera.config).items() for end in ("LLM", "HLM")}
+    values = read_numbers(pvs)
+    return {name: (values[f"{name}.LLM"], values[f"{name}.HLM"]) for name in pose_pvs(camera.config)
+            if None not in (values[f"{name}.LLM"], values[f"{name}.HLM"]) and values[f"{name}.LLM"] < values[f"{name}.HLM"]}
+
+
 def microscope_status(camera):
     from . import overlays
 

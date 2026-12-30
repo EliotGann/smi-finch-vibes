@@ -90,3 +90,16 @@ body { margin: 0; }
 }
 
 .queue-tabs [role='tablist'][hidden] { display: none; }
+.queue-table table { width: 100%; border-collapse: collapse; }
+.queue-table th { text-align: left; font-weight: 600; color: #105c78; padding: .2rem .4rem; }
+.queue-table td { padding: .25rem .4rem; border-top: 1px solid #c0c0c0; vertical-align: top; }
+.queue-table td small { display: block; color: #494b4d; }
+.queue-table tr[draggable=true] { cursor: grab; }
+.queue-table tr.over td { background: #e3f1f7; box-shadow: inset 0 3px #105c78; }
+.queue-table tr.plain td { color: #494b4d; }
+.queue-table .grip { width: 1.2rem; color: #858889; }
+.queue-table td button { padding: .1rem .5rem; margin-right: .2rem; border: 1px solid #25728d; background: white; color: #105c78; }
+.queue-table td button.risky { border-color: #b83c2e; color: #8a1c13; }
+.queue-table td button:disabled { opacity: .5; }
+.queue-table h2 small { font-weight: 400; margin-left: .5rem; }
+.worker-line { margin: 0 0 .5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

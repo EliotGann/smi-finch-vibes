@@ -1,0 +1,69 @@
+import React, { useEffect, useState } from 'react';
+import { version } from './sampleData';
+
+const AXIS = { piezo_x: 'Fine stage X', piezo_y: 'Fine stage Y', piezo_z: 'Fine stage Z', stage_x: 'Coarse stage X', stage_y: 'Coarse stage Y', stage_z: 'Coarse stage Z' };
+const round = (v) => String(Math.round(v * 1000) / 1000);
+
+// Positions for the rest of the bar from the two samples placed last: the same spacing, or the slot number of the spreadsheet.
+export function FillBar({ fill, edit, holder }) {
+  const [plan, setPlan] = useState(null), [open, setOpen] = useState(false);
+  const { ready, slot, spacing, columns, busy, notice, flagged } = fill;
+  const key = JSON.stringify([open, slot, spacing, fill.list.length, fill.list.filter((s) => s.nominal).length]);
+  useEffect(() => {
+    if (!open || !ready) return undefined;
+    let current = true;
+    const timer = setTimeout(async () => {
+      try {
+        const reply = await fill.call({});
+        if (current) setPlan(reply);
+      } catch (err) {
+        if (current) setPlan({ problem: err.message });
+      }
+    }, 250);
+    return () => { current = false; clearTimeout(timer); };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fits = plan?.rows?.filter((r) => r.ok) || [], beyond = plan?.rows?.filter((r) => !r.ok) || [];
+  async function place() {
+    const reply = await fill.run(() => fill.call({ submit: true }));
+    if (reply) setOpen(false);
+  }
+  const confirmAll = () => window.confirm(`Confirm ${flagged.length} positions? Do this only after you looked at them on the camera.`)
+    && fill.run(() => edit({ op: 'confirm', samples: flagged.map(version) }));
+  if (!ready && !flagged.length && !notice) return null;
+  return <section className="fill-bar" aria-label="Fill the bar">
+    {ready && <>
+      <button aria-expanded={open} onClick={() => setOpen(!open)} title="Works out the positions of the samples that have none, from the two placed last">
+        Place the rest of {holder || 'the bar'}…</button>
+      {open && <div className="fill-plan">
+        {columns.length > 0 && <label>Positions from <select aria-label="Where on the bar a sample sits" value={slot} onChange={(e) => fill.setSlot(e.target.value)}>
+          <option value="">the order on the holder</option>{columns.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>}
+        {plan?.problem && <small role="alert">{plan.problem}</small>}
+        {plan?.step && <>
+          <div className="sizes">{Object.keys(plan.step).map((k) => <label key={k}>{AXIS[k]}
+            <input type="number" step="any" aria-label={`Spacing in ${AXIS[k]} (${plan.units[k]})`} value={spacing[k] ?? round(plan.step[k])}
+              onChange={(e) => fill.setSpacing({ ...spacing, [k]: e.target.value })} /> {plan.units[k]}</label>)}</div>
+          <small>{slot ? `Each sample goes to its number in “${slot}” times this spacing.` : 'Spacing from one sample to the next.'}
+            {Object.keys(spacing).length > 0 && <> <button type="button" onClick={() => fill.setSpacing({})}>Use the measured spacing</button></>}</small>
+          <ol className="fill-rows">{fits.slice(0, 3).map((r) => <li key={r.id}>{r.name}: {Object.keys(plan.step).map((k) => `${round(r.pose[k])} ${plan.units[k]}`).join(', ')}</li>)}
+            {fits.length > 3 && <li>… and {fits.length - 3} more</li>}</ol>
+          {beyond.length > 0 && <p role="alert" className="beyond">{beyond.length === 1 ? `${beyond[0].name} is` : `${beyond.length} samples (${beyond.slice(0, 4).map((r) => r.name).join(', ')}${beyond.length > 4 ? '…' : ''}) are`} outside
+            what the stage can reach and will not be placed. {beyond[0].why}.</p>}
+          {!plan.limits_known && <small>Finch could not read how far the stages can move. Check the last positions on the camera.</small>}
+          <button className="primary" disabled={busy || !fits.length} onClick={place}>Place {fits.length} {fits.length === 1 ? 'sample' : 'samples'}, to be confirmed</button>
+        </>}
+      </div>}
+    </>}
+    {flagged.length > 0 && <div className="actions">
+      <small>◐ {flagged.length} {flagged.length === 1 ? 'position is' : 'positions are'} worked out and not yet confirmed.</small>
+      <button disabled={busy} onClick={confirmAll}>Confirm all {flagged.length}…</button>
+    </div>}
+    {notice && <small role="status">{notice}</small>}
+  </section>;
+}
+
+// The stage steps by the spacing, so that the next sample is in the beam; then it is placed with Shift+click, or confirmed.
+export function NextSample({ fill }) {
+  if (!fill?.ready) return null;
+  return <button title="Moves the stage by the spacing of the samples placed last, so that the next one is in the beam. Then Shift+click it to place it."
+    onClick={fill.next}>Next sample</button>;
+}

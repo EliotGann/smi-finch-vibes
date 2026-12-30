@@ -86,6 +86,29 @@ class QueueControls:
             else "Scan aborted. It is back at the front of the queue, which is stopped"
         )
 
+    async def edit(self, action, uids, expected, before=None, after=None):
+        """Move or remove steps that wait. Nothing happens if the queue is no longer the one that was on the screen."""
+        if action not in ("move", "remove") or not uids or len(set(uids)) != len(uids) or (action == "move") != bool(before or after) or (before and after):
+            raise Refused("Unknown queue edit")
+        lock = self.commissioning.lock
+        if lock.locked():
+            raise Refused("Another workstation operation is in progress")
+        async with lock:
+            status = await self.get("status")
+            if not expected or expected != status.get("plan_queue_uid"):
+                raise Refused("The queue changed. Look at it again")
+            waiting = [i["item_uid"] for i in (await self.get("queue/get"))["items"]]
+            if not set(uids) <= set(waiting) or (before or after) not in (*waiting, None) or (before or after) in uids:
+                raise Refused("The queue changed. Look at it again")
+            try:
+                if action == "move":
+                    await self.post("queue/item/move/batch", {"uids": uids, "reorder": True, **({"before_uid": before} if before else {"after_uid": after})})
+                else:
+                    await self.post("queue/item/remove/batch", {"uids": uids})
+            except Rejected as exc:
+                raise Refused(str(exc)) from exc
+            return "Moved." if action == "move" else "Removed."
+
     async def run(self, action, expected, shutter=None):
         """`shutter`, for a start: "open" opens the photon shutter before the queue, "both" also closes it after."""
         if shutter not in (None, "open", "both") or (shutter and action != "start"):

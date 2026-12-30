@@ -1,11 +1,13 @@
 import React, { useRef, useState } from 'react';
 import AddSample from './AddSample';
 
+const HELP = { move: 'A click shows how far that spot is from the beam; click again to bring it into the beam', add: 'Shift+click saves a sample at that spot', scan: 'The next click is the centre of the scan' };
+
 // What a click in the picture does, all choices in sight. Shift+click adds a sample whatever is chosen.
 export function ImageTool({ tool, setTool, picking }) {
   return <div className="image-tool" role="group" aria-label="What a click does">
     {[['move', 'Move to a spot'], ['add', 'Add or place samples'], ...(picking ? [['scan', 'Centre of the scan']] : [])].map(([key, text]) =>
-      <button key={key} type="button" aria-pressed={tool === key} onClick={() => setTool(key)}>{text}</button>)}
+      <button key={key} type="button" aria-pressed={tool === key} title={HELP[key]} onClick={() => setTool(key)}>{text}</button>)}
   </div>;
 }
 

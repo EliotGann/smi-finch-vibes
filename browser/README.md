@@ -109,7 +109,9 @@ opening a scan opens one.
 - **Quick scan** (`acquire/QuickScan.jsx`, `planner.quick`): one image, a line or a grid with the present exposure, around
   the present position, a clicked spot or chosen samples, drawn in the picture. At once when it is alone and nothing
   runs, or through the queue. Around the present position it is relative, so the stage returns. An image here is the
-  same run as `%snaps`, `%snapw` and `%snapsw`.
+  same run as `%snaps`, `%snapw` and `%snapsw`. A typed **Exposure** is set first with the worker plan `det_exposure_time(t, t)`,
+  one image: as a queue item before the scans, and for an immediate scan as its own plan that is waited for. That plan is not in
+  the `gui` group of the profile's permissions, so without it the field is greyed out. After a scan **View** opens it in Analysis.
 - **Alignment** (`acquire/Alignment.jsx`, `acquire/alignment.py`): a small on-axis camera, **Quick scan**, a line scan of one motor
   (`rel_scan` around where it is, or `scan` between two positions) and the last scan with what was found in it. Users scan the piezo and
   Huber axes; with **Staff tools** on, slits, mirrors and every other movable device of the worker appear, slits first. The browser sends
@@ -119,6 +121,19 @@ opening a scan opens one.
   position; **Move** then goes through `mv` (the Huber through `mvr` by the distance). The server moves only inside what the scan covered, only
   if the stage is still where that scan was, and not further than a jog. **Scan again from here** puts a move and a scan in the queue. Direct beam
   mode (`swaxsstatus:direct_beam`) greys out SAXS and WAXS as readings. The page stays mounted, so the last scan is in view when it is opened again.
+- **Queue table** (`acquire/QueueTable.jsx`, `QueueControls.edit`): what waits, one row for a scan and the go-to step before it, with up and
+  down, Alt+arrows, drag and drop, and Remove. Steps that take no data (shutter, heater, exposure) stay put and rows move only among
+  neighbouring scans, so a scan never crosses what it depends on. The server uses `queue/item/move/batch` and `queue/item/remove/batch`,
+  and refuses when `plan_queue_uid` is no longer the one on the screen.
+- **Progress** (`acquire/progress.py`): Finch follows the worker's console (`console_output_update`, read only). After a
+  `Transient Scan ID` line, the first column of the live table's rows (`| 12 | ...`) counts the images; the queue bar shows
+  “image n of N” only when that count and N (from the queued item) are known. The last console line is on the Queue page. Without
+  a table in the console there is no number.
+- **Filling a bar** (`acquire/fill_bar.py`, `acquire/FillBar.jsx`): from the two placed samples with the highest places **Next sample** moves the
+  stage by their spacing, and **Place the rest** works out all the others, at that spacing (editable) or from a numeric spreadsheet column such as
+  “Slot on bar”. The piezo or the Huber, whichever differs between the two. Axes are checked against the motors' own limits (`.LLM` and `.HLM`
+  read from the position records, read only); those beyond are named and not placed. Placed samples carry `md.to_confirm` until someone
+  confirms them or places them again; they show ◐ and a dashed ring, and Measure samples warns about them.
 - **Energy scans** (`acquire/edges.js`, `planner.measure`): from 3 % below the edge to 10 % above with steps of 5 : 1 : 3, finest
   within 1 %, about 80 energies. Always up or in turn, again backwards to check for damage, and a new spot for each energy.
   The last needs `energy_path` from smi-plans in the worker, and is greyed out without it.
@@ -131,7 +146,7 @@ opening a scan opens one.
   the shutter at the end of the time, also without a window. Hiding the staff tools closes it at once.
 - **Starting a queue with the photon shutter closed** asks first, since the suspenders do not watch it, and can add
   opening it before and closing it after.
-- **Lighting** belongs to the large camera. The top-down one needs the worker device `oav2_acquire_time`.
+- **Camera brightness** (the exposure of the camera picture, not of the detectors) belongs to the large camera. The top-down one needs the worker device `oav2_acquire_time`.
 - The **top-down camera** shows the beam path (ROI1) and beam centre (ROI4). Clicks move X and Z once it
   is calibrated: with **Staff tools** on, choose a stack, press **Calibrate**, and click a corner or
   distinct spot. The stage steps X and Z, the spot is tracked, and the stage returns
@@ -241,7 +256,7 @@ second port, separate acquisition interpreter or Tiled sign-in is involved.
   Edit the amount between − and + before pressing either button. Linear jogs
   default to 500 µm or 0.5 mm respectively; rotations use degrees.
   Huber clicks need the worker plan `move_huber_xy` and Huber calibration.
-  The lighting slider controls **camera
+  The brightness slider controls **camera
   exposure** on a logarithmic scale and sends one `mv` on release.
 - **Microscope scan tools:** choose **Line X**, **Line Y**, or **Grid**. Click
   the image for an absolute piezo center, use the current XY, or check records

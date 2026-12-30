@@ -38,9 +38,9 @@ def detectors(names):
 def describe(item):
     """Sample, what happens, seconds of exposure where known, and whether it takes data. Never fails: items come from anywhere."""
     try:
-        return dict(dict(sample=None, sample_id=None, seconds=None, data=False), **words(item))
+        return dict(dict(sample=None, sample_id=None, seconds=None, data=False, goes=False), **words(item))
     except (KeyError, TypeError, ValueError, IndexError, AttributeError):
-        return dict(sample=None, sample_id=None, seconds=None, data=False, what=item.get("name") or "Unknown")
+        return dict(sample=None, sample_id=None, seconds=None, data=False, goes=False, what=item.get("name") or "Unknown")
 
 
 def words(item):
@@ -53,10 +53,12 @@ def words(item):
         return dict(sample=spec.get("name"), sample_id=(spec.get("md") or {}).get("sample_id"), data=True, points=points,
                     what=f"{detectors(spec.get('detectors') or [])} · {text or 'one image'}", seconds=points * float(spec.get("exposure_s") or 0))
     if name == "load_sample":
-        return dict(sample_id=args[1], what="Go to the sample")
+        return dict(sample_id=args[1], what="Go to the sample", goes=True)
     if name in ("mv", "mvr"):
         device, value = str(args[0]), args[1]
-        return dict(what=f"Move {MOVES.get(device, device.removeprefix('sample_').replace('_', ' '))} {'by' if name == 'mvr' else 'to'} {value:g}")
+        return dict(goes=device.startswith("sample_piezo_") and name == "mv", what=f"Move {MOVES.get(device, device.removeprefix('sample_').replace('_', ' '))} {'by' if name == 'mvr' else 'to'} {value:g}")
+    if name == "det_exposure_time":
+        return dict(what=f"Detector exposure {args[0]:g} s")
     if name == "linkam_set":
         return dict(what=f"Heater to {args[0]:g} °C at {args[1]:g} °C/min")
     if name in SIMPLE:

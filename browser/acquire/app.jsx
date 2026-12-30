@@ -12,13 +12,15 @@ import PlacingBar from './PlacingBar';
 import { projectTop } from './scanGeometry';
 import { hasPosition, poseOf } from './sampleData';
 import { ImageTool, useSpots } from './spots';
-import { itemText } from './QueueBar';
 import { Environment, Shutter } from './panels';
 import ZoomView from './ZoomView';
 import { Microscope, stageMoved } from './microscope';
 import MoveMark, { MoveBar, sameSpot } from './MoveMark';
 import Samples from './Samples';
 import { usePlacing } from './usePlacing';
+import { useFillBar } from './useFillBar';
+import { useBack } from './useBack';
+import BackTo from './BackTo';
 import { AxisTargets, BeamlineTargets } from './Positions';
 import { onRequest } from '../windows';
 import Help from '../help/Help';
@@ -28,6 +30,7 @@ const HELP_FOR = {
   Samples: { id: 'place-samples', title: 'How to place samples on a bar' },
   Experiment: { id: 'measure-all', title: 'How to measure all the samples' },
 };
+import { AXIS_HELP } from './words';
 
 export async function request(path, signal, method = 'GET', body) {
   const response = await fetch(`/api/acquire/${path}`, {
@@ -102,7 +105,7 @@ function AxisPad({ stack, jogs, allowed, send }) {
   visible.sort((a, b) => order.indexOf(axisName(a.device)) - order.indexOf(axisName(b.device)));
   return (
     <aside className="axis-pad" aria-label={`${stack} jog controls`}>
-      <strong>{stack === 'huber' ? 'Huber' : 'Piezo'}</strong>
+      <strong title={stack === 'huber' ? 'The big stage: moves in millimetres' : 'The small, precise stage: moves in micrometres'}>{stack === 'huber' ? 'Coarse stage (Huber)' : 'Fine stage (piezo)'}</strong>
       {!visible.length && <small>No jog controls available</small>}
       {visible.map(({ device, step, units, maximum }) => {
         const axis = axisName(device);
@@ -118,7 +121,7 @@ function AxisPad({ stack, jogs, allowed, send }) {
           </button>
         );
         return <div className="axis-pair" key={device}>
-          <strong>{axis === 'z' ? 'Focus Z' : axis.toUpperCase()}</strong>
+          <strong title={AXIS_HELP[axis]}>{axis === 'z' ? 'Focus Z' : axis.toUpperCase()}</strong>
           {jogButton(-1)}
           <label className="jog-amount" title={`Step for ${device}, up to ${maximum ?? step} ${unit}`}>
             <input type="number" step="any" min="0" max={maximum ?? step} value={text}
@@ -315,7 +318,7 @@ function Camera({ state, bookmarks, staff, placing }) {
     : onStage.filter(s => hasPosition(s) && bookmarks.marked.some(m => m.id === s.id)).map(s => [poseOf(s).piezo_x, poseOf(s).piezo_y]));
   const now = { ...scope?.pose, ...framePose }, topBeam = topScope?.overlays?.find(m => m.n === 4)?.center;
   const topAt = pose => projectTop(topScope, topBeam, now, pose);
-  const topBlind = !topScope?.calibrated?.piezo ? 'Samples show here once staff calibrated this camera for the piezo.'
+  const topBlind = !topScope?.calibrated?.piezo ? 'Samples show here once staff calibrated this camera for the fine stage (piezo).'
     : topBeam && Number.isFinite(now.piezo_x) && !topAt({ piezo_x: 0, piezo_z: 0 }) ? 'Samples are not shown: the Huber turned (phi) since this camera was calibrated.' : '';
   function topClick(e, p) {
     if (!picking && (e.shiftKey || e.ctrlKey || tool === 'add')) {
@@ -347,6 +350,19 @@ function Camera({ state, bookmarks, staff, placing }) {
     }
   }
   const send = (action, value, device) => post(action, { value, device });
+  const back = useBack(now, state?.connected && state?.idle, async pose => {
+    setPending(true);
+    try {
+      setReceipt(await (await request('go-back', undefined, 'POST', { pose })).json());
+      setMessage('');
+      return true;
+    } catch (err) {
+      setMessage(err.message);
+      return false;
+    } finally {
+      setPending(false);
+    }
+  });
   async function post(action, body) {
     setPending(true);
     try {
@@ -373,7 +389,7 @@ function Camera({ state, bookmarks, staff, placing }) {
       <div className="camera-tools">
         {live && (
           <label>
-             Motion stack{' '}
+             <span title="Which stage a click, a jog or a calibration moves">Stage</span>{' '}
             <select
               value={previewStack}
               disabled={previewBusy}
@@ -384,8 +400,8 @@ function Camera({ state, bookmarks, staff, placing }) {
                 cancelPreview();
               }}
             >
-              <option value="piezo">Piezo</option>
-               <option value="huber">Huber</option>
+              <option value="piezo">Fine stage (piezo)</option>
+               <option value="huber">Coarse stage (Huber)</option>
             </select>
           </label>
         )}
@@ -394,6 +410,7 @@ function Camera({ state, bookmarks, staff, placing }) {
             send={value => send('top-exposure', value)} />
         : <Lighting key="on-axis" camera="On-axis" readback={state?.exposure_rbv} blocker={exposureBlocker(caps?.exposure)}
             send={value => send('exposure', value)} />}
+      <BackTo back={back} blocked={!ready || !caps?.plans.includes('mv')} />
       </div>
       {spots.form}
       {spots.notice && <p role="alert">{spots.notice}</p>}
@@ -495,26 +512,6 @@ export function Capabilities({ caps }) {
   );
 }
 
-export function Items({ title, items = [], ids }) {
-  return (
-    <section>
-      <h2>{title}</h2>
-      {items.length ? (
-        <ol>
-          {items.map((i) => (
-            <li key={i.uid}>
-              <strong>{itemText(i)}</strong> {i.outcome === 'completed' ? 'done' : i.outcome} {i.scan_ids?.length > 0 && `· scan ${i.scan_ids[0]}`}{i.finished > 0 && ` · ${new Date(i.finished * 1000).toLocaleTimeString()}`} {i.message}
-              {ids && <small>{i.uid}</small>}
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p>No items.</p>
-      )}
-    </section>
-  );
-}
-
 const queueButtons = [
   ['start', 'Start queue'],
   ['stop-after', 'Stop after current item'],
@@ -610,7 +607,8 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
     return () => window.removeEventListener('message', openExperiment);
   }, [navigate, openRun]);
   const bookmarks = { ...catalog, selected, select, marked, setMarked };
-  const placing = usePlacing(bookmarks);
+  const fill = useFillBar({ request, samples: catalog.samples, mounted: catalog.mounted, enabled: state?.bookmarks_enabled, accept: catalog.accept, notify: setReceipt });
+  const placing = { ...usePlacing(bookmarks), fill };
   return (
     <>
       {bookmarkSlot && createPortal(<SidePanel id="bookmark-panel" label="bookmarks" title="sample list" summary={<span>{selected?.name || 'On the stage'}</span>}>

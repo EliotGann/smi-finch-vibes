@@ -39,5 +39,5 @@ export function useBookmarks(request) {
     accept(next);
     return reply;
   }, [request, accept]);
-  return { ...catalogue, error, edit, refresh: () => poll.current?.(true) };
+  return { ...catalogue, error, edit, accept, refresh: () => poll.current?.(true) };
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { request, usePoll } from './acquire/app';
 import LoginPanel from './acquire/LoginPanel';
 import DirectBeam from './acquire/DirectBeam';
@@ -7,6 +7,7 @@ import { RunLabels } from './acquire/panels';
 import { followScans } from './windows';
 
 const SHUTTERS = [['front_end', 'Front end'], ['photon', 'Photon'], ['fast', 'Fast']];
+const SHUTTER_HELP = { front_end: 'The first shutter, at the wall of the ring. Staff and the accelerator control it', photon: 'The shutter that lets the beam into the hutch. Open it on the Camera page or with the queue', fast: 'The quick shutter that opens only while an image is taken' };
 const CHAMBER = { pumped: 'Ready', vented: 'Vented', pumping: 'Pumping', venting: 'Venting',
   between: 'Not ready', failed: 'Problem', cancelled: 'Pump cancelled', unknown: 'Unknown' };
 const show = (value, digits, unit) =>
@@ -41,6 +42,18 @@ function Chamber({ state }) {
     {state === 'venting' && <path d="M16 21v-9m-4 4 4-4 4 4" />}
     {['failed', 'cancelled'].includes(state) && <path d="M16 11v6m0 3v1" />}
   </svg>;
+}
+
+// A popup stays inside the window, whichever row of the bar its button is on.
+function Details({ children }) {
+  const box = useRef(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    el.style.left = '0px';
+    const { left, right } = el.getBoundingClientRect();
+    el.style.left = `${Math.max(8 - left, Math.min(0, window.innerWidth - 8 - right))}px`;
+  });
+  return <div className="status-details" ref={box}>{children}</div>;
 }
 
 function detectorState(text) {
@@ -78,18 +91,22 @@ export default function StatusBar({ navigate, staff }) {
   const since = s.scan?.since && (Date.now() - new Date(s.scan.since)) / 60000;
   const items = [
     ['ring', 'Ring and beam', <><Ring on={beam} />{beam || s.ring_current == null ? show(s.ring_current, 3, ' mA') : <b className="no-beam">No beam</b>}</>,
-      [['Ring', s.ring_mode], ['Current', show(s.ring_current, 4, ' mA')],
-        ['Beam monitor (XBPM3)', show(s.beam_monitor, 3, '')]]],
+      [['Ring', s.ring_mode], ['Current', show(s.ring_current, 4, ' mA'), 'The electron current stored in the ring. No current, no X-ray beam'],
+        ['Beam monitor (XBPM3)', show(s.beam_monitor, 3, ''), 'A detector that measures how much beam arrives near the sample']]],
     ['energy', 'Energy and attenuation', <>{show(s.energy / 1000, 5, ' keV')}
       <span className={s.attenuation > 1 ? 'attenuated' : ''}>{show(s.attenuation, 3, '×')}</span></>,
-      [['Photon energy', show(s.energy, 6, ' eV')], ['Beam reduced by', show(s.attenuation, 4, '×')],
-        ['WAXS arc', show(s.waxs_arc, 4, '°')]]],
+      [['Photon energy', show(s.energy, 6, ' eV'), 'The energy of the X-rays'], ['Beam reduced by', show(s.attenuation, 4, '×'), 'Foils in the beam weaken it. 1× means no foil'],
+        ['WAXS arc', show(s.waxs_arc, 4, '°'), 'Where the wide-angle detector is. The beamstop moves with it']]],
     ['shutters', 'Shutters', <><Shutters shutters={s.shutters} />{lit ? 'Beam on sample' : closed ? `${closed} shutter closed` : 'Shutters unknown'}</>,
-      SHUTTERS.map(([key, name]) => [name, s.shutters?.[key] || 'unknown'])],
+      SHUTTERS.map(([key, name]) => [name, s.shutters?.[key] || 'unknown', SHUTTER_HELP[key]])],
     ['chamber', 'Sample chamber', <><Chamber state={chamber.state || 'unknown'} />{CHAMBER[chamber.state] || 'Unknown'}</>,
       [['State', CHAMBER[chamber.state] || 'Unknown'], ['Pressure', show(chamber.pressure, 3, ' torr')],
         ['Step', chamber.step], ['Problem', chamber.error], ['Warning', chamber.warning]],
       navigate && <button onClick={() => { setOpen(''); navigate('Environment'); }}>Pump or vent</button>],
+    ...(Number.isFinite(s.linkam?.temperature) ? [['heater', 'Heating stage (Linkam)', <>Heater {show(s.linkam.temperature, 3, ' °C')}{s.linkam.heating && <span className="status-project">→ {show(s.linkam.setpoint, 3, ' °C')}</span>}</>,
+      [['Temperature', show(s.linkam.temperature, 4, ' °C')], ['Target', s.linkam.heating ? show(s.linkam.setpoint, 4, ' °C') : 'Off'],
+        ['Rate', show(s.linkam.rate, 3, ' °C/min')]],
+      navigate && <button onClick={() => { setOpen(''); navigate('Environment'); }}>Heating settings</button>]] : []),
     ['scan', 'Scan', <><i className={`status-dot ${activity}`} />{activityText}</>,
       [['Plan', running ? queue.running : 'none'], ['Sample', s.scan?.sample_name],
         ['Scan number', s.scan?.scan_id], ['Running for', since > 0 ? `${since.toFixed(0)} min` : null],
@@ -112,11 +129,11 @@ export default function StatusBar({ navigate, staff }) {
         <button aria-expanded={open === key} onClick={() => setOpen(open === key ? '' : key)}
           aria-label={`${name}: ${known.map(([label, value]) => `${label} ${value}`).join(', ')}`}
           title={known.map(([label, value]) => `${label}: ${value}`).join('\n')}>{face}</button>
-        {open === key && <div className="status-details">
+        {open === key && <Details>
           <strong>{name}</strong>
-          <dl>{known.map(([label, value]) => <React.Fragment key={label}><dt>{label}</dt><dd>{value}</dd></React.Fragment>)}</dl>
+          <dl>{known.map(([label, value, help]) => <React.Fragment key={label}><dt title={help}>{label}</dt><dd>{value}</dd></React.Fragment>)}</dl>
           {actions}
-        </div>}
+        </Details>}
       </div>;
     })}
     {s.problem && <span role="alert">{s.problem}</span>}

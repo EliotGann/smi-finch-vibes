@@ -11,7 +11,7 @@ from acquire.service import Acquisition
 from test_beamline_controls import IDLE, controls
 
 PLACES = [dict(id=f"s{i}", holder_id="h", updated=1.5, name=f"Film {i}", project="films") for i in range(3)]
-PLANS = ("load_sample", "acquire_from_spec", "shopen", "shclose", "count", "scan", "rel_scan", "grid_scan", "rel_grid_scan", "mv")
+PLANS = ("load_sample", "acquire_from_spec", "shopen", "shclose", "count", "scan", "rel_scan", "grid_scan", "rel_grid_scan", "mv", "det_exposure_time")
 
 
 def spec(item):
@@ -183,6 +183,31 @@ def test_a_quick_scan_runs_at_once_only_alone_and_idle():
         asyncio.run(busy.post("quick-scan", dict(now=True, scan=dict(kind="image", name="a"))))
 
 
+def test_a_typed_detector_exposure_is_set_first_once_in_the_queue():
+    acquire = switching(s0="pass-1", s1="pass-1")
+    asyncio.run(acquire.post("quick-scan", dict(scan=dict(kind="image", where="samples", samples=AT[:2], exposure=0.5))))
+    items = acquire.add_batch.await_args.args[0]["items"]
+    assert [i["name"] for i in items] == ["det_exposure_time", "load_sample", "count", "load_sample", "count"] and items[0]["args"] == [0.5, 0.5]
+    asyncio.run(acquire.post("quick-scan", dict(scan=dict(kind="line_x", name="a"))))
+    assert [i["name"] for i in acquire.add_batch.await_args.args[0]["items"]] == ["rel_scan"]
+    for bad in (0, -1, 7200):
+        with pytest.raises(ValueError):
+            Quick(kind="image", name="a", exposure=bad)
+
+
+def test_an_immediate_scan_sets_the_exposure_and_waits_for_it():
+    acquire = switching(s="pass-1")
+    ctrl = acquire.backend.controls
+    sent = ctrl.submit_named = AsyncMock(return_value=dict(state="accepted"))
+    asyncio.run(acquire.post("quick-scan", dict(now=True, scan=dict(kind="line_x", name="a", exposure=2))))
+    assert [c.args[0] for c in sent.await_args_list] == ["det_exposure_time", "rel_scan"] and sent.await_args_list[0].args[1] == [2, 2]
+    ctrl.command = dict(state="finished", outcome="failed", message="no detector")
+    sent.reset_mock()
+    with pytest.raises(Refused, match="no detector"):
+        asyncio.run(acquire.post("quick-scan", dict(now=True, scan=dict(kind="line_x", name="a", exposure=2))))
+    assert sent.await_count == 1
+
+
 def test_going_to_a_sample_lets_a_newer_worker_switch():
     acquire = switching(s="pass-2")
     acquire.controls = type("Controls", (), dict(proposal=AsyncMock()))()
@@ -222,3 +247,30 @@ def test_checking_adds_nothing_and_adding_sends_one_batch():
         with pytest.raises(Refused):
             asyncio.run(blocked.post("measure", dict(draft=draft, submit=True)))
         blocked.add_batch.assert_not_awaited()
+
+
+def test_temperatures_visit_every_sample_before_the_next_temperature():
+    plan = measure(Measurement(samples=PLACES, exposure=1, temperatures=[30, 60], soak=120), 1e6)
+    scans = [spec(i) for i in plan["items"] if i["name"] == "acquire_from_spec"]
+    assert [s["name"] for s in scans] == ["Film 0", "Film 1", "Film 2", "Film 2", "Film 1", "Film 0"]
+    first = scans[0]["axes"][0]
+    assert first == dict(type="temperature", values=[30], soak=120, heater="linkam")
+    assert [bool(s["axes"]) and s["axes"][0]["values"] for s in scans] == [[30], False, False, [60], False, False]
+    assert (plan["runs"], plan["images"], plan["seconds"]) == (6, 6, 6 + 240)
+    assert plan["steps"][0].startswith("Heat to 30 °C and wait 120 s") and any("stays at 60" in w for w in plan["warnings"])
+    here = measure(Measurement(samples=[], here="x", exposure=1, temperatures=[30, 60]), None)
+    assert [bool(spec(i)["axes"]) for i in here["items"]] == [True, True]
+    for bad in (dict(temperatures=[30, 30]), dict(temperatures=[5000]), dict(temperatures=[float("nan")])):
+        with pytest.raises(ValueError):
+            measure(Measurement(samples=PLACES, exposure=1, **bad), 1e6)
+
+
+def test_temperatures_need_a_connected_heater():
+    acquire = switching(s0="pass-1")
+    acquire.store = object()
+    body = dict(draft=dict(samples=PLACES[:1], exposure=1, temperatures=[30]), submit=False)
+    acquire.beamline_state = AsyncMock(return_value=dict(linkam=dict(temperature=None)))
+    with pytest.raises(Refused, match="Linkam"):
+        asyncio.run(acquire.post("measure", body))
+    acquire.beamline_state = AsyncMock(return_value=dict(linkam=dict(temperature=24.6)))
+    assert asyncio.run(acquire.post("measure", body))["runs"] == 1

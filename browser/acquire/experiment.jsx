@@ -3,13 +3,15 @@ import { request } from '../ui';
 import Measure from './Measure';
 import ScanBuilder from './ScanBuilder';
 import { elsewhere } from './sampleData';
+import { usePersisted } from './usePersisted';
 
 export function Experiment({ state, draftSample, openAddItem, bookmarks, acquire }) {
   const [custom, setCustom] = useState(false);
-  const [sample, setSample] = useState(''), [project, setProject] = useState('');
+  const [sample, setSample] = usePersisted('smi.custom.sample', ''), [project, setProject] = usePersisted('smi.custom.project', '');
   const [bookmark, setBookmark] = useState(null);
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState('');
   const other = elsewhere(bookmark, bookmarks.proposal);
+  const listed = (bookmarks.samples || []).filter(s => s.holder_id === bookmarks.mounted);
   const canQueue = !other && state?.connected && state.capabilities?.plans.includes('acquire_from_spec');
 
   useEffect(() => {
@@ -46,9 +48,13 @@ export function Experiment({ state, draftSample, openAddItem, bookmarks, acquire
     <p>Entering a single worker plan? <button onClick={openAddItem}>Open Queue → Add Item</button></p>
     <fieldset disabled={busy}>
       <legend>Compose acquisition</legend>
+      <p className="custom-warning" role="note"><b>This measures where the stage is now.</b> The name below only labels the data; the stage does not go to the sample. To visit listed samples, use Measure samples.</p>
+      {listed.length > 0 && <label>Label with a listed sample <select aria-label="Label with a listed sample" value={bookmark?.id || ''}
+        onChange={e => { const found = listed.find(s => s.id === e.target.value); setBookmark(found || null); if (found) { setSample(found.name); setProject(found.md?.project_name || ''); } }}>
+        <option value="">None: type a name</option>{listed.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
       <label>Sample name <input value={sample} onChange={e => { setSample(e.target.value); setBookmark(null); }} /></label>
       <label>Project <input value={project} onChange={e => setProject(e.target.value)} /></label>
-      {bookmark && <small>Bookmark: {bookmark.name} · {bookmark.holder}. This draft labels the acquisition; it does not recall the position.</small>}
+      {bookmark && <small>Labelled as {bookmark.name} on {bookmark.holder}. Its position is not used.</small>}
     </fieldset>
     <ScanBuilder {...{ sample, project, bookmark, queue, busy, canQueue }} />
     <output role="status">{(other && `${bookmark.name} belongs to ${other}, but new data goes to ${bookmarks.proposal || 'an unknown proposal'}. Switch the proposal first.`) || notice || (!canQueue && 'Waiting for acquire_from_spec in the worker’s allowed list.')}</output>

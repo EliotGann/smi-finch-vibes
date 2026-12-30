@@ -23,7 +23,7 @@ from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, check_se
 from .login import Login
 from .proposals import ProposalAccess
 from .queue_controls import QueueControls
-from .readbacks import microscope_status, read_pose
+from .readbacks import microscope_status, read_limits, read_pose
 from .sample_sheet import parse
 from .samples import Recall, SampleBook
 from .settings import FileSettings, Settings
@@ -496,6 +496,8 @@ class Acquisition:
                 raise Refused("A new spot for each energy needs a newer smi-plans in the worker. Ask beamline staff")
             if not draft.samples:
                 home = await asyncio.to_thread(self.get_camera().read_xy)
+        if draft.temperatures and not isinstance((now.get("linkam") or {}).get("temperature"), (int, float)):
+            raise Refused("The heating stage (Linkam) reports no temperature, so it is not connected")
         plan = await asyncio.to_thread(planner.measure, draft, cap, proposals, active, energy, home)
         missing = {i["name"] for i in plan["items"]} - set(caps["plans"])
         if missing:
@@ -517,6 +519,18 @@ class Acquisition:
         runs = plan["runs"]
         waiting = "They start by themselves." if status.get("queue_autostart_enabled") else "Now press Start in the queue bar at the top."
         return dict(message=f"Added {runs} {'scan' if runs == 1 else 'scans'}. {waiting}")
+
+    async def set_detector_exposure(self, seconds):
+        """Set it as a plan of its own and wait for it, because an immediate command is one plan."""
+        ctrl = self.backend.controls
+        command = await ctrl.submit_named("det_exposure_time", [seconds, seconds], value=seconds)
+        for _ in range(40):
+            if not ctrl.pending:
+                break
+            await asyncio.sleep(0.5)
+        command = ctrl.command or command
+        if command.get("state") == "rejected" or command.get("outcome") not in (None, "completed") or ctrl.pending:
+            raise Refused(f"The detector exposure was not set: {command.get('message') or command.get('outcome') or 'no answer in 20 s'}")
 
     async def quick_scan(self, body):
         """Run one quick scan at once when nothing else runs, or add quick scans to the queue."""
@@ -543,6 +557,8 @@ class Acquisition:
             blocker = idle_blocker(await self.backend.read("status"))
             if blocker:
                 raise Refused(blocker)
+            if draft.exposure:
+                await self.set_detector_exposure(draft.exposure)
             return dict(await ctrl.submit_named(items[0]["name"], items[0]["args"], kwargs=items[0]["kwargs"], value=draft.name or draft.kind))
         status = await self.backend.read("status")
         if len(items) > 1 and (status.get("plan_queue_mode") or {}).get("ignore_failures") is not False:
@@ -554,6 +570,51 @@ class Acquisition:
         waiting = "It starts by itself." if status.get("queue_autostart_enabled") else "Now press Start in the queue bar at the top."
         return dict(message=f"Added {n} quick {'scan' if n == 1 else 'scans'}. {waiting}")
 
+    async def move_stage(self, targets, name):
+        """Go to these positions: the piezo axes in one move, or a single axis of the Huber."""
+        piezo, stage = ([k for k in targets if k.startswith(prefix)] for prefix in ("piezo", "stage"))
+        if piezo and stage or len(stage) > 1:
+            raise Refused("That moves more than one axis of the Huber, or the piezo and the Huber. Move the stage yourself")
+        if piezo:
+            return await self.backend.controls.submit_named(
+                "mv", [x for k in piezo for x in ("sample_" + k, targets[k])], device="sample_" + piezo[0], value=name)
+        if not stage:
+            raise Refused("The stage is there already")
+        now = (await asyncio.to_thread(read_pose, self.get_camera())).get(stage[0])
+        if now is None:
+            raise Refused("The present position of the stage cannot be read")
+        return await self.backend.controls.submit_named("mvr", [stage[0], targets[stage[0]] - now], device=stage[0], value=name)
+
+    async def go_back(self, body):
+        """Back to a position the stage was at: only the axes that differ now, by more than the readback flickers."""
+        pose = body["pose"]
+        now = await asyncio.to_thread(read_pose, self.get_camera())
+        axes = {k: (1.0 if k.startswith("piezo") else 0.001) for k in ("piezo_x", "piezo_y", "piezo_z", "stage_x", "stage_y", "stage_z")}
+        targets = {k: pose[k] for k, tolerance in axes.items()
+                   if isinstance(pose.get(k), (int, float)) and math.isfinite(pose[k]) and now.get(k) is not None and abs(pose[k] - now[k]) > tolerance}
+        return await self.move_stage(targets, "an earlier position")
+
+    async def fill_bar(self, body):
+        """Positions for the rest of the bar from two placed samples; saved as to be confirmed, or the stage steps to the next one."""
+        if not self.options.get("bookmarks"):
+            raise Refused("Samples cannot be changed: Finch was started without --bookmarks")
+        spacing, slot = body.get("spacing") or {}, body.get("slot") or None
+        if not isinstance(spacing, dict) or not (slot is None or isinstance(slot, str)):
+            raise ValueError("Invalid spacing or column")
+        try:
+            limits = await asyncio.to_thread(read_limits, self.get_camera())
+        except Exception:
+            limits = {}  # not readable now: the plan says that the limits are not known
+        book, submit = self.samples(), body.get("submit") is True and not body.get("next")
+        reply = await asyncio.to_thread(book.fill_bar, body["holder_id"], limits, spacing, slot, submit)
+        if not body.get("next"):
+            return reply
+        row = next((r for r in reply["rows"] if r["id"] == reply["next"]), None)
+        if row is None or not row["ok"]:
+            raise Refused(f'{row["name"]}: {row["why"] or "no position can be worked out"}' if row else "Every sample of this holder has a position")
+        command = await self.move_stage({k: row["pose"][k] for k in reply["step"]}, row["name"])
+        return dict(command=command, name=row["name"], catalogue=reply["catalogue"])
+
     async def post(self, resource, body):
         backend, ctrl = self.backend, self.backend.controls
         if resource == "measure":
@@ -564,8 +625,15 @@ class Acquisition:
             return await alignment.scan(self, body)
         if resource == "alignment-move":
             return await alignment.move(self, body)
+        if resource == "go-back":
+            return await self.go_back(body)
+        if resource == "fill-bar":
+            return await self.fill_bar(body)
         if resource == "login":
             return await self.change_login(body)
+        if resource == "queue-edit" and backend.queue_controls:
+            return {"message": await backend.queue_controls.edit(
+                body["action"], body["uids"], body["expected"], body.get("before"), body.get("after"))}
         if resource == "queue-action" and backend.queue_controls:
             if body["action"] in ("start", "resume"):
                 await self.refuse_direct_beam()
