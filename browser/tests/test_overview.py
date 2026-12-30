@@ -57,7 +57,7 @@ def test_one_row_for_each_sample(tmp_path):
           byLast: sortRows(all, 'last', true).map((s) => s.name), byName: sortRows(all, 'name', false).map((s) => s.name), byScans: sortRows(all, 'scans', true)[0].name }));""")
     assert out["name"] == "PW_S1".replace("PW_S1", "S1")
     s1 = out["s1"]
-    assert (s1["scans"], s1["saxs"], s1["waxs"], s1["ok"], s1["failed"], s1["last"], s1["uids"]) == (2, 2, 1, 1, 1, "2026-07-25 08:00", ["a", "b"])
+    assert (s1["scans"], s1["saxs"], s1["waxs"], s1["ok"], s1["stopped"], s1["last"], s1["uids"]) == (2, 2, 1, 1, 1, "2026-07-25 08:00", ["a", "b"])
     assert s1["energy"] == "2 energies, 2.45 to 16.1 keV"
     assert out["names"] == ["S1", "S2", "test_test"] and out["only"] == ["S1", "S2"]
     assert out["byName"] == ["S1", "S2", "test_test"] and out["byScans"] == "S1" and out["byLast"][0] == "S1"

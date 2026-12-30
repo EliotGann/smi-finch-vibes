@@ -1257,3 +1257,4 @@ select, textarea { font: inherit; font-size: .92em; }
 .help-link { min-width: 1.6rem; padding: 0 .35rem; margin-left: .3rem; border-radius: 50%; font-weight: 700; line-height: 1.4; }
 .help-week { table-layout: fixed; }
 .help-week thead th:first-child { width: 9.5rem; }
+.overview .sample-pictures td { white-space: normal; max-width: 0; }

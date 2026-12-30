@@ -56,6 +56,13 @@ export function ScanRow({ row, ...button }) {
 }
 
 const day = (offset) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + offset); return d.getTime() / 1000; };
+// The day of the newest scan seen, since on most days there is none.
+function newestDay() {
+  const last = [...known.values()].map((r) => r.time).filter(Boolean).sort().at(-1), at = last ? new Date(`${last.slice(0, 10)}T00:00`) : new Date(day(0) * 1000);
+  const next = new Date(at);
+  next.setDate(next.getDate() + 1);
+  return [at / 1000, next / 1000];
+}
 const PERIODS = { today: () => [day(0)], yesterday: () => [day(-1), day(0)], 'last 7 days': () => [day(-6)], 'last 30 days': () => [day(-29)] };
 
 // Detector and date. Each choice is an ordinary search filter, so it shows and is removed with the others.
@@ -68,7 +75,7 @@ export function QuickFilters({ filters, change }) {
   return <div className="quick-filters">
     <label>Detector <select value={detector} onChange={(e) => change([...others('detectors'), ...(e.target.value ? [['contains', 'detectors', e.target.value]] : [])])}>
       <option value="">Any</option><option value="pil2M">SAXS</option><option value="pil900KW">WAXS</option><option value="OAV_writing">Sample camera</option></select></label>
-    <label>Taken <select value={since ? period || 'day' : ''} onChange={(e) => (e.target.value === 'day' ? span([day(0), day(1)]) : e.target.value ? span(PERIODS[e.target.value]()) : change(others('time')))}>
+    <label>Taken <select value={since ? period || 'day' : ''} onChange={(e) => (e.target.value === 'day' ? span(newestDay()) : e.target.value ? span(PERIODS[e.target.value]()) : change(others('time')))}>
       <option value="">Any day</option>{Object.keys(PERIODS).map((p) => <option key={p}>{p}</option>)}<option value="day">on one day…</option></select></label>
     {since && !period && <input type="date" aria-label="Day" defaultValue={new Date(since * 1000).toLocaleDateString('en-CA')} onChange={(e) => {
       if (!(e.target.value >= '2015')) return; // still being typed
@@ -83,6 +90,7 @@ export function filterText([type, key, value]) {
   if (type === 'since') return `from ${new Date(value * 1000).toLocaleDateString()}`;
   if (type === 'before') return `before ${new Date(value * 1000).toLocaleDateString()}`;
   if (type === 'scan') return `scan #${value}`;
+  if (type === 'like') return `${key === 'sample_name' ? 'name with' : key}: ${value.replace(/^%|%$/g, '')}`;
   if (key === 'detectors') return NAMES[value] || (value === 'OAV_writing' ? 'sample camera' : value);
   return `${{ anywhere: 'text', data_session: 'proposal', project_name: 'project', cycle: 'cycle' }[type === 'anywhere' ? type : key] || key}: ${value}`;
 }
@@ -91,17 +99,18 @@ export function filterText([type, key, value]) {
 export function SelectedScans({ uids, known, select, children }) {
   const [copied, setCopied] = React.useState('');
   return <div className="selected-scans" aria-label="Selected scans">
-    {uids.map((uid) => {
-      const row = known.get(uid);
-      return <span key={uid} title={uid}>{row?.scan_id != null ? <><b>#{row.scan_id}</b> {plainName(row.sample_name)}</> : uid.slice(0, 8)}
-        <button aria-label={`Unselect ${row?.scan_id ?? uid}`} onClick={() => select(uids.filter((u) => u !== uid))}>×</button></span>;
-    })}
+    {uids.length > 3 && <b>{uids.length} scans</b>}
     {uids.length > 1 && <button onClick={() => select([])}>Unselect all</button>}
     <button title="Copy the numbers of the selected scans, to send to a colleague or paste into the scan numbers box" onClick={() => {
       const text = writeNumbers(uids.map((u) => known.get(u)?.scan_id).filter(Number.isFinite));
       navigator.clipboard?.writeText(text).then(() => setCopied(`Copied: ${text}`), () => setCopied(text));
     }}>Copy scan numbers</button>
     {copied && <small role="status">{copied}</small>}
+    {uids.map((uid) => {
+      const row = known.get(uid);
+      return <span key={uid} title={uid}>{row?.scan_id != null ? <><b>#{row.scan_id}</b> {plainName(row.sample_name)}</> : uid.slice(0, 8)}
+        <button aria-label={`Unselect ${row?.scan_id ?? uid}`} onClick={() => select(uids.filter((u) => u !== uid))}>×</button></span>;
+    })}
     {children}
   </div>;
 }

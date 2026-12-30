@@ -146,6 +146,8 @@ function Catalog({ known, search, setSearch, uids, select, locked, rev, session,
     const number = t === 'anywhere' && v.trim().match(/^#?(\d{4,8})$/)?.[1];
     // A number means one scan, so what was filtered before must not hide it.
     if (number) filters([...search.filters.filter((f) => ['cycle', 'data_session'].includes(f[1])), ['scan', 'scan_id', number]]);
+    // Within a proposal any part of a sample name is found quickly; the search of all fields knows whole words only.
+    else if (t === 'anywhere' && proposal && v.trim()) filters([...search.filters, ['like', 'sample_name', `%${v.trim()}%`]]);
     else if (v.trim()) filters([...search.filters, [t, k, v.trim()]]);
   }
   const controls = (
@@ -205,7 +207,7 @@ function Catalog({ known, search, setSearch, uids, select, locked, rev, session,
         }}
       >
         <details className="match-options">
-          <summary>Match options · {type === 'anywhere' ? 'all fields' : type}</summary>
+          <summary>Match options · {type === 'anywhere' ? (proposal ? 'part of the sample name' : 'whole words, all fields') : type}</summary>
           <Select
             label="Match"
             value={type}
@@ -222,7 +224,7 @@ function Catalog({ known, search, setSearch, uids, select, locked, rev, session,
         <input
           required
           aria-label="Search value"
-          placeholder="Sample name, scan number…"
+          placeholder={proposal ? 'Part of a sample name, scan number…' : 'Sample name, scan number…'}
           list="smi-values"
           value={value}
           onChange={(e) => setValue(e.target.value)}

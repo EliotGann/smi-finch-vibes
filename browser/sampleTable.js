@@ -9,20 +9,20 @@ export function sampleOf(name) {
 }
 
 const DETECTORS = { pil2M: 'saxs', pil900KW: 'waxs' };
-const FAILED = ['fail', 'abort'];
 
 // Rows of the catalog, newest first, into one row for each sample. `only` leaves out what is not a measurement.
 export function summarize(rows, only = false) {
   const samples = new Map();
   for (const row of rows) {
     if (only && kindOf(row) !== 'measurement') continue;
-    const name = sampleOf(row.sample_name), s = samples.get(name) || { name, scans: 0, measurements: 0, saxs: 0, waxs: 0, ok: 0, failed: 0, unfinished: 0, energies: new Set(), energyScans: 0, last: '', uids: [] };
+    const name = sampleOf(row.sample_name), s = samples.get(name) || { name, scans: 0, measurements: 0, saxs: 0, waxs: 0, ok: 0, stopped: 0, failed: 0, unfinished: 0, energies: new Set(), energyScans: 0, last: '', uids: [] };
     samples.set(name, s);
     s.scans++;
     if (kindOf(row) === 'measurement') s.measurements++;
     for (const d of String(row.detectors || '').split(', ')) if (DETECTORS[d]) s[DETECTORS[d]]++;
     if (row.exit_status === 'success') s.ok++;
-    else if (FAILED.includes(row.exit_status)) s.failed++;
+    else if (row.exit_status === 'abort') s.stopped++;
+    else if (row.exit_status === 'fail') s.failed++;
     else s.unfinished++;
     if ((row.motors || []).includes('energy')) s.energyScans++;
     else if (Number.isFinite(row.energy_ev)) s.energies.add(Math.round(row.energy_ev));
@@ -38,7 +38,7 @@ export function energyText(values, scans) {
   return [fixed, scans ? `${scans} energy scan${scans > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
 }
 
-const KEYS = { name: 'name', scans: 'scans', measurements: 'measurements', saxs: 'saxs', waxs: 'waxs', last: 'last', failed: 'failed', ok: 'ok' };
+const KEYS = { name: 'name', scans: 'scans', measurements: 'measurements', saxs: 'saxs', waxs: 'waxs', last: 'last', failed: 'failed', stopped: 'stopped', unfinished: 'unfinished', ok: 'ok' };
 export function sortRows(rows, key, descending) {
   const field = KEYS[key] || 'last', sign = descending ? -1 : 1;
   return [...rows].sort((a, b) => sign * (typeof a[field] === 'string' ? a[field].localeCompare(b[field], undefined, { numeric: true }) : a[field] - b[field]) || a.name.localeCompare(b.name));
