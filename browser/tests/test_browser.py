@@ -398,7 +398,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             firefox('AcceptAlert', {})
             until(lambda: ('POST', '/api/environment/close') in queue_requests)
             until(lambda: in_queue('return doc.body.innerText.includes("Worker environment closed.");'))
-            assert js('return [...document.querySelectorAll(".page-rail button")].map(b => b.textContent)') == ['Camera', 'Alignment', 'Samples', 'Environment', 'Experiment', 'Queue']
+            assert js('return [...document.querySelectorAll(".page-rail button")].map(b => b.textContent)') == ['Camera', 'Alignment', 'Samples', 'Environment', 'Experiment', 'Queue', 'Help']
             def tile_above_tools(panel):
                 return js('''const tile=document.querySelector(`[aria-controls="${arguments[0]}"]`).getBoundingClientRect();
                     const rail=document.querySelector('.page-rail').getBoundingClientRect();
@@ -545,7 +545,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             click('Explore')
             assert contains("Reading data as offline-operator") and not contains("mA")  # no beamline status in Analysis
             assert js("""return document.querySelector('header .workspace-modes [aria-current]').textContent==='Analysis'
-                && document.querySelectorAll('.page-rail button svg').length===7
+                && document.querySelectorAll('.page-rail button svg').length===8
                 && document.querySelector('.workspace-modes a').textContent.trim()==='Control'
                 && document.querySelector('.scan-sidebar').getBoundingClientRect().right <= document.querySelector('.workspace main').getBoundingClientRect().left;""")
             until(lambda: contains('Newest 25 runs loaded'))

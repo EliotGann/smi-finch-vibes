@@ -21,6 +21,13 @@ import Samples from './Samples';
 import { usePlacing } from './usePlacing';
 import { AxisTargets, BeamlineTargets } from './Positions';
 import { onRequest } from '../windows';
+import Help from '../help/Help';
+import { HelpLink } from '../help/topic';
+
+const HELP_FOR = {
+  Samples: { id: 'place-samples', title: 'How to place samples on a bar' },
+  Experiment: { id: 'measure-all', title: 'How to measure all the samples' },
+};
 
 export async function request(path, signal, method = 'GET', body) {
   const response = await fetch(`/api/acquire/${path}`, {
@@ -612,13 +619,14 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
           camera={() => navigate('Camera')} notify={setReceipt} /></div>
       </SidePanel>, bookmarkSlot)}
       <main>
-        <h2>{{ Camera: 'Cameras and sample position', Samples: 'Samples and holders', Environment: 'Chamber and heating', QueueServer: 'Queue' }[page] || page}</h2>
+        <h2>{{ Camera: 'Cameras and sample position', Samples: 'Samples and holders', Environment: 'Chamber and heating', QueueServer: 'Queue', 'Control help': 'Help' }[page] || page}{HELP_FOR[page] && <HelpLink {...HELP_FOR[page]} />}</h2>
         {receipt && <p role="status">{receipt}</p>}
         {page === 'Camera' && state?.command?.plan === 'load_sample' && <p role="status">
           Sample recall: {state.command.state} {state.command.outcome} {state.command.message}
         </p>}
         {page === 'QueueServer' && <iframe ref={queueFrame} onLoad={publishQueueState} title="Live Finch QueueServer controls" src="/qserver" className="qserver-frame" />}
-        <div className="acquisition" hidden={page === 'QueueServer'}>
+        {page === 'Control help' && <Help staff={staff} />}
+        <div className="acquisition" hidden={page === 'QueueServer' || page === 'Control help'}>
           {(staff || !state?.connected || Object.keys(state?.errors || {}).length > 0) && <div className="status" role="status">
             {state?.connected
               ? `Manager: ${state.manager} · RE: ${state.re || '—'} · Worker: ${state.environment || '—'} · Pending: ${state.count} · Running: ${state.running || 'none'}`

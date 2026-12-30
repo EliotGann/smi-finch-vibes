@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { request } from './app';
+import { HelpLink } from '../help/topic';
 
 export const duration = (s) => (s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
 const scans = (n) => `${n} ${n === 1 ? 'scan' : 'scans'}`;
@@ -72,6 +73,6 @@ export default function QueueBar({ state, status, navigate }) {
       <button disabled={!can('start')} onClick={() => send('start')}>Start without beam</button>
       <button onClick={() => setAsking(false)}>Do not start</button>
     </div>}
-    {(notice || dark) && <span role="alert">{notice || dark}</span>}
+    {(notice || dark) && <span role="alert">{notice || dark}{!notice && <HelpLink id="no-beam" title="What to do when there is no beam" />}</span>}
   </div>;
 }

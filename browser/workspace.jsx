@@ -15,10 +15,13 @@ import {
   Thermometer,
   FlaskConical,
   LayoutList,
+  CircleHelp,
 } from 'lucide-react';
 import { DerivedLogbook } from './logbook';
 import { findKey, onRequest, onUnlock, shareUnlock, openRun, openWindow, role, setShowing, showSample } from './windows';
 import ReadingLogin from './ReadingLogin';
+import Help from './help/Help';
+import { HelpLink } from './help/topic';
 import ProposalPicker from './ProposalPicker';
 import SelectionTools from './SelectionTools';
 import Overview from './Overview';
@@ -42,8 +45,9 @@ const pages = [
   ['Primary', ChartLine],
   ['Compare I(q)', ChartSpline],
   ['Reduce', Settings2, ['Process', 'Collection', 'Export', 'Published reductions']],
+  ['Help', CircleHelp],
 ];
-const controls = BEAMLINE_BUILD ? [['Camera', Camera], ['Alignment', Crosshair], ['Samples', FlaskConical], ['Environment', Thermometer], ['Experiment', Aperture], ['QueueServer', ListVideo]] : [];
+const controls = BEAMLINE_BUILD ? [['Camera', Camera], ['Alignment', Crosshair], ['Samples', FlaskConical], ['Environment', Thermometer], ['Experiment', Aperture], ['QueueServer', ListVideo], ['Control help', CircleHelp]] : [];
 
 function Catalog({ known, search, setSearch, uids, select, locked, rev, session, only, setOnly }) {
   const user = session.result?.user;
@@ -545,7 +549,7 @@ function Metadata({ uids, metadata, rev }) {
   </>;
 }
 
-const TITLES = { QueueServer: 'Queue', Reduce: 'Process data' };
+const TITLES = { QueueServer: 'Queue', Reduce: 'Process data', 'Control help': 'Help' };
 
 function SidePanel({ id, title, label, defaultPinned = false, hidden, summary, children }) {
   const preference = `smi.${label}.pinned`;
@@ -820,6 +824,11 @@ function Workspace({ lock }) {
     return () => stops.forEach((stop) => stop());
   }, []);
   useEffect(() => setShowing(control ? 'control' : 'analysis'), [control]);
+  useEffect(() => {
+    const show = () => changePage(control ? 'Control help' : 'Help');
+    window.addEventListener('finch-help', show);
+    return () => window.removeEventListener('finch-help', show);
+  }, [control]);
   const sampleId = meta.result?.metadata?.start?.sample_id;
   useEffect(() => {
     const close = (e) => {
@@ -944,7 +953,7 @@ function Workspace({ lock }) {
       <div className="workspace">
         <div className="workspace-rail">
         {BEAMLINE_BUILD && role !== 'analysis' && <div ref={setBookmarkSlot} />}
-        {role !== 'control' && <SidePanel id="scan-panel" label="scans" defaultPinned hidden={control || page === 'Derived logbook'} summary={<>
+        {role !== 'control' && <SidePanel id="scan-panel" label="scans" defaultPinned hidden={control || page === 'Derived logbook' || page === 'Help'} summary={<>
             <span>{uids.length} selected</span>
             {uid && (
               <small title={uid}>
@@ -982,14 +991,14 @@ function Workspace({ lock }) {
         </nav>
         </div>
         {BEAMLINE_BUILD && control ? <Acquire page={page} navigate={changePage} SidePanel={SidePanel} bookmarkSlot={bookmarkSlot} staff={staff} openRun={openRun} /> : <main>
-          <h2>{TITLES[sectionName] || sectionName}</h2>
+          <h2>{TITLES[sectionName] || sectionName}{sectionName === 'Compare I(q)' && <HelpLink id="see-results" title="How to see and compare the results" />}</h2>
           {sectionName === 'Explore' ? <Select label="Image view" options={['One image per scan', 'Grid']}
             value={page === 'Grid' ? 'Grid' : 'One image per scan'} set={value => changePage(value === 'Grid' ? 'Grid' : 'Explore')} /> :
             section?.[2] && <nav aria-label={`${sectionName} views`}>
               {section[2].map(view => <button key={view} aria-current={page === view ? 'page' : undefined}
                 onClick={() => changePage(view)}>{view}{view === 'Published reductions' && publications.result?.length > 0 && ` (${publications.result.length})`}</button>)}
             </nav>}
-          {!control && page !== 'Derived logbook' && uid && (
+          {!control && page !== 'Derived logbook' && page !== 'Help' && uid && (
             <div className="scan-heading">
               <SelectedScans uids={uids} known={known} select={select} />
               {BEAMLINE_BUILD && sampleId && <button onClick={() => showSample(sampleId)}>Show sample in Control</button>}
@@ -1006,7 +1015,7 @@ function Workspace({ lock }) {
               )}
             </div>
           )}
-          {page === 'Derived logbook' ? (
+          {page === 'Help' ? <Help /> : page === 'Derived logbook' ? (
             <DerivedLogbook key={sessionRev} revision={revision} />
           ) : page === 'Collection' ? (
             <Collection items={items} setItems={setItems} rev={revision} notify={notify} />
