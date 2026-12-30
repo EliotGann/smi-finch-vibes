@@ -1124,3 +1124,46 @@ select, textarea { font: inherit; font-size: .92em; }
 .measure .sizes { display: flex; flex-wrap: wrap; gap: .2rem .8rem; }
 .measure .sizes input { width: 5rem; }
 .acquisition .measure .sizes label { flex-wrap: nowrap; white-space: nowrap; }
+
+.alignment-page { display: grid; grid-template-columns: minmax(18rem, 23rem) minmax(0, 1fr); gap: .8rem 1rem; align-items: start;
+  grid-template-areas: "form result" "camera result" "quick result"; }
+.alignment-form { grid-area: form; } .alignment-camera { grid-area: camera; } .alignment-result { grid-area: result; } .alignment-quick { grid-area: quick; }
+@container (max-width: 1100px) {
+  .alignment-page { grid-template-columns: minmax(0, 1fr) minmax(11rem, 15rem); grid-template-areas: "form camera" "result result" "quick quick"; }
+}
+.alignment-camera { margin: 0; display: grid; gap: .2rem; }
+.alignment-camera .frame { position: relative; }
+.alignment-camera img { width: 100%; display: block; cursor: crosshair; }
+.alignment-camera svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.alignment-camera path { fill: none; stroke: white; stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.align-scan, .peak-view { padding: .5rem; }
+.align-scan, .align-scan .actions { display: grid; gap: .45rem; justify-items: start; }
+.align-scan .actions { display: flex; flex-wrap: wrap; }
+.align-scan h3, .peak-view h3 { margin: 0 0 .3rem; font-size: 1rem; color: #105c78; }
+.align-scan label { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.align-scan input[type=number] { width: 5.5rem; }
+.align-scan select { max-width: 100%; }
+.align-scan .sizes { display: flex; flex-wrap: wrap; gap: .3rem .8rem; }
+.align-scan .actions button { min-width: 8rem; }
+.align-scan .first { margin: 0; }
+.direct-beam { margin: 0 0 .6rem; padding: .5rem; background: white; border: 2px solid #e0a100; }
+.peak-view { display: grid; gap: .4rem; }
+.peak-view p { margin: 0; }
+.peak-view .found { display: inline-flex; align-items: center; gap: .3rem; min-width: 7.5rem; justify-content: center; }
+.peak-view .found span { font-variant-numeric: tabular-nums; }
+.peak-view .found:disabled { color: #494b4d; border-color: #c0c0c0; background: #f2f5f7; cursor: default; }
+.peak-plot { width: 100%; }
+.peak-plot svg { display: block; cursor: crosshair; font-size: 12px; fill: #263b45; user-select: none; }
+.peak-plot .hover-x { font-weight: 600; paint-order: stroke; stroke: white; stroke-width: 3px; }
+.peak-legend { display: flex; flex-wrap: wrap; gap: .1rem .9rem; font-size: .85rem; }
+.peak-legend svg { vertical-align: middle; }
+.peak-view .move-bar { min-height: 5.2rem; align-content: start; }
+.peak-view .move-bar > span { flex-basis: 100%; }
+.peak-view .move-bar .primary { min-width: 14rem; }
+@container (max-width: 1100px) {
+  .align-scan { grid-template-columns: 1fr 1fr; justify-items: stretch; }
+  .align-scan > h3, .align-scan > .choices, .align-scan > .sizes, .align-scan > small, .align-scan > p { grid-column: 1 / -1; }
+  .align-scan > .actions { align-self: end; flex-wrap: nowrap; } .align-scan .actions button { min-width: 0; }
+  .align-scan select, .align-scan input:not([type=number]) { min-width: 0; width: 100%; box-sizing: border-box; }
+}
+.alignment-result > p { margin: .4rem .5rem; }

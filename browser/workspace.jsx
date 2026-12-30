@@ -11,6 +11,7 @@ import {
   BookOpen,
   Aperture,
   Camera,
+  Crosshair,
   Thermometer,
   FlaskConical,
 } from 'lucide-react';
@@ -35,7 +36,7 @@ const pages = [
   ['Compare I(q)', ChartSpline],
   ['Reduce', Settings2, ['Process', 'Collection', 'Export', 'Published reductions']],
 ];
-const controls = BEAMLINE_BUILD ? [['Camera', Camera], ['Samples', FlaskConical], ['Environment', Thermometer], ['Experiment', Aperture], ['QueueServer', ListVideo]] : [];
+const controls = BEAMLINE_BUILD ? [['Camera', Camera], ['Alignment', Crosshair], ['Samples', FlaskConical], ['Environment', Thermometer], ['Experiment', Aperture], ['QueueServer', ListVideo]] : [];
 
 function Catalog({ known, search, setSearch, uids, select, locked, rev, session }) {
   const user = session.result?.user;

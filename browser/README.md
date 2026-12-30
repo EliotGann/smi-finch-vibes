@@ -110,6 +110,15 @@ opening a scan opens one.
   the present position, a clicked spot or chosen samples, drawn in the picture. At once when it is alone and nothing
   runs, or through the queue. Around the present position it is relative, so the stage returns. An image here is the
   same run as `%snaps`, `%snapw` and `%snapsw`.
+- **Alignment** (`acquire/Alignment.jsx`, `acquire/alignment.py`): a small on-axis camera, **Quick scan**, a line scan of one motor
+  (`rel_scan` around where it is, or `scan` between two positions) and the last scan with what was found in it. Users scan the piezo and
+  Huber axes; with **Staff tools** on, slits, mirrors and every other movable device of the worker appear, slits first. The browser sends
+  `staff` with each request and the server refuses the rest without it, which guards against accidents only. The Huber is scanned relative
+  only. The analysis is not made in Finch: `smi_plans.pf` and `LivePF` publish it to Redis db 3 (`swaxsconfig:alignment.pf.latest` and
+  `.live`), and Finch shows the newer of the two, or says that none was published. Press a found position or click the picture to choose a
+  position; **Move** then goes through `mv` (the Huber through `mvr` by the distance). The server moves only inside what the scan covered, only
+  if the stage is still where that scan was, and not further than a jog. **Scan again from here** puts a move and a scan in the queue. Direct beam
+  mode (`swaxsstatus:direct_beam`) greys out SAXS and WAXS as readings. The page stays mounted, so the last scan is in view when it is opened again.
 - **Energy scans** (`acquire/edges.js`, `planner.measure`): from 3 % below the edge to 10 % above with steps of 5 : 1 : 3, finest
   within 1 %, about 80 energies. Always up or in turn, again backwards to check for damage, and a new spot for each energy.
   The last needs `energy_path` from smi-plans in the worker, and is greyed out without it.
