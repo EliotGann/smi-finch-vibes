@@ -29,7 +29,8 @@ function Heading({ header, role, likely, set, refuse }) {
 export default function ImportSamples({ request, edit, proposal, done, close }) {
   const [source, setSource] = useState(null), [table, setTable] = useState(null), [roles, setRoles] = useState({}), [likely, setLikely] = useState({});
   const [check, setCheck] = useState(null), [problem, setProblem] = useState(''), [busy, setBusy] = useState(false);
-  const spec = table && { op: 'import', headers: table.headers, rows: table.rows, roles };
+  const [skip, setSkip] = useState([]);
+  const spec = table && { op: 'import', headers: table.headers, rows: table.rows, roles, skip };
   const waiting = Object.keys(likely).length;
   const roleOf = (map, i) => Object.keys(map).find((role) => map[role] === i);
   const without = (map, i, role) => Object.fromEntries(Object.entries(map).filter(([r, n]) => n !== i && r !== role));
@@ -42,6 +43,7 @@ export default function ImportSamples({ request, edit, proposal, done, close }) 
     setProblem('');
     setTable(null);
     setCheck(null);
+    setSkip([]);
     try {
       const found = await (await request('sample-sheet', undefined, 'POST', body)).json();
       setSource(body);
@@ -61,7 +63,7 @@ export default function ImportSamples({ request, edit, proposal, done, close }) 
     setProblem('');
     edit({ ...spec, dry_run: true }).then((reply) => current && setCheck(reply), (err) => current && setProblem(err.message));
     return () => { current = false; };
-  }, [table, roles, waiting, proposal]);
+  }, [table, roles, waiting, proposal, skip]);
   async function save() {
     setBusy(true);
     setProblem('');
@@ -106,12 +108,17 @@ export default function ImportSamples({ request, edit, proposal, done, close }) 
         <p><b>{some(check.new, 'new sample')}</b>, {check.changed} to update, {check.same} unchanged, for {Object.entries(check.proposals).map(([p, n]) => `${p || 'no proposal'}${Object.keys(check.proposals).length > 1 ? ` (${n})` : ''}`).join(', ')}.
           {check.new_holders.length > 0 && ` Creates ${some(check.new_holders.length, 'holder')}: ${check.new_holders.join(', ')}.`}
           {' '}Saved positions stay as they are.</p>
-        {Object.keys(check.proposals).some((p) => p && p !== proposal) && <p>Samples of another proposal than {proposal || 'the active one'} can be measured only after
-          switching to it. <b>Move to now</b> does that for one sample.</p>}
+        {Object.keys(check.access).length > 0 && <ul className="proposal-check" aria-label="Proposals in this list">
+          {Object.entries(check.access).map(([p, a]) => <li key={p} className={a.ok ? 'ok' : a.exists === false ? 'missing' : 'closed'}>
+            <span>{a.ok ? '✓' : '⚠'} <b>{p}</b> ({some(check.proposals[p], 'sample')}) {a.ok ? a.title : `${a.reason}.`}
+              {!a.ok && a.exists !== false && ' These can be imported now, but not measured until that is solved.'}</span>
+            {!a.ok && <label className="check"><input type="checkbox" checked={skip.includes(p)}
+              onChange={(e) => setSkip(e.target.checked ? [...skip, p] : skip.filter((q) => q !== p))} /> Leave these out</label>}
+          </li>)}</ul>}
         {check.kept_holder > 0 && <p>{some(check.kept_holder, 'sample is', 'samples are')} already on another holder and will stay there. Move them on this page if the list is right.</p>}
         {check.rows.length > 0 && <details><summary>What changes</summary><ul>{check.rows.map((r) =>
           <li key={r.name}><b>{r.name}</b> {r.fields.join(', ') || 'joins its holder'}</li>)}</ul></details>}
-        <button disabled={busy || !(check.new + check.changed)} onClick={save}>{busy ? 'Importing…' : `Import ${some(check.new + check.changed, 'sample')}`}</button>
+        <button disabled={busy || !(check.new + check.changed) || Object.entries(check.access).some(([p, a]) => a.exists === false && !skip.includes(p))} onClick={save}>{busy ? 'Importing…' : `Import ${some(check.new + check.changed, 'sample')}`}</button>
       </div>}
     </>}
   </section>;

@@ -4,6 +4,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from acquire.commissioning import Refused
+from acquire.samples import SampleBook
+from acquire.tests.memory_redis import MemoryRedis
 from acquire.planner import Draft, Measurement, measure, preview
 from acquire.service import Acquisition
 from test_beamline_controls import IDLE, controls
@@ -67,7 +69,15 @@ class Book:
         self.own = own
 
     def proposals(self, ids):
-        return self.own
+        return {i: (f"Film {i}", p) for i, p in self.own.items() if i in ids}
+
+
+class Access:
+    def __init__(self, **closed):
+        self.closed = closed
+
+    async def check(self, sessions, fresh=False):
+        return {s: dict(ok=s not in self.closed, exists=self.closed.get(s), reason="is not open to someone", title="") for s in sessions}
 
 
 def service(status=IDLE, plans=PLANS, **own):
@@ -82,7 +92,8 @@ def service(status=IDLE, plans=PLANS, **own):
 
 def test_going_to_a_sample_switches_to_its_proposal_first(monkeypatch):
     for own, active, swaps in (("pass-2", "pass-1", 1), ("pass-1", "pass-1", 0)):
-        acquire = service(Film=own)
+        acquire = service(s=own)
+        acquire.access = Access()
         acquire.controls = type("Controls", (), dict(proposal=AsyncMock()))()
         acquire.beamline_state = AsyncMock(return_value=dict(proposal=active))
         move = acquire.backend.controls.submit_named = AsyncMock(return_value={})
@@ -97,6 +108,77 @@ def test_going_to_a_sample_switches_to_its_proposal_first(monkeypatch):
     move.assert_not_awaited()
 
 
+def switching(ready=dict(IDLE, plan_queue_mode={"ignore_failures": False}), **own):
+    """A worker whose load_sample can also switch the proposal."""
+    acquire = service(ready, **own)
+    read = acquire.backend.controls.get
+
+    async def get(path):
+        reply = await read(path)
+        if path == "plans/allowed":
+            reply["plans_allowed"]["load_sample"] = {"parameters": [{"name": "holder_id"}, {"name": "proposal"}]}
+        return reply
+    acquire.backend.controls.get = get
+    acquire.access = Access()
+    return acquire
+
+
+def test_a_batch_switches_between_proposals_that_were_checked_first():
+    acquire = switching(s0="pass-1", s1="pass-2", s2="pass-1")
+    body = dict(draft=dict(samples=PLACES, exposure=1), submit=True)
+    plan = asyncio.run(acquire.post("measure", dict(body, submit=False)))
+    assert [s for s in plan["steps"] if "Switch" in s] == ["Switch new data to pass-2", "Switch new data to pass-1"]
+    assert not any("Afterwards" in w for w in plan["warnings"])
+    asyncio.run(acquire.post("measure", body))
+    items = acquire.add_batch.await_args.args[0]["items"]
+    assert [i["args"][4] for i in items if i["name"] == "load_sample"] == ["pass-1", "pass-2", "pass-1"]
+    acquire.bookmarks.own["s2"] = "pass-2"
+    assert any("keeps going to pass-2" in w for w in asyncio.run(acquire.post("measure", dict(body, submit=False)))["warnings"])
+    acquire.add_batch.reset_mock()
+    acquire.access = Access(**{"pass-2": True})
+    with pytest.raises(Refused, match="pass-2 is not open to someone"):
+        asyncio.run(acquire.post("measure", body))
+    acquire.access, acquire.bookmarks.own["s2"] = Access(), None
+    with pytest.raises(Refused, match="has no proposal"):
+        asyncio.run(acquire.post("measure", body))
+    acquire.add_batch.assert_not_awaited()
+
+
+def test_scans_drawn_on_the_image_name_the_proposal_too():
+    acquire = switching(s0="pass-2", s1="pass-1")
+    items = [i for n in (0, 1) for i in (dict(name="load_sample", item_type="plan", args=["h", f"s{n}", 1.0, 1e6]),
+                                         dict(name="count", item_type="plan", args=[["pil2M"]]))]
+    asyncio.run(acquire.post("queue-samples", dict(items=items)))
+    assert [i["args"][4] for i in acquire.add_batch.await_args.args[0]["items"][::2]] == ["pass-2", "pass-1"]
+
+
+def test_going_to_a_sample_lets_a_newer_worker_switch():
+    acquire = switching(s="pass-2")
+    acquire.controls = type("Controls", (), dict(proposal=AsyncMock()))()
+    acquire.beamline_state = AsyncMock(return_value=dict(proposal="pass-1"))
+    move = acquire.backend.controls.submit_named = AsyncMock(return_value={})
+    body = dict(op="goto", holder_id="h", sample_id="s", updated=1.0)
+    asyncio.run(acquire.post("bookmark", body))
+    assert move.await_args.args[1] == ["h", "s", 1.0, 1e6, "pass-2"] and not acquire.controls.proposal.await_count
+    acquire.access = Access(**{"pass-2": True})
+    with pytest.raises(Refused):
+        asyncio.run(acquire.post("bookmark", body))
+    assert move.await_count == 1
+
+
+def test_a_list_is_checked_with_the_facility_before_it_is_imported():
+    acquire = service()
+    acquire.bookmarks = SampleBook(MemoryRedis())
+    acquire.access = Access(**{"pass-3": False, "pass-4": True})
+    body = dict(op="import", headers=["n", "p"], rows=[["A", 1], ["B", 3], ["C", 4]], roles=dict(name=0, proposal=1))
+    reply = asyncio.run(acquire.post("bookmark", body))
+    assert set(reply["access"]) == {"pass-3", "pass-4"} and reply["new"] == 3
+    with pytest.raises(Refused, match="pass-3 does not exist"):
+        asyncio.run(acquire.post("bookmark", dict(body, dry_run=False)))
+    reply = asyncio.run(acquire.post("bookmark", dict(body, dry_run=False, skip=["pass-3"])))
+    assert [s["name"] for s in reply["catalogue"]["samples"]] == ["A", "C"]
+
+
 def test_checking_adds_nothing_and_adding_sends_one_batch():
     draft = dict(samples=PLACES, exposure=1)
     ready = dict(IDLE, plan_queue_mode={"ignore_failures": False})
@@ -105,7 +187,7 @@ def test_checking_adds_nothing_and_adding_sends_one_batch():
     acquire.add_batch.assert_not_awaited()
     assert "Added 3 scans" in asyncio.run(acquire.post("measure", dict(draft=draft, submit=True)))["message"]
     assert len(acquire.add_batch.await_args.args[0]["items"]) == 6
-    for blocked in (service(IDLE), service(ready, Film="pass-2"), service(ready, plans=("load_sample",))):
+    for blocked in (service(IDLE), service(ready, s1="pass-2"), service(ready, plans=("load_sample",))):
         with pytest.raises(Refused):
             asyncio.run(blocked.post("measure", dict(draft=draft, submit=True)))
         blocked.add_batch.assert_not_awaited()

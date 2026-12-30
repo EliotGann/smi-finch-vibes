@@ -20,6 +20,7 @@ from tornado.httpclient import HTTPClientError
 from . import overlays, planner
 from .beamline_status import StatusStore, beamline_status
 from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, pose_key
+from .proposals import ProposalAccess
 from .queue_controls import QueueControls
 from .readbacks import microscope_status, read_pose
 from .sample_sheet import parse
@@ -58,7 +59,7 @@ class Acquisition:
         self.top_time = -math.inf
         self.top_lock = asyncio.Lock()
         self.cleanup.callback(self.close_top)
-        self.store = self.controls = self.settings = None
+        self.store = self.controls = self.settings = self.access = None
         self.trend = deque(maxlen=1800)
         self.beamline_lock = asyncio.Lock()
         self.beamline = None
@@ -103,6 +104,8 @@ class Acquisition:
             service.add_batch = partial(post, "queue/item/add/batch")
             service.store = StatusStore()
             service.cleanup.callback(service.store.close)
+            # The login that proposal_swap checks, from the RunEngine's own metadata.
+            service.access = ProposalAccess(lambda: service.store.read(0, "username")[0])
             service.controls = UserControls(backend, get, post)
             service.cleanup.callback(service.controls.cancel)
             backend.controls.chamber_active = service.chamber_active
@@ -209,29 +212,62 @@ class Acquisition:
     async def proposal(self):
         return (await self.beamline_state(max_age=5)).get("proposal")
 
-    async def check_proposal(self, ids):
-        """Data goes to the active proposal, whatever the sample says, so a mismatch is refused."""
+    async def refuse_closed(self, sessions):
+        """Ask before queueing what the worker's switch would ask in the middle of the night."""
+        answers = await self.access.check(sessions, fresh=True) if self.access else {}
+        for session, answer in answers.items():
+            if not answer["ok"]:
+                raise Refused(f"{session} {answer['reason']}, so nothing was sent")
+
+    async def check_proposals(self, ids, switching=True):
+        """The proposal each sample needs, or a refusal: data goes to the active one, whatever the sample says."""
         own = await asyncio.to_thread(self.samples().proposals, ids)
-        active = await self.proposal() if own else None
-        wrong = {name: p for name, p in own.items() if p != active}
-        if wrong:
-            name, belongs = next(iter(wrong.items()))
+        if not any(p for _, p in own.values()):
+            return {}, None
+        active = await self.proposal()
+        others = [(name, p) for name, p in own.values() if p and p != active]
+        can_switch = switching and (self.backend.controls.caps or await self.backend.controls.discover()).get("switches")
+        if others and not can_switch:
+            name, belongs = others[0]
             raise Refused(f"“{name}” belongs to {belongs}, but new data goes to {active or 'an unknown proposal'}. "
                           "Switch the proposal first, or measure these samples separately")
+        if others:
+            loose = next((name for name, p in own.values() if not p), None)
+            if loose:
+                raise Refused(f"“{loose}” has no proposal, and this batch switches between proposals. Edit it to add one")
+            await self.refuse_closed(sorted({p for _, p in own.values()}))
+        return {i: p for i, (_, p) in own.items() if p} if can_switch else {}, active
 
     async def goto(self, spec, cap):
         """Go to one sample, after switching to its proposal so that its data lands there."""
         ctrl = self.backend.controls
+        args = [spec.holder_id, spec.sample_id, spec.updated, cap]
         own = await asyncio.to_thread(self.samples().proposals, [spec.sample_id])
-        for belongs in own.values():
-            if self.controls and belongs != (await self.beamline_state(max_age=0)).get("proposal"):
-                blocker = await ctrl.motion_blocker(await self.backend.read("status"))
-                if blocker:
-                    raise Refused(blocker)
+        belongs = next((p for _, p in own.values() if p), None)
+        if belongs and self.controls and belongs != (await self.beamline_state(max_age=0)).get("proposal"):
+            blocker = await ctrl.motion_blocker(await self.backend.read("status"))
+            if blocker:
+                raise Refused(blocker)
+            await self.refuse_closed([belongs])
+            if (await ctrl.discover()).get("switches"):
+                args.append(belongs)
+            else:
                 await self.controls.proposal({"number": belongs})
-                self.beamline_time = -math.inf
-        return await ctrl.submit_named(
-            "load_sample", [spec.holder_id, spec.sample_id, spec.updated, cap], value="goto piezo XYZ")
+            self.beamline_time = -math.inf
+        return await ctrl.submit_named("load_sample", args, value="goto piezo XYZ")
+
+    async def import_samples(self, body, proposal):
+        """Import a list, with what the facility says about the proposals it names."""
+        book = self.samples()
+        check = await asyncio.to_thread(book.edit, dict(body, dry_run=True), proposal)
+        named = [p for p in check["proposals"] if p and p != proposal]
+        access = await self.access.check(named) if named and self.access else {}
+        if body.get("dry_run", True):
+            return dict(check, access=access)
+        wrong = [p for p in named if access.get(p, {}).get("exists") is False and p not in body.get("skip", [])]
+        if wrong:
+            raise Refused(f"{wrong[0]} does not exist. Correct the list, or leave those samples out")
+        return await asyncio.to_thread(book.edit, body, proposal)
 
     async def pose_at(self, params):
         """The stage positions that put a clicked spot at the beam, or the present ones without a click."""
@@ -383,13 +419,12 @@ class Acquisition:
         cap = self.options.get("bookmark_goto_max_um")
         if draft.samples and not (self.options.get("bookmarks") and cap):
             raise Refused("Moving to bookmarks was not enabled at launch")
-        plan = await asyncio.to_thread(planner.measure, draft, cap)
         caps = await self.backend.controls.discover()
+        proposals, active = await self.check_proposals([s.id for s in draft.samples]) if draft.samples else ({}, None)
+        plan = await asyncio.to_thread(planner.measure, draft, cap, proposals, active)
         missing = {i["name"] for i in plan["items"]} - set(caps["plans"])
         if missing:
             raise Refused(f"The worker does not offer {', '.join(sorted(missing))}")
-        if draft.samples:
-            await self.check_proposal([s.id for s in draft.samples])
         items = plan.pop("items")
         if body.get("submit") is not True:
             return plan
@@ -437,7 +472,10 @@ class Acquisition:
                     or measurement.get("name") not in ("scan", "grid_scan", "count")
                 ):
                     raise Refused("Expected a line scan, grid scan or count after recall.")
-            await self.check_proposal([recall["args"][1] for recall in items[::2]])
+            proposals, _ = await self.check_proposals([recall["args"][1] for recall in items[::2]])
+            for recall in items[::2]:
+                if recall["args"][1] in proposals:
+                    recall["args"].append(proposals[recall["args"][1]])
             status = await backend.read("status")
             if (status.get("plan_queue_mode") or {}).get("ignore_failures") is not False:
                 raise Refused("Sample scans require a queue that stops on failed recall.")
@@ -459,7 +497,9 @@ class Acquisition:
                 if not cap:
                     raise Refused("Bookmark motion was not enabled at launch")
                 return await self.goto(spec, cap)
-            reply = await asyncio.to_thread(self.samples().edit, body, proposal := await self.proposal())
+            proposal = await self.proposal()
+            reply = await (self.import_samples(body, proposal) if body.get("op") == "import"
+                           else asyncio.to_thread(self.samples().edit, body, proposal))
             reply["catalogue"] = dict(reply["catalogue"], proposal=proposal)
             return reply
         if resource == "sample-sheet":
@@ -481,7 +521,7 @@ class Acquisition:
             return self.calibrator.state
         if resource == "shot":
             if body.get("sample"):
-                await self.check_proposal([body["sample"]["id"]])
+                await self.check_proposals([body["sample"]["id"]], switching=False)
             return await ctrl.submit_shot(body["detectors"], body.get("sample"))
         if resource == "position":
             device = body["device"]

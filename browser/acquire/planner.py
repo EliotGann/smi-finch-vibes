@@ -140,8 +140,9 @@ class Measurement(BaseModel):
     close_shutter: bool = False
 
 
-def measure(m: Measurement, reach_um):
-    """Queue items for the whole batch, and the same in words."""
+def measure(m: Measurement, reach_um, proposals=None, active=None):
+    """Queue items for the whole batch, and the same in words. Each sample's data goes to its own proposal."""
+    proposals, first = proposals or {}, active
     if bool(m.samples) == bool(m.here.strip()):
         raise ValueError('Choose bookmarked samples, or a name for the present position')
     if m.arc and m.q == 'saxs':
@@ -159,13 +160,20 @@ def measure(m: Measurement, reach_um):
         # Every other sample runs the series backwards, which saves an arc move between samples.
         arc = m.arc[::-1] if i % 2 else m.arc
         if place:
-            items.append(dict(item_type='plan', name='load_sample', args=[place.holder_id, place.id, place.updated, reach_um]))
+            own = proposals.get(place.id)
+            items.append(dict(item_type='plan', name='load_sample',
+                              args=[place.holder_id, place.id, place.updated, reach_um, *([own] if own else [])]))
+            if own and own != active:
+                steps.append(f'Switch new data to {own}')
+                active = own
         axes = [Axis('motor', dict(name='arc', device='waxs.arc', values=arc, speed=scan_model.SLOW))] if arc else []
         items.append(scan_model.queue_item(
             name=name, geometry='transmission', q=m.q, exposure=m.exposure, axes=axes, project=place.project if place else '',
             title='waxs_series' if arc else 'exposure', md=place.md() if place else None))
         at = f' at arc {", ".join(f"{a:g}°" for a in arc)}' if arc else ''
         steps.append(f'{"Go to " + name if place else name + ", without moving"}: {m.exposure:g} s on {detectors}{at}')
+    if active != first:
+        warnings.append(f'Afterwards, new data keeps going to {active}, not {first or "the present proposal"}.')
     if m.close_shutter:
         items.append(dict(item_type='plan', name='shclose'))
         steps.append('Close the photon shutter')

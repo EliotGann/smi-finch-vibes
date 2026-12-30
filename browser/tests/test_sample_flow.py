@@ -7,6 +7,7 @@ import secrets
 import socket
 import threading
 import time
+from types import SimpleNamespace
 
 from PIL import ImageDraw
 import pytest
@@ -20,7 +21,7 @@ from test_browser import firefox, until  # noqa: F401 - pytest fixture
 from test_windows import Beamline, picture
 
 SHEET = "Sample\tBar\tNotes\tProposal\tThickness (nm)\tSolvent\n" + "".join(
-    f"Film {i}\t{'Bar 1' if i < 4 else ''}\tspin coated\t123\t{20 + i}\tCB\n" for i in range(1, 121))
+    f"Film {i}\t{'Bar 1' if i < 4 else ''}\tspin coated\t{ {119: 111111, 120: 999001}.get(i, 123)}\t{20 + i}\tCB\n" for i in range(1, 121))
 WHERE = {"Film 1": (300, 300), "Film 2": (420, 330), "Film 3": (560, 310)}
 
 
@@ -31,6 +32,11 @@ def test_import_assign_and_place(monkeypatch, tmp_path, firefox):  # noqa: F811
     beamline.service.bookmarks = SampleBook(MemoryRedis())
     app.state.acquisition = beamline.service
     start = dict(beamline.pose)
+
+    async def check(sessions, fresh=False):
+        return {s: dict(ok=False, exists=s != "pass-999001", title="",
+                        reason="does not exist" if s == "pass-999001" else "is not open to the present login, someone") for s in sessions}
+    beamline.service.access = SimpleNamespace(check=check)
 
     def image():
         """Films that move with the piezo, as the real ones do."""
@@ -132,9 +138,12 @@ def test_import_assign_and_place(monkeypatch, tmp_path, firefox):  # noqa: F811
             assert js("return document.querySelectorAll('.preview th.known').length") == 4
             until(lambda: shows("120 new samples") and shows("Creates 1 holder: Bar 1"))
             shot("samples-import")
-            press("Import 120 samples")
-            until(lambda: shows("Imported: 120 new samples"))
-            until(lambda: js("return document.querySelector('[aria-label=\"Show samples\"]').textContent.includes('Not on a holder (117)')"))
+            assert js("return [...document.querySelectorAll('button')].find(b => b.textContent === 'Import 120 samples').disabled")
+            js("document.querySelector('.proposal-check .missing input').click()")
+            until(lambda: shows("119 new samples"))
+            press("Import 119 samples")
+            until(lambda: shows("Imported: 119 new samples"))
+            until(lambda: js("return document.querySelector('[aria-label=\"Show samples\"]').textContent.includes('Not on a holder (116)')"))
 
             # A second holder takes a range of rows.
             js("""const i=document.querySelector('[aria-label="Name of a new holder"]');

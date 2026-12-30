@@ -163,9 +163,11 @@ second port, separate acquisition interpreter or Tiled sign-in is involved.
   `.xlsx` or CSV file, or paste cells from a spreadsheet. A green column already has a standard
   name (`sample_name`, `project_name`, `proposal_id`, holder, details); a yellow one probably should, and waits for
   Yes or No. Any can be changed. The others are kept with each sample under their own name. Finch shows what will
-  change before it saves. `proposal_id` files each sample under its proposal. **Move to now** switches to that
-  proposal first (`proposal_swap`, for everyone); scans of a sample are refused while another proposal is active. Importing again matches by
-  name: it updates the details and leaves positions and present holders alone. Choose rows and put them on a holder.
+  change before it saves. `proposal_id` files each sample under its proposal, after asking the
+  facility API whether it exists, is for SMI, is valid this cycle and is open to the present login
+  (`acquire/proposals.py`, the same questions as `proposal_swap`). A proposal that does not exist cannot be imported;
+  the others can, with a warning. Importing again matches by name: it updates the details and leaves
+  positions and present holders alone. Choose rows and put them on a holder.
   Moving a sample with a saved position to another holder clears that position and keeps it in the sample's history.
 - **Placing samples on the camera image:** choose the **Holder on the stage** in the bookmarks panel. Its samples then
   come up one at a time above the image: Shift+click (or Ctrl+click) saves the spot under the pointer and goes on to
@@ -175,6 +177,10 @@ second port, separate acquisition interpreter or Tiled sign-in is involved.
 - **Sample marks** are drawn at the stage position read with each camera frame, so they move with the image. They
   also follow the Huber if it is calibrated. **Move to now** moves only the piezo, so it warns if the Huber has moved
   since the sample was saved.
+- **Several proposals in one queue:** if the worker's `load_sample` has the `proposal` argument, each sample's data goes
+  to its own proposal: the plan switches before it moves. Every proposal is checked again before anything is queued,
+  and a sample without one is refused in such a batch. The last proposal stays active afterwards, and the plan preview
+  says so. With an older worker, samples of another proposal are refused until someone switches.
 - **Sample records** (`acquire/samples.py`) are the ones worker plans read (`smi_plans.SampleStore`, Redis db 2).
   Finch writes them directly, so samples can be edited while a scan runs. Each edit is one transaction and is refused
   if someone else changed the sample first. A queued scan names the version of its sample, so editing a sample after

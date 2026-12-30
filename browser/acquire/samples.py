@@ -137,6 +137,7 @@ class Import(Spec):
     headers: list[str] = Field(max_length=100)
     rows: list[list] = Field(max_length=SAMPLES_AT_ONCE)
     roles: dict[Literal["name", "holder", "notes", "project", "proposal"], int]
+    skip: list[Text] = Field([], max_length=200)  # proposals whose rows are left out
     dry_run: bool = True
 
 
@@ -306,12 +307,12 @@ class SampleBook:
         self.publish()
 
     def proposals(self, ids):
-        """Each sample's own proposal, by its name; samples without one belong to whoever measures them."""
+        """The name and own proposal of each of these samples. Without one, a sample belongs to whoever measures it."""
         with self.lock:
             if time.monotonic() - self.read_at > 2:
                 self.load()
             found = [self.records.get("sample:" + i) for i in ids]
-        return {s["name"]: s["md"]["proposal"] for s in found if s and s["md"].get("proposal")}
+        return {s["id"]: (s["name"], s["md"].get("proposal")) for s in found if s}
 
     def edit(self, body, proposal=None):
         spec = EDITS.validate_python(body)
@@ -559,6 +560,8 @@ class SampleBook:
             raise ValueError("No sample names were found in that column")
         for row in rows:
             row.proposal = row.proposal or proposal
+        proposals = dict(Counter(r.proposal or "" for r in rows))
+        rows = [r for r in rows if r.proposal not in spec.skip]
         repeated = [name for (name, _), n in Counter((r.name, r.proposal) for r in rows).items() if n > 1]
         if repeated:
             raise ValueError("Each name can appear once. Repeated: " + ", ".join(repeated[:8]) + ("…" if repeated[8:] else ""))
@@ -587,7 +590,7 @@ class SampleBook:
                 what="new" if not old else "changed" if fields or joins else "same"))
         counts = Counter(p["what"] for p in plan)
         reply = dict(new=counts["new"], changed=counts["changed"], same=counts["same"], kept_holder=kept,
-                     proposals=dict(Counter(r.proposal or "" for r in rows)),
+                     proposals=proposals,
                      new_holders=list(added_holders), rows=[
                          {k: p[k] for k in ("name", "what", "fields")} for p in plan if p["what"] == "changed"][:200])
         if spec.dry_run:

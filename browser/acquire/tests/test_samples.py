@@ -209,7 +209,7 @@ def test_each_row_can_name_its_proposal(lab):
     found = {(s["name"], s["md"]["proposal"]): s for s in lab.book.read()["samples"]}
     a = found["A", "pass-2"]
     assert a["md"]["project_name"] == "p" and not a["md"].get("columns")
-    assert lab.book.proposals([a["id"]]) == {"A": "pass-2"}
+    assert lab.book.proposals([a["id"]]) == {a["id"]: ("A", "pass-2")}
     with pytest.raises(ValueError, match="already"):
         lab.book.edit(dict(op="edit", **lab.versions(a["id"])[0], name="A", proposal="3"))
     lab.book.edit(dict(op="edit", **lab.versions(a["id"])[0], name="A", proposal="4"))

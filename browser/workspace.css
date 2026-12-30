@@ -988,3 +988,7 @@ main:has(> .qserver-frame:not([hidden])) {
 .suggestion button { padding: 0 .45rem; }
 .likely-note { margin: 0; padding: .3rem .6rem; border-left: .4rem solid #ffd84d; }
 .other-proposal { color: #8a4600; }
+.proposal-check { max-height: 12rem; margin-bottom: .5rem; }
+.proposal-check li { padding: .25rem .6rem; border-left: .4rem solid #318344; background: white; margin-bottom: .2rem; }
+.proposal-check .closed { border-color: #ffd84d; }
+.proposal-check .missing { border-color: #b83c2e; }

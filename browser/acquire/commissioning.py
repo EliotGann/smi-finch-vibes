@@ -167,6 +167,9 @@ class Commissioning:
         names = dict(device_names(devices["devices_allowed"]))
         self.caps = dict(
             plans=sorted(plans["plans_allowed"]),
+            # Whether going to a sample can also make its proposal the active one.
+            switches=any(p.get("name") == "proposal"
+                         for p in (plans["plans_allowed"].get("load_sample") or {}).get("parameters", [])),
             devices=sorted(names),
             movable=[k for k in (*self.jogs, self.exposure, TOP_EXPOSURE, *SETPOINTS) if names.get(k)],
             setpoints=[k for k in SETPOINTS if names.get(k)],
