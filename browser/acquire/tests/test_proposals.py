@@ -32,8 +32,8 @@ class Api:
         return httpx.Response(200, json=dict(cycle="2026-3", commissioning_proposals=["444444"]))
 
 
-def check(api, *sessions, user="someone"):
-    access = ProposalAccess(lambda: user, httpx.MockTransport(api))
+def check(api, *sessions, user="someone", named=None):
+    access = ProposalAccess(lambda: (user, named), httpx.MockTransport(api))
     return asyncio.run(access.check(sessions)), access
 
 
@@ -50,6 +50,14 @@ def test_each_question_the_switch_asks():
 def test_staff_may_use_every_proposal_of_the_beamline(access):
     found, _ = check(Api(access), "pass-111111", "pass-444444")
     assert all(v["ok"] for v in found.values())
+
+
+def test_newer_logins_name_their_proposals():
+    staff = Api(dict(facility_all_access=["nsls2"]))
+    found, _ = check(staff, "pass-111111", "pass-444444", named=["pass-111111"])
+    assert found["pass-111111"]["ok"] and "login of its own" in found["pass-444444"]["reason"]
+    found, _ = check(staff, "pass-111111", named=[])
+    assert "Log in again" in found["pass-111111"]["reason"]
 
 
 def test_nobody_logged_in():
@@ -71,6 +79,6 @@ def test_answers_are_kept_for_a_while_and_per_login():
     asked = len(api.asked)
     asyncio.run(access.check(["pass-111111"]))
     assert len(api.asked) == asked
-    access.login = lambda: "other"
+    access.login = lambda: ("other", None)
     asyncio.run(access.check(["pass-111111"]))
     assert len(api.asked) > asked

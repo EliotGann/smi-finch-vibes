@@ -18,7 +18,7 @@ from redis.exceptions import RedisError
 from tornado.httpclient import HTTPClientError
 
 from . import overlays, planner
-from .beamline_status import StatusStore, beamline_status
+from .beamline_status import StatusStore, beamline_status, login_records
 from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, pose_key
 from .proposals import ProposalAccess
 from .queue_controls import QueueControls
@@ -105,7 +105,7 @@ class Acquisition:
             service.store = StatusStore()
             service.cleanup.callback(service.store.close)
             # The login that proposal_swap checks, from the RunEngine's own metadata.
-            service.access = ProposalAccess(lambda: service.store.read(0, "username")[0])
+            service.access = ProposalAccess(lambda: login_records(service.store, "username", "data_sessions_authorized"))
             service.controls = UserControls(backend, get, post)
             service.cleanup.callback(service.controls.cancel)
             backend.controls.chamber_active = service.chamber_active

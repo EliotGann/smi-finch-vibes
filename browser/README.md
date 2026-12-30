@@ -165,7 +165,8 @@ second port, separate acquisition interpreter or Tiled sign-in is involved.
   Yes or No. Any can be changed. The others are kept with each sample under their own name. Finch shows what will
   change before it saves. `proposal_id` files each sample under its proposal, after asking the
   facility API whether it exists, is for SMI, is valid this cycle and is open to the present login
-  (`acquire/proposals.py`, the same questions as `proposal_swap`). A proposal that does not exist cannot be imported;
+  (`acquire/proposals.py`, the same questions as `proposal_swap`), and, with nslsii 0.14, whether it was
+  named at login. A proposal that does not exist cannot be imported;
   the others can, with a warning. Importing again matches by name: it updates the details and leaves
   positions and present holders alone. Choose rows and put them on a holder.
   Moving a sample with a saved position to another holder clears that position and keeps it in the sample's history.

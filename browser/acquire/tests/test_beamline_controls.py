@@ -178,3 +178,14 @@ def test_top_camera_follows_the_smi_camera_or_the_file():
     assert top_camera(AppConfig.model_validate(other)) is None
     named = dict(other, top_camera={"camera_prefix": "top:"})
     assert top_camera(AppConfig.model_validate(named)).camera_prefix == "top:"
+
+
+def test_login_records_of_either_nslsii():
+    store = Store()
+    old = dict(store.values[0])
+    assert beamline_status.login_records(store, "data_session") == ["pass-1"]
+    store.values[0] = {**old, "smi-md-start_datetime": "2027", "smi-md-data_session": "pass-2"}
+    assert beamline_status.login_records(store, "data_session", "cycle") == ["pass-2", None]
+    # Logged out: the old records must not look like a login
+    store.values[0] = {**old, "smi-md-start_datetime": ""}
+    assert beamline_status.login_records(store, "data_session") == [None]

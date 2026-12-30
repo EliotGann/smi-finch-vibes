@@ -34,6 +34,15 @@ class StatusStore:
             client.close()
 
 
+LOGIN = "smi-md-"  # where nslsii 0.14 and later keep the RunEngine's metadata; before, there was no prefix
+
+
+def login_records(store, *names):
+    """The login and proposal of the worker, whichever nslsii it runs. The new records count if there are any."""
+    new = store.read(0, *(LOGIN + n for n in ("start_datetime", *names)))
+    return new[1:] if new[0] is not None else store.read(0, *names)
+
+
 def position(raw, opened, closed):
     return "open" if raw in opened else "closed" if raw in closed else "unknown"
 
@@ -58,7 +67,7 @@ def beamline_status(store):
     linkam = readbacks.read_numbers({name: BOOK.get(f"linkam_{name}") for name in LINKAM})
     chamber, busy = store.read(3, "swaxsstatus:chamber", "swaxsstatus:re_busy")
     # The RunEngine's own metadata, which every new run carries.
-    proposal, project, about, cycle = store.read(0, "data_session", "project_name", "proposal", "cycle")
+    proposal, project, about, cycle = login_records(store, "data_session", "project_name", "proposal", "cycle")
     about = about if isinstance(about, dict) else {}
     energy, pressure, fast = photon_energy(raw), pressure_torr(raw["pressure"]), number(raw["fast"])
     return dict(
