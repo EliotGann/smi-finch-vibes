@@ -326,7 +326,7 @@ class Workstation:
         if action in (
             'published-revisions', 'published-products', 'published-profile', 'products', 'frame-curves', 'frame-iq',
             'analysis-axes', 'analyze', 'calibrate', 'metadata', 'live', 'baseline',
-            'scalars', 'dynamic-mask', 'mask', 'mask-edit', 'profile', 'profile-stack',
+            'scalars', 'thumb', 'dynamic-mask', 'mask', 'mask-edit', 'profile', 'profile-stack',
             'profile-stack-page', 'profile-stack-download', 'roi-frame', 'roi-stack-histogram', 'frame', 'roi', 'save-rois',
         ):
             return self.run_action(action, data)
@@ -564,8 +564,9 @@ class Workstation:
                     cat, filters, max_uids=max(1, min(32, int(data["limit"])))
                 )
             page = max(0, int(data.get("page", 0)))
-            rows = catalog.page(cat, filters, offset=page * PAGESIZE, limit=PAGESIZE)
-            return dict(rows=rows, more=len(rows) == PAGESIZE)
+            size = max(1, min(300, int(data.get("size", PAGESIZE))))  # the overview reads big pages: 300 rows take 0.5 s
+            rows = catalog.page(cat, filters, offset=page * size, limit=size)
+            return dict(rows=rows, more=len(rows) == size)
 
     def batch_action(self, action, data):
         uids = selected_uids(data)
@@ -884,6 +885,9 @@ class Workstation:
                         file.close()
 
             return self.start('Stack line profile', stack_profiles)
+        if action == "thumb":
+            n, read = sci.reader(run, uid, stream, field, node=browse.detector(stream, field))
+            return sci.thumbnail(read(0))
         if action == "frame":
             n, read = sci.reader(
                 run,

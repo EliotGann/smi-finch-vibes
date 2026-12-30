@@ -43,7 +43,7 @@ export function size(row) {
 }
 
 // The end of a long name often tells two scans apart, so the middle goes.
-const shortName = (name) => (name.length > 36 ? `${name.slice(0, 20)}…${name.slice(-14)}` : name);
+export const shortName = (name) => (name.length > 36 ? `${name.slice(0, 20)}…${name.slice(-14)}` : name);
 
 export function ScanRow({ row, ...button }) {
   const failed = !['success', '?', undefined, 'no-run'].includes(row.exit_status);

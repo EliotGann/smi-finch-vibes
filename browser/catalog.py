@@ -18,8 +18,9 @@ from smi_browser import _tiled as tb, nsls2api
 
 COMMISSIONING = "commissioning"
 FIELDS = "{start: {%s}, stop: {exit_status: stop.exit_status, num_events: stop.num_events}}" % ", ".join(
-    f"{k}: start.{k}" for k in ("uid", "scan_id", "time", "plan_name", "sample_name", "sample", "Sample",
-                                "data_session", "institution", "proposal_id", "detectors"))
+    [f"{k}: start.{k}" for k in ("uid", "scan_id", "time", "plan_name", "sample_name", "sample", "Sample",
+                                 "data_session", "institution", "proposal_id", "detectors", "motors", "num_points")]
+    + ["energy_ev: start.beamline_attenuators.energy_eV"])
 
 
 def special(cat, filters):
@@ -48,7 +49,9 @@ def page(cat, filters, offset, limit):
     for item in reply.json()["data"]:
         found = item["attributes"]["metadata"]["selected"]
         kept = {part: {k: v for k, v in (found.get(part) or {}).items() if v is not None} for part in ("start", "stop")}
-        rows.append(tb._summary_from_rest_item({"id": item["id"], "attributes": {"metadata": kept}}))
+        row = tb._summary_from_rest_item({"id": item["id"], "attributes": {"metadata": kept}})
+        start = kept["start"]
+        rows.append(dict(row, motors=start.get("motors") or [], num_points=start.get("num_points"), energy_ev=start.get("energy_ev")))
     return rows
 
 

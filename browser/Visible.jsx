@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 // Children are made, and so their data asked for, only when this place comes near the screen. They then stay.
-export default function Visible({ first = false, onSeen, children }) {
+export default function Visible({ first = false, onSeen, fallback, children }) {
   const [seen, setSeen] = useState(first || !window.IntersectionObserver), node = useRef(null);
   useEffect(() => {
     if (seen) return onSeen?.();
@@ -9,5 +9,5 @@ export default function Visible({ first = false, onSeen, children }) {
     watch.observe(node.current);
     return () => watch.disconnect();
   }, [seen]);
-  return seen ? children : <div ref={node} className="detector-plot not-loaded"><p>Loads when you scroll here.</p></div>;
+  return seen ? children : <div ref={node} className={fallback ? undefined : 'detector-plot not-loaded'}>{fallback || <p>Loads when you scroll here.</p>}</div>;
 }
