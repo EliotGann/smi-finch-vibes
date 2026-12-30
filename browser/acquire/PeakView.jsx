@@ -71,7 +71,7 @@ export default function PeakView({ info, error, name, unit, now, whyMove, whySca
       disabled={c.value == null || !!c.why} title={c.why || undefined} onClick={() => setTarget({ ...c, value: round(c.value) })}>
       <svg width="8" height="1.1em" aria-hidden="true"><line x1="4" x2="4" y1="0" y2="100%" stroke={LINES[c.key][0]} strokeDasharray={LINES[c.key][1]} strokeWidth="3" /></svg>
       {c.label} {c.value != null && !c.why && <span>{show(c.value, span)}</span>}</button>)}</div>
-    <PeakPlot {...{ shown, marks: marks.filter((c) => !c.why), now, target, unit }} pick={(value) => setTarget({ key: 'click', of: 'this position', value: round(value) })} />
+    <PeakPlot key={shown.uid} {...{ shown, marks: marks.filter((c) => !c.why), now, target, unit }} pick={(value) => setTarget({ key: 'click', of: 'this position', value: round(value) })} />
     <Legend keys={[['cen', shown.kind === 'edge' ? 'edge' : 'centre'], ['peak', 'peak'], ['com', 'centre of mass'], ['left_base', 'left and right edge'],
       ['now', 'where it is now'], ['target', 'chosen']]} />
     <p>{shown.kind === 'edge' ? 'An edge' : 'A peak'}{shown.fwhm != null && `, width ${show(shown.fwhm, span)} ${unit}`}{shown.cen_err != null && `, ±${+shown.cen_err.toPrecision(1)}`}. {fitted}

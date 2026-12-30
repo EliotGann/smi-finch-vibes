@@ -63,13 +63,13 @@ class UserControls:
         if action == "open":
             if body.get("confirmed") is not True:
                 raise Refused("Confirm first that the YAG is in, or that the beamline is safe for the direct beam")
-            return await self.report(self._simple("direct_beam_open", "The fast shutter is open", confirmed=True, by="finch"))
+            return dict(message=await self._simple("direct_beam_open", "The fast shutter is open", confirmed=True, by="finch"))
         if action == "renew":
-            return await self.report(self._simple("direct_beam_renew", "30 more minutes"))
+            return dict(message=await self._simple("direct_beam_renew", "30 more minutes"))
         if action == "clear":  # after somebody looked at the shutter, when its readback is dead
-            return await self.report(self._simple("direct_beam_clear", "The direct beam mode has ended", seen_closed=True))
+            return dict(message=await self._simple("direct_beam_clear", "The direct beam mode has ended", seen_closed=True))
         if action == "close":
-            return await self.report(self._simple("direct_beam_close", "The fast shutter is closed"))
+            return dict(message=await self._simple("direct_beam_close", "The fast shutter is closed"))
         raise Refused("Unknown direct beam action")
 
     async def _open(self):

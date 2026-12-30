@@ -24,3 +24,10 @@ def test_an_item_from_elsewhere_never_breaks_the_list():
                  dict(name="acquire_from_spec", args=[dict(axes=[dict(type="time")])]), dict(name=None), {}):
         found = describe(item)
         assert found["what"] and not found["data"]
+
+
+def test_scans_of_angles_and_slits_have_their_own_units():
+    def what(motor, **md):
+        return describe(dict(name="rel_scan", args=[["pin_diode"], motor, -0.25, 0.25], kwargs=dict(num=21, md=md)))["what"]
+    assert what("sample_piezo_th", purpose="alignment") == "Pin diode · scan of the fine stage angle, 21 points over 0.5 °"
+    assert what("cslit.h") == "Pin diode · scan of cslit.h, 21 points over 0.5"

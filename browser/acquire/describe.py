@@ -2,7 +2,10 @@
 
 import math
 
-DETECTORS = {"pil2M": "SAXS", "pil900KW": "WAXS"}
+DETECTORS = {"pil2M": "SAXS", "pil900KW": "WAXS", "pin_diode": "Pin diode", "xbpm2": "Beam monitor 2", "xbpm3": "Beam monitor 3"}
+AXES = {**{f"sample_piezo_{a}": (a.upper(), "µm") for a in "xyz"}, "sample_piezo_th": ("the fine stage angle", "°"), "sample_piezo_chi": ("the fine stage tilt", "°"),
+        **{f"stage_{a}": (f"the coarse stage {a.upper()}", "mm") for a in "xyz"}, "stage_theta": ("the coarse stage angle", "°"),
+        "stage_chi": ("the coarse stage tilt", "°"), "stage_phi": ("the coarse stage rotation", "°")}
 MOVES = {"waxs": "WAXS arc", "energy": "energy", "attenuation": "attenuation", "oav_acquire_time": "camera exposure",
          "oav2_acquire_time": "camera exposure"}
 SIMPLE = {"shopen": "Open the shutter", "shclose": "Close the shutter", "start_pump": "Pump the chamber", "start_vent": "Vent the chamber",
@@ -64,10 +67,15 @@ def words(item):
     if name in SIMPLE:
         return dict(what=SIMPLE[name])
     md = kwargs.get("md") or {}
-    if name in ("scan", "rel_scan", "grid_scan", "rel_grid_scan") and str(args[1]).startswith("sample_piezo_"):
-        axis = str(args[1])[-1].upper()
-        points = args[4] * args[8] if "grid" in name else kwargs["num"]
-        size = f"{args[8]} × {args[4]} spots" if "grid" in name else f"{points} spots along {axis}, {args[3] - args[2]:g} µm"
+    if name in ("scan", "rel_scan") and "num" in kwargs and isinstance(args[1], str):
+        motor, points = args[1], kwargs["num"]
+        axis, unit = AXES.get(motor) or (motor.replace("_", " "), "")
+        size = f"{points} spots along {axis}, {args[3] - args[2]:g} {unit}".rstrip()
+        if md.get("purpose") == "alignment" or motor not in AXES or "°" in unit:
+            size = f"scan of {axis}, {points} points over {args[3] - args[2]:g} {unit}".rstrip()
+        return dict(sample=md.get("sample_name"), sample_id=md.get("sample_id"), data=True, points=points, what=f"{detectors(args[0])} · {size}")
+    if name in ("grid_scan", "rel_grid_scan") and str(args[1]).startswith("sample_piezo_"):
+        points, size = args[4] * args[8], f"{args[8]} × {args[4]} spots"
         return dict(sample=md.get("sample_name"), sample_id=md.get("sample_id"), data=True, points=points, what=f"{detectors(args[0])} · {size}")
     if args and isinstance(args[0], list):
         return dict(sample=md.get("sample_name"), sample_id=md.get("sample_id"), data=True, what=f"{detectors(args[0])} · {name.replace('_', ' ')}")

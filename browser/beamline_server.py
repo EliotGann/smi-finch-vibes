@@ -11,6 +11,7 @@ import httpx
 
 from acquire.service import Acquisition, acquire_error
 from acquire import planner
+from acquire.beamline_status import direct_beam
 import qserver
 from server import ROOT, create_app, public_error, selected_uids, serve, started
 
@@ -121,6 +122,9 @@ def application(password, ws=None):
         if operation == 'closeEnvironment' and service is not None and service.store is not None:
             if (service.store.chamber() or {}).get('state') in ('pumping', 'venting'):
                 raise HTTPException(409, 'The chamber is pumping or venting. Closing the worker would end that sequence.')
+        if operation in ('startQueue', 'executeQueueItem', 'resumeRE', 'closeEnvironment') and service is not None and service.store is not None:
+            if direct_beam(service.store):
+                raise HTTPException(409, 'The fast shutter is held open by hand. Close it first.')
         result = qserver.forward(app.state.queue_client, operation, data)
         return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
