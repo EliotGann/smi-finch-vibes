@@ -83,6 +83,7 @@ def test_raw_detector_to_result(monkeypatch, tmp_path, geometry):
         )
         reference = reduce_smi_gi(uid, **settings)
     ws = Workstation()
+    ws.user = lambda: "offline-operator"
     ws.catalog = {uid: run}
     with TestClient(application("fixture", ws)) as client:
 

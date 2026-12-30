@@ -1,0 +1,85 @@
+import React from 'react';
+
+// Names often keep the template of the file name, as in AGB_{energy_energy:.2f}eV_wa{waxs_arc:04.1f}_sdd{pil2M_motor_z:.1f}mm.
+export function plainName(name) {
+  const text = String(name ?? '');
+  const plain = text.replace(/[A-Za-z]*\{[^}]*\}[A-Za-z°%]*/g, '').replace(/[_\s-]{2,}/g, '_').replace(/^[_\s-]+|[_\s-]+$/g, '');
+  return plain || (text.startsWith('{') ? 'no name' : text || 'no name');
+}
+
+const NAMES = { pil2M: 'SAXS', pil900KW: 'WAXS' };
+// The detectors by what they measure; other recorded signals only matter when there is neither.
+export function measured(detectors) {
+  const list = String(detectors || '').split(', ').filter((d) => d && d !== '?');
+  const known = list.filter((d) => NAMES[d]).map((d) => NAMES[d]);
+  return known.length ? known.join(' + ') : list[0] || '';
+}
+
+const thisYear = String(new Date().getFullYear());
+export function when(time) {
+  const [, year, month, day, clock] = String(time || '').match(/^(\d{4})-(\d\d)-(\d\d) (\d\d:\d\d)/) || [];
+  if (!year) return '';
+  const name = new Date(+year, +month - 1, +day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return `${name}${year === thisYear ? '' : ` ${year}`}, ${clock}`;
+}
+
+export function size(row) {
+  const n = row.n_steps;
+  if (!row.exit_status || row.exit_status === '?') return 'not finished';
+  return n === 1 ? '1 point' : Number.isFinite(n) ? `${n} points` : 'no data';
+}
+
+export function ScanRow({ row, ...button }) {
+  const failed = !['success', '?', undefined, 'no-run'].includes(row.exit_status);
+  return <button className="scan" title={[`#${row.scan_id}`, row.sample_name, row.plan_name, row.exit_status, row.data_session, row.detectors, row.time, row.uid].filter(Boolean).join('\n')} {...button}>
+    <span className="scan-name">{plainName(row.sample_name)}</span>
+    <b>#{row.scan_id}</b>
+    <small>{[when(row.time), row.plan_name, measured(row.detectors)].filter(Boolean).join(' · ')}</small>
+    <small className={failed ? 'failed' : ''}>{failed ? `${row.exit_status === 'abort' ? 'stopped' : 'failed'}, ` : ''}{size(row)}</small>
+  </button>;
+}
+
+const day = (offset) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + offset); return d.getTime() / 1000; };
+const PERIODS = { today: () => [day(0)], yesterday: () => [day(-1), day(0)], 'last 7 days': () => [day(-6)], 'last 30 days': () => [day(-29)] };
+
+// Detector and date. Each choice is an ordinary search filter, so it shows and is removed with the others.
+export function QuickFilters({ filters, change }) {
+  const detector = filters.find((f) => f[1] === 'detectors')?.[2] || '';
+  const since = filters.find((f) => f[0] === 'since')?.[2], before = filters.find((f) => f[0] === 'before')?.[2];
+  const period = Object.keys(PERIODS).find((p) => String(PERIODS[p]()) === String([since, before].filter(Boolean)));
+  const others = (key) => filters.filter((f) => f[1] !== key);
+  const span = ([from, to]) => change([...others('time'), ['since', 'time', String(from)], ...(to ? [['before', 'time', String(to)]] : [])]);
+  return <div className="quick-filters">
+    <label>Detector <select value={detector} onChange={(e) => change([...others('detectors'), ...(e.target.value ? [['contains', 'detectors', e.target.value]] : [])])}>
+      <option value="">Any</option><option value="pil2M">SAXS</option><option value="pil900KW">WAXS</option></select></label>
+    <label>Taken <select value={since ? period || 'day' : ''} onChange={(e) => (e.target.value === 'day' ? span([day(0), day(1)]) : e.target.value ? span(PERIODS[e.target.value]()) : change(others('time')))}>
+      <option value="">Any day</option>{Object.keys(PERIODS).map((p) => <option key={p}>{p}</option>)}<option value="day">on one day…</option></select></label>
+    {since && !period && <input type="date" aria-label="Day" value={new Date(since * 1000).toLocaleDateString('en-CA')} onChange={(e) => {
+      if (!e.target.value) return;
+      const start = new Date(`${e.target.value}T00:00`), end = new Date(start);
+      end.setDate(end.getDate() + 1);
+      span([start / 1000, end / 1000]);
+    }} />}
+  </div>;
+}
+
+export function filterText([type, key, value]) {
+  if (type === 'since') return `from ${new Date(value * 1000).toLocaleDateString()}`;
+  if (type === 'before') return `before ${new Date(value * 1000).toLocaleDateString()}`;
+  if (type === 'scan') return `scan #${value}`;
+  if (key === 'detectors') return NAMES[value] || value;
+  return `${{ anywhere: 'text', data_session: 'proposal', project_name: 'project', cycle: 'cycle' }[type === 'anywhere' ? type : key] || key}: ${value}`;
+}
+
+// What is selected, whatever the list shows now: scans of two searches or cycles can be compared.
+export function SelectedScans({ uids, known, select, children }) {
+  return <div className="selected-scans" aria-label="Selected scans">
+    {uids.map((uid) => {
+      const row = known.get(uid);
+      return <span key={uid} title={uid}>{row ? <><b>#{row.scan_id}</b> {plainName(row.sample_name)}</> : uid.slice(0, 8)}
+        <button aria-label={`Unselect ${row?.scan_id ?? uid}`} onClick={() => select(uids.filter((u) => u !== uid))}>×</button></span>;
+    })}
+    {uids.length > 1 && <button onClick={() => select([])}>Unselect all</button>}
+    {children}
+  </div>;
+}

@@ -18,6 +18,7 @@ import { DerivedLogbook } from './logbook';
 import { findKey, onRequest, onUnlock, shareUnlock, openRun, openWindow, role, setShowing, showSample } from './windows';
 import ReadingLogin from './ReadingLogin';
 import ProposalPicker from './ProposalPicker';
+import { filterText, plainName, QuickFilters, ScanRow, SelectedScans } from './scans';
 import { useStaff } from './staff';
 import { CatalogActivity, ErrorText, request, Select, Table, Tree, useData, useLive } from './ui';
 import { Baselines, Collection, Explore, Export, TiledExport, Published, Primary, Process } from './analysis';
@@ -34,7 +35,7 @@ const pages = [
 ];
 const controls = BEAMLINE_BUILD ? [['Camera', Camera], ['Samples', FlaskConical], ['Environment', Thermometer], ['Experiment', Aperture], ['QueueServer', ListVideo]] : [];
 
-function Catalog({ search, setSearch, uids, select, locked, rev, session }) {
+function Catalog({ known, search, setSearch, uids, select, locked, rev, session }) {
   const user = session.result?.user;
   const cycles = useData('cycles', {});
   const [type, setType] = useState('anywhere'),
@@ -120,13 +121,16 @@ function Catalog({ search, setSearch, uids, select, locked, rev, session }) {
   function scope(key, value) {
     const levels = ['cycle', 'data_session', 'project_name'];
     const replaced = levels.slice(levels.indexOf(key));
-    const next = search.filters.filter((f) => !replaced.includes(f[1]));
+    // Another cycle keeps the proposal: comparing with last time is what people change it for.
+    const next = search.filters.filter((f) => !replaced.includes(f[1]) || (key === 'cycle' && f[1] === 'data_session'));
     if (key === 'cycle') sessionStorage.setItem('smi.cycle', value);
     if (key === 'data_session') remember(cycle, value);
+    if (key === 'cycle' && proposal) remember(value, proposal);
     filters(value ? [...next, ['exact', key, value]] : next);
   }
   function append(t, k, v) {
-    if (v.trim()) filters([...search.filters, [t, k, v.trim()]]);
+    const number = t === 'anywhere' && v.trim().match(/^#?(\d{4,8})$/)?.[1];
+    if (v.trim()) filters([...search.filters, number ? ['scan', 'scan_id', number] : [t, k, v.trim()]]);
   }
   const controls = (
     <fieldset disabled={locked}>
@@ -172,6 +176,7 @@ function Catalog({ search, setSearch, uids, select, locked, rev, session }) {
           </select>
         </label>
       </div>
+      <QuickFilters filters={search.filters} change={filters} />
       <ErrorText value={failure || cycles.error || props.error || projects.error} />
       <form
         onSubmit={(e) => {
@@ -198,7 +203,7 @@ function Catalog({ search, setSearch, uids, select, locked, rev, session }) {
         <input
           required
           aria-label="Search value"
-          placeholder="Search runs…"
+          placeholder="Sample name, scan number…"
           list="smi-values"
           value={value}
           onChange={(e) => setValue(e.target.value)}
@@ -243,11 +248,11 @@ function Catalog({ search, setSearch, uids, select, locked, rev, session }) {
                   : filters(search.filters.filter((_, j) => i !== j))
               }
             >
-              Remove {t === 'anywhere' ? 'text' : k}: {v} ×
+              Remove {filterText([t, k, v])} ×
             </button>
           ))}
-          <button onClick={() => filters(cycle ? [['exact', 'cycle', cycle]] : [])}>
-            Reset search within cycle
+          <button onClick={() => filters(search.filters.filter((f) => ['cycle', 'data_session'].includes(f[1])))}>
+            Clear the search, keep the proposal
           </button>
         </details>
       )}
@@ -293,6 +298,7 @@ function Catalog({ search, setSearch, uids, select, locked, rev, session }) {
       {search.ready && !session.loading && !slow && (
         <ScanResults
           key={JSON.stringify([search, user, rev])}
+          known={known}
           filters={search.filters}
           counted={Boolean(proposal)}
           widen={proposal && cycle ? widen : null}
@@ -305,8 +311,8 @@ function Catalog({ search, setSearch, uids, select, locked, rev, session }) {
   );
 }
 
-const rowHeight = 40;
-function ScanResults({ filters, counted, widen, uids, select, locked }) {
+const rowHeight = 52;
+function ScanResults({ known, filters, counted, widen, uids, select, locked }) {
   const [rows, setRows] = useState([]),
     [total, setTotal] = useState(null);
   const [loading, setLoading] = useState(true),
@@ -332,6 +338,7 @@ function ScanResults({ filters, counted, widen, uids, select, locked }) {
       const added = result.rows.filter((row) => {
         if (seen.current.has(row.uid)) return false;
         seen.current.add(row.uid);
+        known.set(row.uid, row);
         return true;
       });
       setRows((previous) => [...previous, ...added]);
@@ -461,27 +468,7 @@ function ScanResults({ filters, counted, widen, uids, select, locked }) {
                 select(uids.includes(r.uid) ? uids.filter((k) => k !== r.uid) : [...uids, r.uid])
               }
             />
-            <button
-              className="scan"
-              title={[
-                r.sample_name,
-                r.plan_name,
-                r.exit_status,
-                r.data_session,
-                r.detectors,
-                r.time,
-                r.uid,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-              disabled={locked}
-              aria-pressed={uids.includes(r.uid)}
-              onClick={() => select([r.uid])}
-            >
-              <b>#{r.scan_id}</b>
-              <span>{r.sample_name}</span>
-              <strong>{r.n_steps ?? '—'} pts</strong>
-            </button>
+            <ScanRow row={r} disabled={locked} aria-pressed={uids.includes(r.uid)} onClick={() => select([r.uid])} />
           </li>
         ))}
         <li
@@ -598,7 +585,7 @@ function SidePanel({ id, label, defaultPinned = false, hidden, summary, children
           sessionStorage.setItem(preference, drawer === 'pinned' ? 'no' : 'yes');
           setDrawer(drawer === 'pinned' ? null : 'pinned');
         }}>
-        <b>{drawer === 'pinned' ? 'Collapse' : 'Pin'} {label}</b>
+        <b>{drawer === 'pinned' ? 'Hide' : 'Show'} {label}</b>
         {summary}
       </button>
       <div id={id} className="side-panel" hidden={!drawer}>{children}</div>
@@ -629,9 +616,12 @@ function Workspace({ lock }) {
     transmission: '{}',
     grazing: '{}',
   });
+  const [known] = useState(() => new Map());
   const uid = uids[0];
   const session = useData('session', {}, sessionRev),
     meta = useData(uid ? 'metadata' : null, { uid }, revision);
+  if (meta.result && !known.has(uid)) // opened from elsewhere, so no list has shown it
+    known.set(uid, { uid, ...['scan_id', 'sample_name'].reduce((row, key) => ({ ...row, [key]: meta.result.metadata?.start?.[key] }), {}) });
   const streams = (meta.result?.streams || []).filter((s) => s !== 'baseline');
   const publications = useData(uid && session.result?.user ? 'published-revisions' : null, { uid }, revision);
   const stream = streams.includes(choice)
@@ -905,10 +895,8 @@ function Workspace({ lock }) {
             <Catalog
               session={session}
               search={search}
-              setSearch={(s) => {
-                setSearch(s);
-                select([]);
-              }}
+              known={known}
+              setSearch={setSearch}
               uids={uids}
               select={select}
               locked={live}
@@ -937,8 +925,8 @@ function Workspace({ lock }) {
                 onClick={() => changePage(view)}>{view}{view === 'Published reductions' && publications.result?.length > 0 && ` (${publications.result.length})`}</button>)}
             </nav>}
           {!control && page !== 'Derived logbook' && uid && (
-            <p>
-              {uid} · {uids.length} selected{' '}
+            <div className="scan-heading">
+              <SelectedScans uids={uids} known={known} select={select} />
               {BEAMLINE_BUILD && sampleId && <button onClick={() => showSample(sampleId)}>Show sample in Control</button>}
               {(needs || page === 'Export') && streams.length > 0 && (
                 <Select
@@ -951,7 +939,7 @@ function Workspace({ lock }) {
                   }}
                 />
               )}
-            </p>
+            </div>
           )}
           {page === 'Derived logbook' ? (
             <DerivedLogbook key={sessionRev} revision={revision} />

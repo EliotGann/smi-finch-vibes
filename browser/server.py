@@ -498,17 +498,17 @@ class Workstation:
             filters = data.get("filters", [])
             if len(filters) > 24 or any(
                 len(f) != 3
-                or f[0] not in ("like", "exact", "contains", "anywhere")
+                or f[0] not in ("like", "exact", "contains", "anywhere", "scan", "since", "before")
                 or not all(isinstance(v, str) for v in f)
                 for f in filters
             ):
                 raise ValueError("Invalid search filters")
-            filters = self.narrow(filters)
+            cat, filters = catalog.special(self.cat(), self.narrow(filters))
             if action == "count":
-                return sci.tb.count_fast(self.cat(), filters)
+                return sci.tb.count_fast(cat, filters)
             if action == "suggest":
                 values = sci.tb.distinct_values(
-                    self.cat(),
+                    cat,
                     key=sci.key(data["field"]),
                     unified_filters=filters,
                     counts=True,
@@ -518,10 +518,10 @@ class Workstation:
                 return values
             if action == "matches":
                 return sci.tb.fetch_uids_fast(
-                    self.cat(), filters, max_uids=max(1, min(32, int(data["limit"])))
+                    cat, filters, max_uids=max(1, min(32, int(data["limit"])))
                 )
             page = max(0, int(data.get("page", 0)))
-            rows = catalog.page(self.cat(), filters, offset=page * PAGESIZE, limit=PAGESIZE)
+            rows = catalog.page(cat, filters, offset=page * PAGESIZE, limit=PAGESIZE)
             return dict(rows=rows, more=len(rows) == PAGESIZE)
 
     def batch_action(self, action, data):
@@ -558,6 +558,8 @@ class Workstation:
                 )
             self.preview = None
         if action == "reduce":
+            if not self.user():  # it would wait for a terminal login that nobody sees, and could not be cancelled
+                raise ValueError("Log in to read data (top right) before processing")
 
             def reduce_all(progress):
                 done, failures, skipped = [], {}, []

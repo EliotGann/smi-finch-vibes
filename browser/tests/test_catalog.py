@@ -157,3 +157,16 @@ def test_log_out_forgets_the_user_at_once(monkeypatch):
     ws.dispatch("logout", {})
     asking[0].join(5)
     assert ws.user() is None
+
+
+def test_filters_on_numbers():
+    asked = []
+
+    class Catalog:
+        def search(self, query):
+            asked.append(query)
+            return self
+
+    _, rest = catalog.special(Catalog(), [eq("cycle", "2026-3"), ["scan", "scan_id", "1169706"], ["since", "time", "100"], ["before", "time", "200.5"]])
+    assert rest == [eq("cycle", "2026-3")]
+    assert [(q.key, q.value) for q in asked] == [("scan_id", 1169706), ("time", 100.0), ("time", 200.5)]

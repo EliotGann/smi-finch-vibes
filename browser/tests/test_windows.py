@@ -494,7 +494,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             firefox("SwitchToWindow", {"handle": control})
             in_queue(f"{opener}.click()")
             firefox("SwitchToWindow", {"handle": analysis})
-            until(lambda: shows("fixture-b · 1 selected"))
+            until(lambda: js("return document.querySelector('.selected-scans > span')?.title") == "fixture-b")
 
             # From a sample to its scans, and from a scan back to its sample.
             firefox("SwitchToWindow", {"handle": control})
@@ -505,7 +505,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             shot("bookmark")
             js("document.querySelector('.sample-runs button').click()")
             firefox("SwitchToWindow", {"handle": analysis})
-            until(lambda: shows("fixture-a · 1 selected"))
+            until(lambda: js("return document.querySelector('.selected-scans > span')?.title") == "fixture-a")
             shot("analysis")
             # Measure the samples on the holder with an arc series.
             firefox("SwitchToWindow", {"handle": control})
@@ -563,7 +563,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             until(lambda: js("return document.querySelectorAll('.sample-runs li').length === 1"))
             js("document.querySelector('.sample-runs button').click()")
             firefox("SwitchToWindow", {"handle": analysis})
-            until(lambda: shows("fixture-a · 1 selected"))
+            until(lambda: js("return document.querySelector('.selected-scans > span')?.title") == "fixture-a")
             firefox("SwitchToWindow", {"handle": control})
             assert shows("Cameras and sample position")
         except BaseException:

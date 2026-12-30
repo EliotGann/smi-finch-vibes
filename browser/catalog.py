@@ -22,6 +22,21 @@ FIELDS = "{start: {%s}, stop: {exit_status: stop.exit_status, num_events: stop.n
                                 "data_session", "institution", "proposal_id", "detectors"))
 
 
+def special(cat, filters):
+    """Apply the filters on numbers, which the shared helpers would search as text, and return the others."""
+    from tiled.queries import Comparison, Eq
+
+    rest = []
+    for kind, key, value in filters:
+        if kind == "scan":
+            cat = cat.search(Eq("scan_id", int(value)))
+        elif kind in ("since", "before"):
+            cat = cat.search(Comparison("ge" if kind == "since" else "lt", "time", float(value)))
+        else:
+            rest.append([kind, key, value])
+    return cat, rest
+
+
 def page(cat, filters, offset, limit):
     """Newest first. Without a total, which would cost far more than the rows."""
     node = tb._apply_filters(cat, filters)

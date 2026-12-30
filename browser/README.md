@@ -265,7 +265,8 @@ to start again at the newest entries.
    older cycle asks for a proposal first, because Tiled needs up to a minute to go through a whole cycle
    (`catalog.py` has the measurements). Commissioning proposals show all their scans, which carry no real cycle.
    Without the facility API, as at home, type a proposal number; the list then comes from Tiled, later. **Search**
-   refines that scope; **Find in loaded scans** filters the results already fetched. Scroll near the bottom for another 25 scans, or use **Load more scans**.
+   refines that scope by name or scan number, and **Detector** and **Taken** by what and when. The selection stays while you search,
+   so scans of two cycles can be compared; **Find in loaded scans** filters the results already fetched. Scroll near the bottom for another 25 scans, or use **Load more scans**.
    **Select newest matching scans** takes a bounded selection across pages.
    Click a scan to select it; check additional scans for comparison. On analysis
    pages, use **Collapse scans** to reclaim the column, hover to preview it, or use **Pin scans** to keep it beside the current analysis tool.
