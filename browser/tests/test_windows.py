@@ -446,7 +446,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             until(lambda: shows("Shutter open"))
             assert beamline.posted[-1] == "shutter_open_now"
             beamline.running = True
-            until(lambda: shows("Stop now…"))  # the queue bar has seen it
+            until(lambda: js("return !!document.querySelector('.queue-bar.running')"))  # the queue bar has seen it
             press("Close shutter")
             until(lambda: shows("After this step, and pause the scan"))
             assert beamline.posted[-1] == "shutter_open_now"

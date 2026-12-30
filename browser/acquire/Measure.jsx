@@ -88,7 +88,7 @@ export default function Measure({ state, bookmarks, request }) {
       <legend>Samples</legend>
       <label className="choice"><input type="radio" checked={!here} onChange={() => setHere(false)} /> {chosen.length === 1 ? '1 sample' : `${chosen.length} samples`} from the list</label>
       {!here && <>
-        {(chosen.length !== onHolder.length || strays) && <button type="button" className={strays || !chosen.length ? 'primary' : ''} disabled={!onHolder.length} onClick={() => setMarked(onHolder)}>
+        {<button type="button" className={strays || !chosen.length ? 'primary' : ''} disabled={!onHolder.length || (chosen.length === onHolder.length && !strays)} onClick={() => setMarked(onHolder)}>
           {strays ? 'Use instead' : 'Choose'} all {onHolder.length} placed on {stage || 'the holder on the stage'}</button>}
         {!onHolder.length && <small>{!stage ? 'First say which holder is on the stage: open Samples, then the holder.' : `No sample on ${stage} has a position yet. Place them on the Camera page.`}</small>}
         {chosen.length > 0 && <ol className="measure-samples">{chosen.map(s => <li key={s.id} className={s.holder_id === mounted ? '' : 'stray'}>{s.name}{s.holder_id !== mounted && ` (on ${s.holder || 'no holder'})`}

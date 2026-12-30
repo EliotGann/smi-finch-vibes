@@ -35,24 +35,30 @@ export default function QueueBar({ state, status, navigate }) {
   const dim = status && (!(status.ring_current > 1) ? 'There is no beam in the ring, so images taken now are empty.'
     : status.shutters?.photon === 'closed' ? 'The photon shutter is closed, so images taken now are empty. It opens on the Camera page.' : '');
   const dark = running?.data && !paused && dim;
-  return <div className={`queue-bar ${paused ? 'paused' : running ? 'running' : state.count ? 'waiting' : ''}`} role="group" aria-label="Queue">
+  const between = !running && ['executing_queue', 'starting_queue'].includes(state.manager);
+  const active = running || between, waits = !active && state.count > 0, last = state.history?.find((i) => i.data);
+  const beamOn = status?.shutters?.photon === 'open' && ' The photon shutter is open.';
+  // Four places that never move: a press must not land on another button because the text or the scan changed.
+  return <div className={`queue-bar ${paused ? 'paused' : active ? 'running' : waits ? 'waiting' : ''}`} role="group" aria-label="Queue">
+    <div className="queue-buttons">
+      {paused ? <button className="primary" disabled={!can('resume')} onClick={() => send('resume', dim && `Continue without beam?\n\n${dim}`)}>Continue</button>
+        : active ? state.pause_pending ? <button disabled={!can('pause-immediate')} onClick={() => send('pause-immediate')}>Pause at once</button>
+          : <button disabled={!can('pause-deferred')} onClick={() => send('pause-deferred')}>Pause</button>
+          : <button className={waits ? 'primary' : ''} disabled={!can('start')} onClick={() => send('start',
+            `Start the queue now?\n\n${more}${waiting[0] ? `\nFirst: ${itemText(waiting[0])}` : ''}\n\nNew data goes to ${status?.proposal || 'an unknown proposal'}.`)}>Start</button>}
+      {state.stop_pending ? <button disabled={!can('cancel-stop')} onClick={() => send('cancel-stop')}>Carry on instead</button>
+        : <button disabled={!can('stop-after')} onClick={() => send('stop-after')}>Stop after this</button>}
+      <button className="risky" disabled={!can('stop-plan')} onClick={() => send('stop-plan',
+        `Stop now?\n\n${name}\n\nImages taken so far are kept.${state.count ? ` What is waiting (${more}) stays in the queue and does not start by itself.` : ''}`)}>Stop now…</button>
+      <button onClick={() => navigate('QueueServer')}>Show the queue</button>
+    </div>
     {!state.connected ? <span>No connection to the queue.</span> : state.worker_open === false ? <span>The queue cannot run now. Ask beamline staff to open the worker.</span>
-      : running ? <>
-        <strong>{paused ? 'Paused' : 'Running'}</strong> <span className="queue-now" title={name}>{name}</span>
-        <span>{[running.points > 1 && `${running.points} images`, running.seconds > 0 && duration(running.seconds), more && `then ${more}`].filter(Boolean).join(' · ')}</span>
-        {paused ? <button className="primary" disabled={!can('resume')} onClick={() => send('resume', dim && `Continue without beam?\n\n${dim}`)}>Continue</button>
-          : state.pause_pending ? <><em>Pausing after this image…</em><button disabled={!can('pause-immediate')} onClick={() => send('pause-immediate')}>Pause at once</button></>
-            : <button disabled={!can('pause-deferred')} onClick={() => send('pause-deferred')}>Pause</button>}
-        {state.count > 0 && (state.stop_pending ? <><em>The queue stops after this.</em><button disabled={!can('cancel-stop')} onClick={() => send('cancel-stop')}>Carry on instead</button></>
-          : !paused && <button disabled={!can('stop-after')} onClick={() => send('stop-after')}>Stop after this</button>)}
-        <button className="risky" disabled={!can('stop-plan')} onClick={() => send('stop-plan',
-          `Stop now?\n\n${name}\n\nImages taken so far are kept.${state.count ? ` What is waiting (${more}) stays in the queue and does not start by itself.` : ''}`)}>Stop now…</button>
-      </> : state.count > 0 ? <>
-        <strong>{state.autostart ? 'Starting' : 'Not started'}</strong> <span className="queue-now">{more}{waiting[0] && ` · first ${itemText(waiting[0])}`}</span>
-        <button className="primary" disabled={!can('start')} onClick={() => send('start',
-          `Start the queue now?\n\n${more}${waiting[0] ? `\nFirst: ${itemText(waiting[0])}` : ''}\n\nNew data goes to ${status?.proposal || 'an unknown proposal'}.`)}>Start</button>
-      </> : <span>Nothing is running or waiting.{status?.shutters?.photon === 'open' && ' The photon shutter is open.'}</span>}
-    {(state.count > 0 || running) && <button onClick={() => navigate('QueueServer')}>Show the queue</button>}
+      : active ? <>
+        <strong>{paused ? 'Paused' : 'Running'}</strong> <span className="queue-now" title={name}>{name || 'going to the next step'}</span>
+        <span>{[running?.points > 1 && `${running.points} images`, running?.seconds > 0 && duration(running.seconds), more && `then ${more}`].filter(Boolean).join(' · ')}</span>
+        {paused ? beamOn && <strong>{beamOn}</strong> : state.pause_pending ? <em>Pausing after this image…</em> : state.stop_pending && <em>The queue stops after this.</em>}
+      </> : waits ? <><strong>{state.autostart ? 'Starting' : 'Not running'}</strong> <span className="queue-now">{more}{waiting[0] && ` · next ${itemText(waiting[0])}`}</span>{beamOn && <strong>{beamOn}</strong>}</>
+        : <span>Nothing is running or waiting.{beamOn}{last && ` Last: ${itemText(last)}, ${last.outcome === 'completed' ? 'done' : `ended with “${last.outcome}”`}${last.finished ? ` at ${new Date(last.finished * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}${last.scan_ids?.length ? `, scan ${last.scan_ids[0]}` : ''}.`}</span>}
     {(notice || dark) && <span role="alert">{notice || dark}</span>}
   </div>;
 }

@@ -523,7 +523,8 @@ export function QueuePanel({ state, staff }) {
 export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff, openRun }) {
   const [state, error] = usePoll('state', 1000);
   const catalog = useBookmarks(request);
-  const [selectedId, select] = useState(null), [marked, setMarked] = useState([]);
+  const [selectedId, select] = useState(null), [marked, setMarked] = useState(() => JSON.parse(sessionStorage.getItem('smi.marked') || '[]').map(id => ({ id })));
+  useEffect(() => sessionStorage.setItem('smi.marked', JSON.stringify(marked.map(m => m.id))), [marked]);
   const selected = catalog.samples?.find(s => s.id === selectedId) || null;
   const [draftSample, setDraftSample] = useState(null), [receipt, setReceipt] = useState('');
   const queueFrame = useRef(null);

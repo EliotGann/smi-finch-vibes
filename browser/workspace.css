@@ -1106,3 +1106,5 @@ select, textarea { font: inherit; font-size: .92em; }
 .iq-compare .actions { gap: .4rem 1.2rem; margin: .5rem 0; }
 .catalog .scan:hover:not([aria-pressed=true]) { background: #e8f1f5; color: #105c78; }
 .catalog .scan:hover:not([aria-pressed=true]) .failed { color: #a3341c; }
+.queue-buttons { display: grid; grid-template-columns: 8.5rem 9.5rem 7rem 9.5rem; gap: .4rem; }
+.queue-buttons button { padding-inline: .2rem; white-space: nowrap; }
