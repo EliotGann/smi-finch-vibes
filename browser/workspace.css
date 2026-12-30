@@ -1009,6 +1009,7 @@ main:has(> .qserver-frame:not([hidden])) {
 .login-named li > small, .proposal-more { flex-basis: 100%; }
 .saf { color: #8a4600; }
 .saf.ok { color: #318344; }
+.login-panel .saf-reminder { padding: .4rem .6rem; border-left: .4rem solid #e0a100; background: #fff8e1; color: #263b45; }
 .login-picked { display: grid; gap: .2rem; margin: .5rem 0; padding: .5rem; background: #e6f0f3; }
 .login-picked small { display: inline; }
 .login-code { padding: .6rem 1rem; background: #e6f0f3; }

@@ -103,7 +103,8 @@ opening a scan opens one.
   be used alone. It is refused while a scan runs or the queue would start one. Finch finds the profile through
   `SMI_PROFILE_SOURCE` or `~/.ipython/profile_collection`; its `terminal` environment must have nslsii 0.14.
 - **Proposals of the login** are listed above it. Click one for its PI, team, type, SAFs, cycles and data folder from
-  the facility API; **Use** makes it the active one (`proposal_swap`).
+  the facility API; **Use** makes it the active one (`proposal_swap`). The API does not
+  say whether a SAF is posted, so Finch only reminds people to check with staff.
 - **Quick shot** runs the same `count` as `%snaps`, `%snapw` and `%snapsw`, at once, and links to the run.
 - **Lighting** belongs to the large camera. The top-down one needs the worker device `oav2_acquire_time`.
 - The **top-down camera** shows the beam path (ROI1) and beam centre (ROI4). Clicks move X and Z once it

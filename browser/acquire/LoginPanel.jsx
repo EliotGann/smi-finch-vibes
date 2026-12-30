@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { usePoll } from './app';
 
 const number = (session) => session?.replace('pass-', '');
+// The facility API does not say whether a SAF is posted, so people have to check.
+const REMINDER = 'Reminder: beamline staff must post the SAF of each experiment before it runs. If you are unsure, check with them before changing the proposal.';
 const PENDING = ['starting', 'waiting', 'saving'];
 
 const text = (p) => [p.id, p.title, p.pi, ...(p.team || [])].join(' ').toLowerCase();
@@ -23,7 +25,7 @@ function Authorized({ number: id, active, title, request, waiting }) {
     return () => { current = false; };
   }, [open, id]);
   async function use() {
-    if (!window.confirm(`Send new data to ${id}? Its users can read it.${waiting ? ` ${waiting} waiting ${waiting > 1 ? 'scans' : 'scan'} without a proposal of ${waiting > 1 ? 'their' : 'its'} own will go there too.` : ''}`)) return;
+    if (!window.confirm(`${REMINDER}\n\nSend new data to ${id}? Its users can read it.${waiting ? ` ${waiting} waiting ${waiting > 1 ? 'scans' : 'scan'} without a proposal of ${waiting > 1 ? 'their' : 'its'} own will go there too.` : ''}`)) return;
     setBusy(true);
     setNotice('Switching…');
     try {
@@ -116,6 +118,7 @@ export default function LoginPanel({ request, staff, waiting }) {
       <p>Logged in: <b>{status.user || 'unknown'}</b>. Click a proposal for its details.</p>
       <ul className="login-named" aria-label="Proposals of this login">{authorized.map((id) => <Authorized key={id} number={id}
         active={id === number(status.active)} title={titles.get(id)} request={request} waiting={waiting} />)}</ul></>}
+    <p className="saf-reminder">{REMINDER}</p>
     {result}
     {!open ? <button className="login-open" aria-expanded={false} onClick={() => setOpen(true)}>Log in to choose proposals…</button> : <>
     {status?.state === 'waiting' ? <div className="login-code" role="status">
