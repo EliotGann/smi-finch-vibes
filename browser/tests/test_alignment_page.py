@@ -52,7 +52,7 @@ def test_alignment_page(monkeypatch, tmp_path, firefox):  # noqa: F811
         until(lambda: shows("Cameras and sample position"))
         press("Alignment")
         until(lambda: shows("Nothing has been published so far"))
-        assert js("return [...document.querySelectorAll('[aria-label=\"Motor to scan\"] option')].map(o => o.textContent)")[:2] == ["Fine stage X", "Fine stage Y"]
+        until(lambda: js("return [...document.querySelectorAll('[aria-label=\"Motor to scan\"] option')].map(o => o.textContent)")[:2] == ["Fine stage X", "Fine stage Y"])
         assert not shows("cslit")  # slits are for staff tools
 
         published["swaxsconfig:alignment.pf.latest"] = RESULT
