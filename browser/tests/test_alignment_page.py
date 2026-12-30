@@ -69,8 +69,7 @@ def test_alignment_page(monkeypatch, tmp_path, firefox):  # noqa: F811
 
         click = """const svg=document.querySelector('.peak-plot svg'), r=svg.getBoundingClientRect();
             setTimeout(() => svg.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + 100})));"""
-        js(click)
-        until(lambda: shows("Move to this position"))
+        until(lambda: js(click) or shows("Move to this position"))
         press("Scan again from here")
         until(lambda: shows("Starts by moving Fine stage Y to"))
         press("Add to the queue")
