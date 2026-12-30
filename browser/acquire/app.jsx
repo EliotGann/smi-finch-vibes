@@ -18,6 +18,8 @@ import MoveMark, { MoveBar, sameSpot } from './MoveMark';
 import Samples from './Samples';
 import { usePlacing } from './usePlacing';
 import { useFillBar } from './useFillBar';
+import { useBack } from './useBack';
+import BackTo from './BackTo';
 import { AxisTargets, BeamlineTargets } from './Positions';
 import { onRequest } from '../windows';
 
@@ -339,6 +341,19 @@ function Camera({ state, bookmarks, staff, placing }) {
     }
   }
   const send = (action, value, device) => post(action, { value, device });
+  const back = useBack(now, state?.connected && state?.idle, async pose => {
+    setPending(true);
+    try {
+      setReceipt(await (await request('go-back', undefined, 'POST', { pose })).json());
+      setMessage('');
+      return true;
+    } catch (err) {
+      setMessage(err.message);
+      return false;
+    } finally {
+      setPending(false);
+    }
+  });
   async function post(action, body) {
     setPending(true);
     try {
@@ -386,6 +401,7 @@ function Camera({ state, bookmarks, staff, placing }) {
             send={value => send('top-exposure', value)} />
         : <Lighting key="on-axis" camera="On-axis" readback={state?.exposure_rbv} blocker={exposureBlocker(caps?.exposure)}
             send={value => send('exposure', value)} />}
+      <BackTo back={back} blocked={!ready || !caps?.plans.includes('mv')} />
       </div>
       {spots.form}
       {spots.notice && <p role="alert">{spots.notice}</p>}

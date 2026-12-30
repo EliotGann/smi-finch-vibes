@@ -4,6 +4,7 @@ import ImportSamples from './ImportSamples';
 import { useData } from '../ui';
 import SampleEditor from './SampleEditor';
 import { hasPosition, version } from './sampleData';
+import { swapPositions } from './swap';
 
 const LOOSE = 'loose', ALL = 'all', NEW = 'new', STEP = 200;
 
@@ -139,6 +140,7 @@ export default function Samples({ bookmarks, request, enabled }) {
             <select aria-label="Put chosen samples on" value="" onChange={(e) => put(e.target.value)}>
               <option value="">Put on…</option><HolderOptions holders={ownHolders} proposal={proposal} /></select>
             {chosen.some((s) => s.holder_id) && <button onClick={() => put(null)}>Take off holder</button>}
+            {chosen.length === 2 && <button onClick={() => swapPositions(chosen, act, edit)}>Swap positions…</button>}
             <button onClick={() => window.confirm(`Delete ${chosen.length} ${chosen.length === 1 ? 'sample' : 'samples'}? They disappear for everyone.`)
               && act(async () => {
                 await edit({ op: 'remove', samples: chosen.map(version) });

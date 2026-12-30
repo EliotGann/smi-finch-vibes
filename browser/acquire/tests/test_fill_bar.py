@@ -105,3 +105,37 @@ def test_next_sample_moves_the_piezo_by_the_spacing_and_refuses_beyond_the_limit
     monkeypatch.setattr("acquire.service.read_limits", lambda camera: {})
     asyncio.run(acquire.post("fill-bar", dict(holder_id=hid, next=True)))
     assert sent.await_args.args == ("mv", ["sample_piezo_x", 2000.0])
+
+
+def test_back_moves_only_the_axes_that_differ_and_never_two_stages_at_once(monkeypatch):
+    acquire = switching(s="pass-1")
+    acquire.get_camera = lambda: None
+    now = dict(piezo_x=100., piezo_y=50., piezo_z=5000., stage_x=1., stage_y=2., stage_z=3.)
+    monkeypatch.setattr("acquire.service.read_pose", lambda camera: now)
+    sent = acquire.backend.controls.submit_named = AsyncMock(return_value=dict(state="accepted"))
+
+    def back(**pose):
+        return asyncio.run(acquire.post("go-back", dict(pose=dict(now, **pose))))
+    back(piezo_x=120., piezo_y=50.2)  # 0.2 µm is the readback flickering
+    assert sent.await_args.args == ("mv", ["sample_piezo_x", 120.])
+    back(stage_x=1.5)
+    assert sent.await_args.args == ("mvr", ["stage_x", 0.5])
+    for pose in (dict(stage_x=1.5, stage_y=2.5), dict(piezo_x=0., stage_x=2.), {}):
+        with pytest.raises(Refused):
+            back(**pose)
+    assert sent.await_count == 2
+
+
+def test_two_samples_trade_places_with_their_marks(lab):
+    hid, ids = bar_in(lab, count=4, placed=2)
+    lab.book.fill_bar(hid, {}, None, None, True)
+    lab.do("swap", samples=lab.versions(ids[1], ids[2]))
+    one, two = (lab.worker.get_sample(i) for i in (ids[1], ids[2]))
+    assert (one.runnable_position().piezo_x, two.runnable_position().piezo_x) == (2000, 1000)
+    assert (one.piezo_x, two.piezo_x) == (2000, 1000) and one.md.get("to_confirm") and "to_confirm" not in two.md
+    assert len(one.md["past_positions"]) == 1
+    other = lab.do("holder", name="Other")["holder_id"]
+    lab.do("assign", samples=lab.versions(ids[3]), holder_id=other)
+    for pair in ((ids[0], ids[3]), (ids[0], ids[0])):
+        with pytest.raises(ValueError):
+            lab.do("swap", samples=lab.versions(*pair))

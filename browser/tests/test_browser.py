@@ -412,7 +412,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             js('document.querySelector(".bookmark-list .scan").click()')
             js('''document.querySelector('[aria-label="Mark Film XY for camera scans"]').click()''')
             click('Queue in Experiment…')
-            until(lambda: contains('Bookmark: Film XY'))
+            until(lambda: contains('Labelled as Film XY'))
             js('document.querySelector("[aria-controls=bookmark-panel]").click();')
             assert not contains('Holder on the stage')
             until(lambda: contains('Compose acquisition'))

@@ -134,6 +134,11 @@ class Confirm(Spec):
     samples: list[Version] = Field(min_length=1, max_length=SAMPLES_AT_ONCE)
 
 
+class Swap(Spec):
+    op: Literal["swap"]
+    samples: list[Version] = Field(min_length=2, max_length=2)
+
+
 class Remove(Spec):
     op: Literal["remove"]
     samples: list[Version] = Field(min_length=1, max_length=SAMPLES_AT_ONCE)
@@ -150,7 +155,7 @@ class Import(Spec):
 
 EDITS = TypeAdapter(Annotated[
     AddHolder | RenameHolder | RemoveHolder | Mount | Order | Add | Place | Edit | SetXYZ | Duplicate | Active
-    | Assign | Confirm | Remove | Import, Field(discriminator="op")])
+    | Assign | Confirm | Swap | Remove | Import, Field(discriminator="op")])
 
 
 class Recall(Version):
@@ -558,6 +563,32 @@ class SampleBook:
                 sample.md.pop("to_confirm", None)
                 store.put_sample(sample)
         self.transact(["index:name", *("sample:" + v.sample_id for v in spec.samples)], edit)
+
+    def swap(self, spec, proposal):
+        """Two samples of one holder trade places, with what says how far the position can be trusted."""
+        homes = self.many(spec.samples)
+        if len(homes) != 2 or len(set(homes.values())) != 1 or not next(iter(homes.values())):
+            raise ValueError("Only two samples of the same holder can trade places")
+        fields = ["nominal", "refined", *(f"piezo_{a}" for a in PIEZO), *(f"hexa_{a}" for a in ("x", "y", "z", "th"))]
+
+        def edit(records):
+            store = SampleStore(records)
+            holder = store.get_holder(next(iter(homes.values())))
+            a, b = (self.member(records, v) for v in spec.samples)
+            remember(a, holder)
+            remember(b, holder)
+            for field in fields:
+                value = getattr(a, field)
+                setattr(a, field, getattr(b, field))
+                setattr(b, field, value)
+            for key in ("capture_piezo_chi", "to_confirm"):
+                one, other = a.md.pop(key, None), b.md.pop(key, None)
+                for sample, value in ((a, other), (b, one)):
+                    if value is not None:
+                        sample.md[key] = value
+            store.put_sample(a)
+            store.put_sample(b)
+        self.transact(["index:name", *map(self.key_of, homes.values()), *("sample:" + v.sample_id for v in spec.samples)], edit)
 
     def fill_bar(self, holder_id, limits, spacing=None, slot=None, submit=False):
         """Positions for the samples of the holder on the stage that have none, and with `submit` saved as to be confirmed."""

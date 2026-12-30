@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { request, usePoll } from './acquire/app';
 import LoginPanel from './acquire/LoginPanel';
 import QueueBar, { itemText } from './acquire/QueueBar';
@@ -40,6 +40,18 @@ function Chamber({ state }) {
     {state === 'venting' && <path d="M16 21v-9m-4 4 4-4 4 4" />}
     {['failed', 'cancelled'].includes(state) && <path d="M16 11v6m0 3v1" />}
   </svg>;
+}
+
+// A popup stays inside the window, whichever row of the bar its button is on.
+function Details({ children }) {
+  const box = useRef(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    el.style.left = '0px';
+    const { left, right } = el.getBoundingClientRect();
+    el.style.left = `${Math.max(8 - left, Math.min(0, window.innerWidth - 8 - right))}px`;
+  });
+  return <div className="status-details" ref={box}>{children}</div>;
 }
 
 function detectorState(text) {
@@ -89,6 +101,10 @@ export default function StatusBar({ navigate, staff }) {
       [['State', CHAMBER[chamber.state] || 'Unknown'], ['Pressure', show(chamber.pressure, 3, ' torr')],
         ['Step', chamber.step], ['Problem', chamber.error], ['Warning', chamber.warning]],
       navigate && <button onClick={() => { setOpen(''); navigate('Environment'); }}>Pump or vent</button>],
+    ...(Number.isFinite(s.linkam?.temperature) ? [['heater', 'Heating stage (Linkam)', <>Heater {show(s.linkam.temperature, 3, ' °C')}{s.linkam.heating && <span className="status-project">→ {show(s.linkam.setpoint, 3, ' °C')}</span>}</>,
+      [['Temperature', show(s.linkam.temperature, 4, ' °C')], ['Target', s.linkam.heating ? show(s.linkam.setpoint, 4, ' °C') : 'Off'],
+        ['Rate', show(s.linkam.rate, 3, ' °C/min')]],
+      navigate && <button onClick={() => { setOpen(''); navigate('Environment'); }}>Heating settings</button>]] : []),
     ['scan', 'Scan', <><i className={`status-dot ${activity}`} />{activityText}</>,
       [['Plan', running ? queue.running : 'none'], ['Sample', s.scan?.sample_name],
         ['Scan number', s.scan?.scan_id], ['Running for', since > 0 ? `${since.toFixed(0)} min` : null],
@@ -111,11 +127,11 @@ export default function StatusBar({ navigate, staff }) {
         <button aria-expanded={open === key} onClick={() => setOpen(open === key ? '' : key)}
           aria-label={`${name}: ${known.map(([label, value]) => `${label} ${value}`).join(', ')}`}
           title={known.map(([label, value]) => `${label}: ${value}`).join('\n')}>{face}</button>
-        {open === key && <div className="status-details">
+        {open === key && <Details>
           <strong>{name}</strong>
           <dl>{known.map(([label, value]) => <React.Fragment key={label}><dt>{label}</dt><dd>{value}</dd></React.Fragment>)}</dl>
           {actions}
-        </div>}
+        </Details>}
       </div>;
     })}
     {s.problem && <span role="alert">{s.problem}</span>}

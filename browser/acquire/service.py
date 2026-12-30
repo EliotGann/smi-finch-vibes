@@ -557,6 +557,30 @@ class Acquisition:
         waiting = "It starts by itself." if status.get("queue_autostart_enabled") else "Now press Start in the queue bar at the top."
         return dict(message=f"Added {n} quick {'scan' if n == 1 else 'scans'}. {waiting}")
 
+    async def move_stage(self, targets, name):
+        """Go to these positions: the piezo axes in one move, or a single axis of the Huber."""
+        piezo, stage = ([k for k in targets if k.startswith(prefix)] for prefix in ("piezo", "stage"))
+        if piezo and stage or len(stage) > 1:
+            raise Refused("That moves more than one axis of the Huber, or the piezo and the Huber. Move the stage yourself")
+        if piezo:
+            return await self.backend.controls.submit_named(
+                "mv", [x for k in piezo for x in ("sample_" + k, targets[k])], device="sample_" + piezo[0], value=name)
+        if not stage:
+            raise Refused("The stage is there already")
+        now = (await asyncio.to_thread(read_pose, self.get_camera())).get(stage[0])
+        if now is None:
+            raise Refused("The present position of the stage cannot be read")
+        return await self.backend.controls.submit_named("mvr", [stage[0], targets[stage[0]] - now], device=stage[0], value=name)
+
+    async def go_back(self, body):
+        """Back to a position the stage was at: only the axes that differ now, by more than the readback flickers."""
+        pose = body["pose"]
+        now = await asyncio.to_thread(read_pose, self.get_camera())
+        axes = {k: (1.0 if k.startswith("piezo") else 0.001) for k in ("piezo_x", "piezo_y", "piezo_z", "stage_x", "stage_y", "stage_z")}
+        targets = {k: pose[k] for k, tolerance in axes.items()
+                   if isinstance(pose.get(k), (int, float)) and math.isfinite(pose[k]) and now.get(k) is not None and abs(pose[k] - now[k]) > tolerance}
+        return await self.move_stage(targets, "an earlier position")
+
     async def fill_bar(self, body):
         """Positions for the rest of the bar from two placed samples; saved as to be confirmed, or the stage steps to the next one."""
         if not self.options.get("bookmarks"):
@@ -575,17 +599,7 @@ class Acquisition:
         row = next((r for r in reply["rows"] if r["id"] == reply["next"]), None)
         if row is None or not row["ok"]:
             raise Refused(f'{row["name"]}: {row["why"] or "no position can be worked out"}' if row else "Every sample of this holder has a position")
-        piezo, stage = ([k for k in reply["step"] if k.startswith(prefix)] for prefix in ("piezo", "stage"))
-        if piezo and stage or len(stage) > 1:
-            raise Refused("The spacing moves more than one axis of the Huber, or the piezo and the Huber. Move the stage yourself")
-        if piezo:
-            command = await self.backend.controls.submit_named(
-                "mv", [x for k in piezo for x in ("sample_" + k, row["pose"][k])], device="sample_" + piezo[0], value=row["name"])
-        else:
-            now = (await asyncio.to_thread(read_pose, self.get_camera())).get(stage[0])
-            if now is None:
-                raise Refused("The present position of the stage cannot be read")
-            command = await self.backend.controls.submit_named("mvr", [stage[0], row["pose"][stage[0]] - now], device=stage[0], value=row["name"])
+        command = await self.move_stage({k: row["pose"][k] for k in reply["step"]}, row["name"])
         return dict(command=command, name=row["name"], catalogue=reply["catalogue"])
 
     async def post(self, resource, body):
@@ -594,6 +608,8 @@ class Acquisition:
             return await self.measure(body)
         if resource == "quick-scan":
             return await self.quick_scan(body)
+        if resource == "go-back":
+            return await self.go_back(body)
         if resource == "fill-bar":
             return await self.fill_bar(body)
         if resource == "login":

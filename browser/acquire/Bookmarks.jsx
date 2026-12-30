@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import SampleEditor from './SampleEditor';
 import SampleRuns from './SampleRuns';
 import { FillBar } from './FillBar';
+import { swapPositions } from './swap';
 import { elsewhere, hasPosition, huberMoved, poseOf, version } from './sampleData';
 
 function recallBlocker(state, sample, mounted) {
@@ -83,6 +84,7 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
     <div className="actions">
       <button onClick={manage}>Samples and holders…</button>
       {marked.length > 0 && <button onClick={() => setMarked([])}>Clear {marked.length} checked</button>}
+      {marked.length === 2 && <button disabled={!enabled} onClick={() => swapPositions(marked.map((m) => samples.find((s) => s.id === m.id)).filter(Boolean), act, bookmarks.edit)}>Swap positions…</button>}
     </div>
     {bookmarks.error && <small role="alert">{bookmarks.error}</small>}
     {!samples && !bookmarks.error && <small role="status">Loading samples…</small>}
