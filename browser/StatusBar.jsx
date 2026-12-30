@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { request, usePoll } from './acquire/app';
+import LoginPanel from './acquire/LoginPanel';
 import { RunLabels } from './acquire/panels';
 import { followScans } from './windows';
 
@@ -94,7 +95,8 @@ export default function StatusBar({ navigate, staff }) {
     ['proposal', 'Proposal and project', <>{s.proposal || '—'}{s.project && <span className="status-project">{s.project}</span>}</>,
       [['Proposal', s.proposal], ['Title', s.proposal_title], ['PI', s.proposal_pi], ['Cycle', s.cycle],
         ['Project', s.project]],
-      navigate && <RunLabels status={s} staff={staff} waiting={queue?.count} request={request} />],
+      navigate && <><LoginPanel request={request} staff={staff} />
+        <RunLabels status={s} staff={staff} waiting={queue?.count} request={request} /></>],
     ['detectors', 'Detectors', <>{[['saxs', 'SAXS'], ['waxs', 'WAXS']].map(([key, name]) =>
       <span key={key} className={`status-detector ${detectorState(detectors[key])}`}>{name}</span>)}</>,
       [['SAXS Pilatus 2M', detectors.saxs || 'No answer'], ['WAXS Pilatus 900KW', detectors.waxs || 'No answer']]],

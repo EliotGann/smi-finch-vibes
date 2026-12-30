@@ -40,7 +40,8 @@ def check(api, *sessions, user="someone", named=None):
 def test_each_question_the_switch_asks():
     found, _ = check(Api(dict(data_sessions=["pass-111111", "pass-222222", "pass-333333"])),
                      "pass-111111", "pass-222222", "pass-333333", "pass-444444", "pass-999001")
-    assert found["pass-111111"] == dict(ok=True, exists=True, title="Films", reason="")
+    assert found["pass-111111"] == dict(ok=True, exists=True, title="Films", reason="", elsewhere=False)
+    assert found["pass-222222"]["elsewhere"] and not found["pass-444444"]["elsewhere"]
     assert "present cycle, 2026-3" in found["pass-222222"]["reason"] and "for CHX" in found["pass-333333"]["reason"]
     assert "present login, someone" in found["pass-444444"]["reason"]
     assert found["pass-999001"]["exists"] is False

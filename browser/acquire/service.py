@@ -20,6 +20,7 @@ from tornado.httpclient import HTTPClientError
 from . import overlays, planner
 from .beamline_status import StatusStore, beamline_status, login_records
 from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, pose_key
+from .login import Login
 from .proposals import ProposalAccess
 from .queue_controls import QueueControls
 from .readbacks import microscope_status, read_pose
@@ -60,6 +61,8 @@ class Acquisition:
         self.top_lock = asyncio.Lock()
         self.cleanup.callback(self.close_top)
         self.store = self.controls = self.settings = self.access = None
+        self.login = Login()
+        self.cleanup.callback(self.login.close)
         self.trend = deque(maxlen=1800)
         self.beamline_lock = asyncio.Lock()
         self.beamline = None
@@ -212,6 +215,37 @@ class Acquisition:
     async def proposal(self):
         return (await self.beamline_state(max_age=5)).get("proposal")
 
+    async def change_login(self, body):
+        """Log in for new proposals or out, when no scan could be cut off from its proposal."""
+        if body.get("cancel"):
+            self.login.cancel()
+            return self.login.state
+        numbers = body.get("proposals") or []
+        if not body.get("logout"):
+            if not isinstance(numbers, list) or not 1 <= len(numbers) <= 20 or len(set(numbers)) != len(numbers) \
+                    or not all(isinstance(n, str) and len(n) == 6 and n.isascii() and n.isdecimal() for n in numbers):
+                raise Refused("Choose between one and 20 proposals")
+        elif numbers:
+            raise Refused("Log out without choosing proposals")
+        try:
+            status = await self.backend.get("status")
+        except (OSError, HTTPClientError, ValueError):
+            status = {}  # a login must be possible while QueueServer is down
+        waiting = status.get("queue_autostart_enabled") and status.get("items_in_queue")
+        if status.get("running_item_uid") or status.get("manager_state") not in (None, "idle") or waiting \
+                or (await self.beamline_state(max_age=0)).get("scan"):
+            raise Refused("A scan is running or about to start. Wait until the queue and bsui are idle")
+        if numbers:
+            special = {p["id"] for p in (await self.login.choices())["commissioning"]}
+            if len(numbers) > 1 and special & set(numbers):
+                raise Refused("A commissioning proposal can only be logged in alone")
+            if self.access:
+                for session, answer in (await self.access.check(["pass-" + n for n in numbers])).items():
+                    if answer["exists"] is False or answer.get("elsewhere"):
+                        raise Refused(f"{session} {answer['reason']}")
+        self.login.start(numbers)
+        return self.login.state
+
     async def refuse_closed(self, sessions):
         """Ask before queueing what the worker's switch would ask in the middle of the night."""
         answers = await self.access.check(sessions, fresh=True) if self.access else {}
@@ -296,6 +330,12 @@ class Acquisition:
         backend, ctrl = self.backend, self.backend.controls
         if resource == "linkam-trend":
             return list(self.trend)
+        if resource == "login-choices":
+            return await self.login.choices()
+        if resource == "login-status":
+            user, named, active = await asyncio.to_thread(
+                login_records, self.store, "username", "data_sessions_authorized", "data_session")
+            return dict(self.login.state, user=user, named=named, active=active)
         if resource == "beamline-status":
             return await self.beamline_state()
         if resource == "detail":
@@ -480,6 +520,8 @@ class Acquisition:
             if (status.get("plan_queue_mode") or {}).get("ignore_failures") is not False:
                 raise Refused("Sample scans require a queue that stops on failed recall.")
             return await self.add_batch({"items": items, "pos": "back"})
+        if resource == "login":
+            return await self.change_login(body)
         if resource == "queue-action" and backend.queue_controls:
             return {"message": await backend.queue_controls.run(body["action"], body["expected"])}
         if resource == "click-move" and self.review:

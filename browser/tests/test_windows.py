@@ -64,6 +64,19 @@ class Beamline:
         self.service = Acquisition(monitor, dict(click_move_max_um=10000, bookmarks=True, bookmark_goto_max_um=10000))
         self.service.controls = UserControls(monitor, self.get, self.post)
         self.service.add_batch = lambda body: self.post("queue/item/add/batch", body)
+        self.logins = []
+        login = self.service.login
+
+        async def choices():
+            return dict(cycle="2026-3", commissioning=[dict(id="444444", title="New detector")],
+                        proposals=[dict(id="111111", title="Solar cells"), dict(id="222222", title="Block copolymers")])
+
+        def sign_in(numbers=None):
+            self.logins.append(numbers)
+            login.state = dict(state="waiting", url="https://login.microsoft.com/device", code="ABCD-1234", message="")
+        login.choices, login.start = choices, sign_in
+        self.service.store = SimpleNamespace(read=lambda db, *keys: [
+            {"data_session": "pass-123", "username": "someone"}.get(k) for k in keys])
         self.shutter = "closed"
         self.service.get_camera = lambda: self
         self.epics_cfg = SimpleNamespace(camera_prefix="side:")
@@ -308,6 +321,32 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             fill("New proposal number", "654321")
             press("Switch proposal", "from pass-123 to 654321")
             until(lambda: beamline.posted and beamline.posted[-1] == "proposal_swap")
+            js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
+
+            # The data collection login: commissioning is for staff and alone; the code comes from the command.
+            js("document.querySelector('.status-item [aria-label^=Proposal]').click()")
+            press("Log in to choose proposals…")
+            until(lambda: shows("Logged in: someone"))
+            until(lambda: js("return document.querySelectorAll('.login-list li label').length") == 2)
+            tick = """[...document.querySelectorAll('.login-panel label')].find(l => l.textContent.includes(arguments[0])).querySelector('input').click()"""
+            js(tick, "Commissioning (one")
+            until(lambda: shows("New detector"))
+            js(tick, "Commissioning (one")
+            until(lambda: shows("Block copolymers"))
+            js(tick, "Solar cells")
+            js(tick, "Block copolymers")
+            js("document.querySelector('[aria-label=\"Start with 222222\"]').click()")
+            shot("login")
+            press("Log in for 2 proposals…")
+            until(lambda: shows("ABCD-1234"))
+            assert beamline.logins == [["222222", "111111"]]
+            shot("login-code")
+            js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
+            until(lambda: not shows("ABCD-1234"))
+            js("document.querySelector('.status-item [aria-label^=Proposal]').click()")
+            until(lambda: shows("ABCD-1234"))  # still under way
+            beamline.service.login.state = dict(state="done", message="Activated experiment with data session pass-222222 by someone")
+            until(lambda: shows("Activated experiment") and shows("The project name did not change"))
             js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
             press("Hide staff tools")
             press("Show the on-axis camera large")

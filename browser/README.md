@@ -97,6 +97,11 @@ opening a scan opens one.
   controls. Closing the shutter during a scan asks whether to stop the scan now or pause it after the
   present step; it closes even if the scan cannot be stopped. Pump and vent run at once on an idle
   queue, or join the queue followed by `queue_stop`.
+- **Log in to choose proposals** (`acquire/login.py`, in the proposal drop-down of the status bar) runs the profile's own
+  `sync-experiment` and shows its Microsoft link and code. Choose every proposal for the night from this cycle's SMI
+  list, or type a number; the first becomes active. Commissioning proposals show with **Staff tools** on and can only
+  be used alone. It is refused while a scan runs or the queue would start one. Finch finds the profile through
+  `SMI_PROFILE_SOURCE` or `~/.ipython/profile_collection`; its `terminal` environment must have nslsii 0.14.
 - **Quick shot** runs the same `count` as `%snaps`, `%snapw` and `%snapsw`, at once, and links to the run.
 - **Lighting** belongs to the large camera. The top-down one needs the worker device `oav2_acquire_time`.
 - The **top-down camera** shows the beam path (ROI1) and beam centre (ROI4). Clicks move X and Z once it

@@ -73,11 +73,15 @@ def judge(session, record, user, named, access, cycle, special):
     number = session.removeprefix("pass-")
     if not record or "error_message" in record:
         return dict(ok=False, exists=False, title="", reason="does not exist")
-    reason = ""
+    reason, elsewhere = "", True  # elsewhere: no login could use it here now
     if BEAMLINE not in (record.get("instruments") or []):
         reason = f"is not for {BEAMLINE}, but for {', '.join(record.get('instruments') or []) or 'no beamline'}"
     elif number not in special and cycle not in (record.get("cycles") or []):
         reason = f"is not valid in the present cycle, {cycle}"
+    else:
+        elsewhere = False
+    if reason:
+        pass
     elif not user:
         reason = "cannot be used, because nobody is logged in at the beamline"
     elif access is None or not (
@@ -88,4 +92,4 @@ def judge(session, record, user, named, access, cycle, special):
         reason = "is open to this login but was not named in it. Log in again with every proposal you need"
         if number in special:
             reason = "is a commissioning proposal, which needs a login of its own"
-    return dict(ok=not reason, exists=True, title=record.get("title") or "", reason=reason)
+    return dict(ok=not reason, exists=True, title=record.get("title") or "", reason=reason, elsewhere=elsewhere)
