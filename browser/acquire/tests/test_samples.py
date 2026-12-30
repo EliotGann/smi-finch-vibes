@@ -288,3 +288,18 @@ def test_a_listed_name_typed_at_the_camera_gets_the_position(lab):
     assert saved.holder_id == hid and saved.runnable_position().piezo_x == 1
     with pytest.raises(ValueError, match="already a sample"):
         lab.do("add", name="Film A", holder_id=hid, pose=pose)
+    loose = lab.do("add", name="Film B")["sample_id"]
+    placed = lab.do("add", name="Film B", new_holder="Second bar", mount=True, pose=pose)
+    assert placed["sample_id"] == loose and lab.names(placed["holder_id"]) == ["Film B"]
+
+
+def test_swapped_samples_trade_their_slots_too(lab):
+    hid = lab.do("holder", name="Bar")["holder_id"]
+    lab.do("mount", holder_id=hid, previous=None)
+    ids = [lab.do("add", name=f"F{i}", holder_id=hid, pose=dict(piezo_x=float(i), piezo_y=0., piezo_z=0.))["sample_id"] for i in (4, 5)]
+    for i, sid in zip((4, 5), ids):
+        lab.on("edit", sid, name=f"F{i}", columns={"Slot on bar": i, "Thickness": i * 10})
+    lab.do("swap", samples=lab.versions(*ids))
+    one, two = map(lab.worker.get_sample, ids)
+    assert (one.md["columns"], two.md["columns"]) == ({"Slot on bar": 5, "Thickness": 40}, {"Slot on bar": 4, "Thickness": 50})
+    assert one.runnable_position().piezo_x == 5

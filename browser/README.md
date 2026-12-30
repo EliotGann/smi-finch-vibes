@@ -129,8 +129,8 @@ opening a scan opens one.
   `Transient Scan ID` line, the first column of the live table's rows (`| 12 | ...`) counts the images; the queue bar shows
   “image n of N” only when that count and N (from the queued item) are known. The last console line is on the Queue page. Without
   a table in the console there is no number.
-- **Filling a bar** (`acquire/fill_bar.py`, `acquire/FillBar.jsx`): from the two placed samples with the highest places **Next sample** moves the
-  stage by their spacing, and **Place the rest** works out all the others, at that spacing (editable) or from a numeric spreadsheet column such as
+- **Filling a bar** (`acquire/fill_bar.py`, `acquire/FillBar.jsx`): from the two placed samples farthest apart **Step to it** moves the
+  stage by their spacing, and **Place all by spacing** works out all the others, at that spacing (editable) or from a numeric spreadsheet column such as
   “Slot on bar”. The piezo or the Huber, whichever differs between the two. Axes are checked against the motors' own limits (`.LLM` and `.HLM`
   read from the position records, read only); those beyond are named and not placed. Placed samples carry `md.to_confirm` until someone
   confirms them or places them again; they show ◐ and a dashed ring, and Measure samples warns about them.

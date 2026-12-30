@@ -11,6 +11,13 @@ export function groupRows(items) {
       go.push(item);
       continue;
     }
+    // The way back of an energy scan belongs to the way there.
+    const there = rows.at(-1);
+    if (item.again && !go.length && there?.data && !there.back && there.items.at(-1).sample_id === item.sample_id && there.items.at(-1).sample === item.sample) {
+      there.items.push(item);
+      there.back = true;
+      continue;
+    }
     rows.push({ items: [...go, item], data: item.data, go: go.length > 0 });
     go = [];
   }
@@ -20,7 +27,7 @@ export function groupRows(items) {
     if (!row.data) block += 1;
     const data = row.items.find((i) => i.data) || row.items.at(-1);
     return { ...row, block: row.data ? block : -1, key: row.items[0].uid, uids: row.items.map((i) => i.uid), sample: data.sample || row.items[0].sample,
-      what: data.what, seconds: row.items.reduce((sum, i) => sum + (i.seconds || 0), 0), index: i };
+      what: row.back ? `${data.what}, and backwards again` : data.what, seconds: row.items.reduce((sum, i) => sum + (i.seconds || 0), 0), index: i };
   });
 }
 
@@ -57,14 +64,14 @@ export default function QueueTable({ state, request }) {
   const total = rows.reduce((sum, r) => sum + r.seconds, 0);
   if (!rows.length) return <section aria-label="Waiting"><h2>Waiting</h2><p>Nothing is waiting.</p></section>;
   return <section aria-label="Waiting" className="queue-table">
-    <h2>Waiting <small>{rows.length} {rows.length === 1 ? 'step' : 'steps'}{total > 0 && `, ${duration(total)} of exposure`}</small>
+    <h2>Waiting <small>{rows.length} {rows.length === 1 ? 'step' : 'steps'}{total > 0 && `, at least ${duration(total)}`}</small>
       {rows.length > 1 && <button className="risky" disabled={!editable} onClick={clear}>Remove all…</button>}</h2>
     {!whole && <p>The queue is long, so it cannot be reordered here.</p>}
     <table>
-      <thead><tr><th /><th>Sample</th><th>What</th><th>Exposure</th><th>Order</th><th /></tr></thead>
+      <thead><tr><th /><th>Sample</th><th>What</th><th>At least</th><th>Order</th><th /></tr></thead>
       <tbody>{rows.map((row) => <tr key={row.key} draggable={editable && row.data} tabIndex={row.data ? 0 : undefined} title={state.staff ? row.uids.join(' ') : undefined}
         className={`${over === row.key && same(rows[drag], row) ? 'over' : ''} ${row.data ? '' : 'plain'}`}
-        onDragStart={() => setDrag(row.index)} onDragEnd={() => { setDrag(null); setOver(null); }}
+        onDragStart={(e) => { e.dataTransfer?.setData('text/plain', row.key); setDrag(row.index); }} onDragEnd={() => { setDrag(null); setOver(null); }}
         onDragOver={(e) => { if (drag !== null && same(rows[drag], row)) { e.preventDefault(); setOver(row.key); } }}
         onDrop={(e) => { e.preventDefault(); setOver(null); move(rows[drag], row.index); setDrag(null); }}
         onKeyDown={(e) => { if (e.altKey && editable && row.data && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); move(row, row.index + (e.key === 'ArrowUp' ? -1 : 1)); } }}>

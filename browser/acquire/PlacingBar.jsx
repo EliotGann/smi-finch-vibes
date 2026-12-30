@@ -1,5 +1,5 @@
 import React from 'react';
-import { NextSample } from './FillBar';
+import { FillBar, NextSample } from './FillBar';
 
 // Says what a click or Shift+click will do now, next to the image where the user is looking.
 // Its height never changes, so the image stays still under the pointer.
@@ -12,6 +12,7 @@ export default function PlacingBar({ placing, holder, direct }) {
       <strong title={target.name}>{click} <em>{target.name}</em></strong>
       <button onClick={skip}>Skip ▶</button>
       <NextSample fill={placing.fill} />
+      <FillBar fill={placing.fill} edit={placing.edit} holder={holder} beside />
       {!placing.fill?.ready && <span>{list.length - left} of {list.length} placed</span>}
       <button onClick={stop}>Stop</button>
     </> : <>

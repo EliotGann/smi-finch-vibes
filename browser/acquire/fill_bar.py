@@ -46,13 +46,13 @@ def beyond(pose, axes, limits):
 
 def propose(samples, spacing=None, slot=None, limits=None):
     """`samples` in the order of the holder. Each one without a position gets one on the line through the two placed
-    samples with the highest places, counted by the number in column `slot`, or else by the order on the holder.
+    samples farthest apart, counted by the number in column `slot`, or else by the order on the holder.
     `spacing` replaces axes of the step between neighbours; `limits` is {axis: (low, high)}."""
     places = {s["id"]: slot_of(s, slot) if slot else float(i) for i, s in enumerate(samples)}
     placed = sorted((s for s in samples if pose_of(s) and places[s["id"]] is not None), key=lambda s: places[s["id"]])
     if len(placed) < 2:
         raise ValueError("Place two samples first" + (f", and give both a number in “{slot}”" if slot else ""))
-    a, b = placed[-2:]
+    a, b = placed[0], placed[-1]  # the farther apart, the less an error in one of them grows along the bar
     if places[a["id"]] == places[b["id"]]:
         raise ValueError(f"Two placed samples have the same number in “{slot}”")
     pa, pb, last = pose_of(a), pose_of(b), places[b["id"]]

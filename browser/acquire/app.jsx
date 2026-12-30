@@ -612,7 +612,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
   }, [navigate, openRun]);
   const bookmarks = { ...catalog, selected, select, marked, setMarked };
   const fill = useFillBar({ request, samples: catalog.samples, mounted: catalog.mounted, enabled: state?.bookmarks_enabled, accept: catalog.accept, notify: setReceipt });
-  const placing = { ...usePlacing(bookmarks), fill };
+  const placing = { ...usePlacing(bookmarks), fill, edit: bookmarks.edit };
   return (
     <>
       {bookmarkSlot && createPortal(<SidePanel id="bookmark-panel" label="bookmarks" title="sample list" summary={<span>{selected?.name || 'On the stage'}</span>}>

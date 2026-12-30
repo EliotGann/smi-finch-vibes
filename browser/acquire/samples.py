@@ -3,6 +3,7 @@
 from collections import Counter
 from copy import deepcopy
 import json
+import re
 from threading import Lock
 import time
 from typing import Annotated, Literal
@@ -470,7 +471,7 @@ class SampleBook:
             raise ValueError(f"“{spec.name}” is in the list already. Leave the details empty to give it this position")
         hid = spec.holder_id
         if spec.new_holder:
-            hid = self.holder(Holder(op="holder", name=spec.new_holder), proposal)["holder_id"]
+            hid = self.holder(AddHolder(op="holder", name=spec.new_holder), proposal)["holder_id"]
         mounted = (self.records.get("magazine") or {}).get("measurement_holder_id")
         if spec.mount and mounted != hid:
             self.mount(Mount(op="mount", holder_id=hid, previous=mounted), proposal)
@@ -612,6 +613,10 @@ class SampleBook:
                 value = getattr(a, field)
                 setattr(a, field, getattr(b, field))
                 setattr(b, field, value)
+            one, other = (s.md.get("columns") or {} for s in (a, b))
+            for column in {*one, *other}:  # the number of the place stays with the place
+                if re.search(r"slot|place|position", column, re.I):
+                    one[column], other[column] = other.get(column), one.get(column)
             for key in ("capture_piezo_chi", "to_confirm"):
                 one, other = a.md.pop(key, None), b.md.pop(key, None)
                 for sample, value in ((a, other), (b, one)):

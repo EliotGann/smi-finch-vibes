@@ -52,9 +52,13 @@ def words(item):
         spec = args[0] if args else kwargs["spec"]
         found = [axis_words(a) for a in spec.get("axes") or []]
         points = math.prod(n for _, n in found)
+        waits, visits = 0, 1  # what the plan waits after each move, from the outermost axis inwards
+        for axis, (_, n) in zip(spec.get("axes") or [], found):
+            visits *= n
+            waits += visits * float(axis.get("settle") or axis.get("soak") or 0)
         text = ", ".join(w for w, _ in found if w)
         return dict(sample=spec.get("name"), sample_id=(spec.get("md") or {}).get("sample_id"), data=True, points=points,
-                    what=f"{detectors(spec.get('detectors') or [])} · {text or 'one image'}", seconds=points * float(spec.get("exposure_s") or 0))
+                    what=f"{detectors(spec.get('detectors') or [])} · {text or 'one image'}", seconds=points * float(spec.get("exposure_s") or 0) + waits, **({"again": True} if spec.get("scan_name") == "energy_scan_back" else {}))
     if name == "load_sample":
         return dict(sample_id=args[1], what="Go to the sample", goes=True)
     if name in ("mv", "mvr"):

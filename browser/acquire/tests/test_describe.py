@@ -31,3 +31,10 @@ def test_scans_of_angles_and_slits_have_their_own_units():
         return describe(dict(name="rel_scan", args=[["pin_diode"], motor, -0.25, 0.25], kwargs=dict(num=21, md=md)))["what"]
     assert what("sample_piezo_th", purpose="alignment") == "Pin diode · scan of the fine stage angle, 21 points over 0.5 °"
     assert what("cslit.h") == "Pin diode · scan of cslit.h, 21 points over 0.5"
+
+
+def test_the_time_of_an_energy_scan_includes_what_it_waits():
+    spec = dict(name="a", detectors=["pil2M"], exposure_s=1, scan_name="energy_scan_back",
+                axes=[dict(type="temperature", values=[30], soak=100), dict(type="energy_path", values=[1, 2, 3], settle=2)])
+    said = describe(dict(name="acquire_from_spec", args=[spec]))
+    assert said["seconds"] == 3 + 6 + 100 and said["again"] is True

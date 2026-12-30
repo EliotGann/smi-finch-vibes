@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { version } from './sampleData';
+import { hasPosition, version } from './sampleData';
 
 const AXIS = { piezo_x: 'Fine stage X', piezo_y: 'Fine stage Y', piezo_z: 'Fine stage Z', stage_x: 'Coarse stage X', stage_y: 'Coarse stage Y', stage_z: 'Coarse stage Z' };
 const round = (v) => String(Math.round(v * 1000) / 1000);
 
-// Positions for the rest of the bar from the two samples placed last: the same spacing, or the slot number of the spreadsheet.
-export function FillBar({ fill, edit, holder }) {
+// Positions for the rest of the bar from the two placed samples farthest apart: the same spacing, or the slot number of the spreadsheet.
+// `beside` the picture only the button shows, and its panel floats, so that the picture stays still.
+export function FillBar({ fill, edit, holder, beside }) {
   const [plan, setPlan] = useState(null), [open, setOpen] = useState(false);
   const { ready, slot, spacing, columns, busy, notice, flagged } = fill;
-  const key = JSON.stringify([open, slot, spacing, fill.list.length, fill.list.filter((s) => s.nominal).length]);
+  const key = JSON.stringify([open, slot, spacing, fill.list.length, fill.list.filter(hasPosition).length]);
   useEffect(() => {
     if (!open || !ready) return undefined;
     let current = true;
@@ -29,11 +30,12 @@ export function FillBar({ fill, edit, holder }) {
   }
   const confirmAll = () => window.confirm(`Confirm ${flagged.length} positions? Do this only after you looked at them on the camera.`)
     && fill.run(() => edit({ op: 'confirm', samples: flagged.map(version) }));
-  if (!ready && !flagged.length && !notice) return null;
-  return <section className="fill-bar" aria-label="Fill the bar">
+  if (beside ? !ready : !ready && !flagged.length && !notice) return null;
+  const waiting = fill.list.length - fill.list.filter(hasPosition).length;
+  return <section className={`fill-bar ${beside ? 'beside' : ''}`} aria-label="Fill the bar">
     {ready && <>
-      <button aria-expanded={open} onClick={() => setOpen(!open)} title="Works out the positions of the samples that have none, from the two placed last">
-        Place the rest of {holder || 'the bar'}…</button>
+      <button className={beside ? 'primary' : ''} aria-expanded={open} onClick={() => setOpen(!open)} title="Works out the positions of the samples that have none, from two that are placed">
+        {beside ? `Place all ${waiting > 0 ? waiting : 'others'} by spacing…` : `Place the rest of ${holder || 'the bar'}…`}</button>
       {open && <div className="fill-plan">
         {columns.length > 0 && <label>Positions from <select aria-label="Where on the bar a sample sits" value={slot} onChange={(e) => fill.setSlot(e.target.value)}>
           <option value="">the order on the holder</option>{columns.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>}
@@ -42,7 +44,7 @@ export function FillBar({ fill, edit, holder }) {
           <div className="sizes">{Object.keys(plan.step).map((k) => <label key={k}>{AXIS[k]}
             <input type="number" step="any" aria-label={`Spacing in ${AXIS[k]} (${plan.units[k]})`} value={spacing[k] ?? round(plan.step[k])}
               onChange={(e) => fill.setSpacing({ ...spacing, [k]: e.target.value })} /> {plan.units[k]}</label>)}</div>
-          <small>{slot ? `Each sample goes to its number in “${slot}” times this spacing.` : 'Spacing from one sample to the next.'}
+          <small>Best with the first and the last sample of the bar placed, because a small error grows with the distance. {slot ? `Each sample goes to its number in “${slot}” times this spacing.` : 'Spacing from one sample to the next.'}
             {Object.keys(spacing).length > 0 && <> <button type="button" onClick={() => fill.setSpacing({})}>Use the measured spacing</button></>}</small>
           <ol className="fill-rows">{fits.slice(0, 3).map((r) => <li key={r.id}>{r.name}: {Object.keys(plan.step).map((k) => `${round(r.pose[k])} ${plan.units[k]}`).join(', ')}</li>)}
             {fits.length > 3 && <li>… and {fits.length - 3} more</li>}</ol>
@@ -53,7 +55,7 @@ export function FillBar({ fill, edit, holder }) {
         </>}
       </div>}
     </>}
-    {flagged.length > 0 && <div className="actions">
+    {!beside && flagged.length > 0 && <div className="actions">
       <small>◐ {flagged.length} {flagged.length === 1 ? 'position is' : 'positions are'} worked out and not yet confirmed.</small>
       <button disabled={busy} onClick={confirmAll}>Confirm all {flagged.length}…</button>
     </div>}
@@ -65,5 +67,5 @@ export function FillBar({ fill, edit, holder }) {
 export function NextSample({ fill }) {
   if (!fill?.ready) return null;
   return <button title="Moves the stage by the spacing of the samples placed last, so that the next one is in the beam. Then Shift+click it to place it."
-    onClick={fill.next}>Next sample</button>;
+    onClick={fill.next}>Step to it</button>;
 }
