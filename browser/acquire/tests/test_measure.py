@@ -11,7 +11,7 @@ from acquire.service import Acquisition
 from test_beamline_controls import IDLE, controls
 
 PLACES = [dict(id=f"s{i}", holder_id="h", updated=1.5, name=f"Film {i}", project="films") for i in range(3)]
-PLANS = ("load_sample", "acquire_from_spec", "shopen", "shclose", "count", "scan", "rel_scan", "grid_scan", "rel_grid_scan", "mv")
+PLANS = ("load_sample", "acquire_from_spec", "shopen", "shclose", "count", "scan", "rel_scan", "grid_scan", "rel_grid_scan", "mv", "det_exposure_time")
 
 
 def spec(item):
@@ -181,6 +181,31 @@ def test_a_quick_scan_runs_at_once_only_alone_and_idle():
     busy = switching(ready=dict(IDLE, re_state="running", manager_state="executing_queue"), s="pass-1")
     with pytest.raises(Refused):
         asyncio.run(busy.post("quick-scan", dict(now=True, scan=dict(kind="image", name="a"))))
+
+
+def test_a_typed_detector_exposure_is_set_first_once_in_the_queue():
+    acquire = switching(s0="pass-1", s1="pass-1")
+    asyncio.run(acquire.post("quick-scan", dict(scan=dict(kind="image", where="samples", samples=AT[:2], exposure=0.5))))
+    items = acquire.add_batch.await_args.args[0]["items"]
+    assert [i["name"] for i in items] == ["det_exposure_time", "load_sample", "count", "load_sample", "count"] and items[0]["args"] == [0.5, 0.5]
+    asyncio.run(acquire.post("quick-scan", dict(scan=dict(kind="line_x", name="a"))))
+    assert [i["name"] for i in acquire.add_batch.await_args.args[0]["items"]] == ["rel_scan"]
+    for bad in (0, -1, 7200):
+        with pytest.raises(ValueError):
+            Quick(kind="image", name="a", exposure=bad)
+
+
+def test_an_immediate_scan_sets_the_exposure_and_waits_for_it():
+    acquire = switching(s="pass-1")
+    ctrl = acquire.backend.controls
+    sent = ctrl.submit_named = AsyncMock(return_value=dict(state="accepted"))
+    asyncio.run(acquire.post("quick-scan", dict(now=True, scan=dict(kind="line_x", name="a", exposure=2))))
+    assert [c.args[0] for c in sent.await_args_list] == ["det_exposure_time", "rel_scan"] and sent.await_args_list[0].args[1] == [2, 2]
+    ctrl.command = dict(state="finished", outcome="failed", message="no detector")
+    sent.reset_mock()
+    with pytest.raises(Refused, match="no detector"):
+        asyncio.run(acquire.post("quick-scan", dict(now=True, scan=dict(kind="line_x", name="a", exposure=2))))
+    assert sent.await_count == 1
 
 
 def test_going_to_a_sample_lets_a_newer_worker_switch():

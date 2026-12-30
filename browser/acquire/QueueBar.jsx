@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { request } from './app';
+import { openRun } from '../windows';
 
 export const duration = (s) => (s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
 const scans = (n) => `${n} ${n === 1 ? 'scan' : 'scans'}`;
@@ -55,6 +56,7 @@ export default function QueueBar({ state, status, navigate }) {
       <button className="risky" disabled={!can('stop-plan')} onClick={() => send('stop-plan',
         `Stop now?\n\n${name}\n\nImages taken so far are kept.${state.count ? ` What is waiting (${more}) stays in the queue and does not start by itself.` : ''}`)}>Stop now…</button>
       <button onClick={() => navigate('QueueServer')}>Show the queue</button>
+      {!active && !waits && last?.run_uids?.[0] && last.outcome === 'completed' && <button className="primary" title="Shows the last scan in the Analysis window" onClick={() => openRun(last.run_uids[0])}>View scan</button>}
     </div>
     {!state.connected ? <span>No connection to the queue.</span> : state.worker_open === false ? <span>The queue cannot run now. Ask beamline staff to open the worker.</span>
       : active ? <>

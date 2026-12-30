@@ -109,7 +109,9 @@ opening a scan opens one.
 - **Quick scan** (`acquire/QuickScan.jsx`, `planner.quick`): one image, a line or a grid with the present exposure, around
   the present position, a clicked spot or chosen samples, drawn in the picture. At once when it is alone and nothing
   runs, or through the queue. Around the present position it is relative, so the stage returns. An image here is the
-  same run as `%snaps`, `%snapw` and `%snapsw`.
+  same run as `%snaps`, `%snapw` and `%snapsw`. A typed **Exposure** is set first with the worker plan `det_exposure_time(t, t)`,
+  one image: as a queue item before the scans, and for an immediate scan as its own plan that is waited for. That plan is not in
+  the `gui` group of the profile's permissions, so without it the field is greyed out. After a scan **View** opens it in Analysis.
 - **Energy scans** (`acquire/edges.js`, `planner.measure`): from 3 % below the edge to 10 % above with steps of 5 : 1 : 3, finest
   within 1 %, about 80 energies. Always up or in turn, again backwards to check for damage, and a new spot for each energy.
   The last needs `energy_path` from smi-plans in the worker, and is greyed out without it.
@@ -118,7 +120,7 @@ opening a scan opens one.
   Either camera moves to a clicked spot or saves it as a sample; the third axis is then the present one.
 - **Starting a queue with the photon shutter closed** asks first, since the suspenders do not watch it, and can add
   opening it before and closing it after.
-- **Lighting** belongs to the large camera. The top-down one needs the worker device `oav2_acquire_time`.
+- **Camera brightness** (the exposure of the camera picture, not of the detectors) belongs to the large camera. The top-down one needs the worker device `oav2_acquire_time`.
 - The **top-down camera** shows the beam path (ROI1) and beam centre (ROI4). Clicks move X and Z once it
   is calibrated: with **Staff tools** on, choose a stack, press **Calibrate**, and click a corner or
   distinct spot. The stage steps X and Z, the spot is tracked, and the stage returns
@@ -162,7 +164,7 @@ second port, separate acquisition interpreter or Tiled sign-in is involved.
   Edit the amount between − and + before pressing either button. Linear jogs
   default to 500 µm or 0.5 mm respectively; rotations use degrees.
   Huber clicks need the worker plan `move_huber_xy` and Huber calibration.
-  The lighting slider controls **camera
+  The brightness slider controls **camera
   exposure** on a logarithmic scale and sends one `mv` on release.
 - **Microscope scan tools:** choose **Line X**, **Line Y**, or **Grid**. Click
   the image for an absolute piezo center, use the current XY, or check records

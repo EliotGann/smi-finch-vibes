@@ -287,13 +287,20 @@ class Quick(BaseModel):
     height: float = Field(100, gt=0, le=20000, allow_inf_nan=False)
     nx: int = Field(5, ge=2, le=1000)
     ny: int = Field(5, ge=2, le=1000)
+    exposure: float | None = Field(None, gt=0, le=3600, allow_inf_nan=False)  # detector exposure; None keeps the present one
 
 
 MAX_QUICK = 1000
 
 
 def quick(m: Quick, reach_um, proposals=None, home=None, now=False):
-    """Queue items for quick scans. Around the present position they are relative, and so return there by themselves."""
+    """Queue items for quick scans, after setting the detector exposure if one was typed (an immediate scan has it set before)."""
+    items = quick_scans(m, reach_um, proposals, home, now)
+    return [dict(item_type='plan', name='det_exposure_time', args=[m.exposure, m.exposure]), *items] if m.exposure and not now else items
+
+
+def quick_scans(m: Quick, reach_um, proposals, home, now):
+    """Around the present position the scans are relative, and so return there by themselves."""
     detectors, half = scan_model.DETECTORS[m.q], (m.width / 2, m.height / 2)
     if m.kind == 'grid' and m.nx * m.ny > MAX_QUICK:
         raise ValueError(f'That is {m.nx * m.ny} points. Use at most {MAX_QUICK}')

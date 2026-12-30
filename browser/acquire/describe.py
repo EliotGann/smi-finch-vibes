@@ -57,6 +57,8 @@ def words(item):
     if name in ("mv", "mvr"):
         device, value = str(args[0]), args[1]
         return dict(what=f"Move {MOVES.get(device, device.removeprefix('sample_').replace('_', ' '))} {'by' if name == 'mvr' else 'to'} {value:g}")
+    if name == "det_exposure_time":
+        return dict(what=f"Detector exposure {args[0]:g} s")
     if name == "linkam_set":
         return dict(what=f"Heater to {args[0]:g} °C at {args[1]:g} °C/min")
     if name in SIMPLE:

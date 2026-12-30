@@ -294,8 +294,8 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             press("Show the top-down camera large")
             until(lambda: shows("Look only"))
             until(lambda: js("return document.querySelectorAll('.camera-main > div .beam-path, .camera-main > div .beam-mark rect').length === 2"))
-            assert shows("Now 0.05 s") and not shows("Now 0.02 s")
-            fill("Top-down exposure (s)", "0.1")
+            assert shows("Camera now 0.05 s") and not shows("Camera now 0.02 s")
+            fill("Top-down camera brightness (s)", "0.1")
             press("Set")
             until(lambda: beamline.sent and beamline.sent[-1]["args"] == ["oav2_acquire_time", 0.1])
             shot("top-down")
@@ -530,7 +530,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             until(lambda: beamline.sent[-1]["name"] == "count")
             assert beamline.sent[-1]["args"] == [["pil2M", "pil900KW"]]
             assert beamline.sent[-1]["kwargs"] == {"num": 1, "md": {"sample_name": "snapshot"}}
-            press("Open in Analysis")
+            press("View")
             firefox("SwitchToWindow", {"handle": analysis})
             press("Show sample in Control")
             firefox("SwitchToWindow", {"handle": control})

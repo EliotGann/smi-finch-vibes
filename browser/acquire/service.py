@@ -508,6 +508,18 @@ class Acquisition:
         waiting = "They start by themselves." if status.get("queue_autostart_enabled") else "Now press Start in the queue bar at the top."
         return dict(message=f"Added {runs} {'scan' if runs == 1 else 'scans'}. {waiting}")
 
+    async def set_detector_exposure(self, seconds):
+        """Set it as a plan of its own and wait for it, because an immediate command is one plan."""
+        ctrl = self.backend.controls
+        command = await ctrl.submit_named("det_exposure_time", [seconds, seconds], value=seconds)
+        for _ in range(40):
+            if not ctrl.pending:
+                break
+            await asyncio.sleep(0.5)
+        command = ctrl.command or command
+        if command.get("state") == "rejected" or command.get("outcome") not in (None, "completed") or ctrl.pending:
+            raise Refused(f"The detector exposure was not set: {command.get('message') or command.get('outcome') or 'no answer in 20 s'}")
+
     async def quick_scan(self, body):
         """Run one quick scan at once when nothing else runs, or add quick scans to the queue."""
         draft, now, ctrl = planner.Quick.model_validate(body["scan"]), body.get("now") is True, self.backend.controls
@@ -532,6 +544,8 @@ class Acquisition:
             blocker = idle_blocker(await self.backend.read("status"))
             if blocker:
                 raise Refused(blocker)
+            if draft.exposure:
+                await self.set_detector_exposure(draft.exposure)
             return dict(await ctrl.submit_named(items[0]["name"], items[0]["args"], kwargs=items[0]["kwargs"], value=draft.name or draft.kind))
         status = await self.backend.read("status")
         if len(items) > 1 and (status.get("plan_queue_mode") or {}).get("ignore_failures") is not False:
