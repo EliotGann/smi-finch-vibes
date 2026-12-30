@@ -441,6 +441,10 @@ class SampleBook:
         self.transact(["holder:" + spec.holder_id], edit)
 
     def add(self, spec, proposal):
+        listed = next((s for key, s in self.records.items() if key.startswith("sample:") and s["name"].casefold() == spec.name.casefold()
+                       and (s["md"].get("proposal") or None) in (proposal, None) and not any(isinstance((s.get(k) or {}).get("piezo_x"), (int, float)) for k in ("refined", "nominal"))), None)
+        if spec.pose and listed:
+            return self.place_listed(spec, listed["id"], proposal)
         self.refuse_repeat(spec.name, proposal)
         sid, hid = uuid4().hex, uuid4().hex if spec.new_holder else spec.holder_id
 
@@ -458,6 +462,24 @@ class SampleBook:
             store.put_sample(sample)
             self.join(records, hid, [sid])
         self.transact(["magazine", self.key_of(hid), "sample:" + sid, "index:name"], edit)
+        return dict(sample_id=sid, holder_id=hid)
+
+    def place_listed(self, spec, sid, proposal):
+        """A name typed at the camera that is in the list and has no position yet: the listed sample gets it."""
+        if spec.notes:
+            raise ValueError(f"“{spec.name}” is in the list already. Leave the details empty to give it this position")
+        hid = spec.holder_id
+        if spec.new_holder:
+            hid = self.holder(Holder(op="holder", name=spec.new_holder), proposal)["holder_id"]
+        mounted = (self.records.get("magazine") or {}).get("measurement_holder_id")
+        if spec.mount and mounted != hid:
+            self.mount(Mount(op="mount", holder_id=hid, previous=mounted), proposal)
+
+        def version():
+            return dict(sample_id=sid, updated=self.records["sample:" + sid]["updated"])
+        if self.records["sample:" + sid].get("holder_id") != hid:
+            self.assign(Assign(op="assign", samples=[version()], holder_id=hid), proposal)
+        self.place(Place(op="place", pose=spec.pose, **version()), proposal)
         return dict(sample_id=sid, holder_id=hid)
 
     def check_on_stage(self, records, holder_id, mount=False):

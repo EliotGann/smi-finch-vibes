@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import AddSample from './AddSample';
+import { hasPosition } from './sampleData';
 
 const HELP = { move: 'A click shows how far that spot is from the beam; click again to bring it into the beam', add: 'Shift+click saves a sample at that spot', scan: 'The next click is the centre of the scan' };
 
@@ -42,6 +43,6 @@ export function useSpots({ request, state, bookmarks, placing, cancelMove }) {
     position.then((pose) => setAdding((now) => (now?.id === id ? { ...now, pose } : now)), () => {});
   }
   const form = adding && <AddSample key={adding.id} at={adding.at} position={adding.position} holders={holders} mounted={mounted}
-    holder={mounted} typed={typed} save={addSample} close={() => setAdding(null)} />;
+    holder={mounted} listed={(bookmarks.samples || []).filter((s) => !hasPosition(s))} typed={typed} save={addSample} close={() => setAdding(null)} />;
   return { adding, save, form, notice };
 }

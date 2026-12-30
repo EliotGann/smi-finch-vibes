@@ -190,6 +190,7 @@ class Measurement(BaseModel):
 
 
 X, Y = 'sample_piezo_x', 'sample_piezo_y'
+HOT = 300  # °C, above which the plan asks to check stage and samples
 SETTLE = 2.0  # seconds the worker waits after each change of energy
 
 
@@ -278,7 +279,9 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
     if not m.open_shutter:
         warnings.append('This does not open the photon shutter.')
     if temps:
-        warnings.append(f'The heater stays at {temps[-1]:g} °C afterwards.')
+        warnings.append(f'The heater stays at {temps[-1]:g} °C afterwards. The time it takes to heat and cool is not counted.')
+        if max(temps) > HOT:
+            warnings.insert(0, f'{max(temps):g} °C is very hot. Check that the heating stage and your samples can take it.')
     runs = (len(m.samples) or 1) * len(temps or [None]) * (2 if sweep and m.energy_repeat else 1)
     images = runs * max(1, len(m.arc)) * max(1, len(energies))
     return dict(items=items, steps=steps, warnings=warnings, runs=runs, images=images,

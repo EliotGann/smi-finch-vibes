@@ -274,3 +274,17 @@ def test_unreadable_files_say_why(data, reason):
         pytest.importorskip("openpyxl")
     with pytest.raises(ValueError, match=reason):
         parse(data)
+
+
+def test_a_listed_name_typed_at_the_camera_gets_the_position(lab):
+    hid = lab.do("holder", name="Bar")["holder_id"]
+    lab.do("mount", holder_id=hid, previous=None)
+    sid = lab.do("add", name="Film A")["sample_id"]
+    pose = dict(piezo_x=1., piezo_y=2., piezo_z=3.)
+    with pytest.raises(ValueError, match="in the list already"):
+        lab.do("add", name="film a", holder_id=hid, pose=pose, notes="x")
+    assert lab.do("add", name="film a", holder_id=hid, pose=pose)["sample_id"] == sid
+    saved = lab.worker.get_sample(sid)
+    assert saved.holder_id == hid and saved.runnable_position().piezo_x == 1
+    with pytest.raises(ValueError, match="already a sample"):
+        lab.do("add", name="Film A", holder_id=hid, pose=pose)

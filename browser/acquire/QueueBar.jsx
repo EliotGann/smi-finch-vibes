@@ -3,7 +3,7 @@ import { request } from './app';
 import { HelpLink } from '../help/topic';
 import { openRun } from '../windows';
 
-export const duration = (s) => (s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
+export const duration = (s) => (s < 10 ? `${+s.toFixed(2)} s` : s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
 const scans = (n) => `${n} ${n === 1 ? 'scan' : 'scans'}`;
 
 export function itemText(item) {

@@ -51,10 +51,14 @@ export default function QueueTable({ state, request }) {
   function remove(row) {
     if (window.confirm(`Take “${[row.sample, row.what].filter(Boolean).join(': ')}” out of the queue? It will not run.`)) send({ action: 'remove', uids: row.uids }, 'Removed.');
   }
+  function clear() {
+    if (window.confirm(`Take everything that waits out of the queue (${rows.length} ${rows.length === 1 ? 'step' : 'steps'})? What runs now goes on.`)) send({ action: 'remove', uids: items.map((i) => i.uid) }, 'The queue is empty.');
+  }
   const total = rows.reduce((sum, r) => sum + r.seconds, 0);
   if (!rows.length) return <section aria-label="Waiting"><h2>Waiting</h2><p>Nothing is waiting.</p></section>;
   return <section aria-label="Waiting" className="queue-table">
-    <h2>Waiting <small>{rows.length} {rows.length === 1 ? 'step' : 'steps'}{total > 0 && `, ${duration(total)} of exposure`}</small></h2>
+    <h2>Waiting <small>{rows.length} {rows.length === 1 ? 'step' : 'steps'}{total > 0 && `, ${duration(total)} of exposure`}</small>
+      {rows.length > 1 && <button className="risky" disabled={!editable} onClick={clear}>Remove all…</button>}</h2>
     {!whole && <p>The queue is long, so it cannot be reordered here.</p>}
     <table>
       <thead><tr><th /><th>Sample</th><th>What</th><th>Exposure</th><th>Order</th><th /></tr></thead>

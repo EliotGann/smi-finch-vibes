@@ -103,3 +103,4 @@ body { margin: 0; }
 .queue-table td button:disabled { opacity: .5; }
 .queue-table h2 small { font-weight: 400; margin-left: .5rem; }
 .worker-line { margin: 0 0 .5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (min-width: 2600px) { :root { font-size: 21px; } }

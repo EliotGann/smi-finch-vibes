@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 const NEW = '+';
 
 // Opens where the user clicked, ready to type: name, Tab, details, Enter.
-export default function AddSample({ at, position, holders, mounted, holder: first, save, close, typed }) {
+export default function AddSample({ at, position, holders, mounted, holder: first, save, close, typed, listed = [] }) {
   const [name, setName] = useState(''), [notes, setNotes] = useState('');
   const [holder, setHolder] = useState(first || (holders.length ? '' : NEW)), [newHolder, setNewHolder] = useState('');
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState('');
@@ -36,7 +36,9 @@ export default function AddSample({ at, position, holders, mounted, holder: firs
       if (e.key === 'Escape') close();
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit(e);
     }}>
-    <label>Sample name <input ref={input} aria-label="New sample name" value={name} maxLength={128} onChange={(e) => setName(e.target.value)} /></label>
+    <label>Sample name <input ref={input} aria-label="New sample name" value={name} maxLength={128} onChange={(e) => setName(e.target.value)} list="listed-samples" /></label>
+    <datalist id="listed-samples">{listed.map((s) => <option key={s.id} value={s.name} />)}</datalist>
+    {listed.some((s) => s.name.toLowerCase() === name.trim().toLowerCase()) && <small>In the list already: it gets this position.</small>}
     <label>Details <textarea aria-label="New sample details" rows={2} value={notes} maxLength={2000} onChange={(e) => setNotes(e.target.value)} /></label>
     <label>Bar or holder <select aria-label="Holder of the new sample" value={holder} onChange={(e) => setHolder(e.target.value)}>
       {!holder && <option value="">Choose…</option>}

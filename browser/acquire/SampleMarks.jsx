@@ -8,10 +8,10 @@ export const far = (um) => (Math.abs(um) >= 1000 ? `${(Math.abs(um) / 1000).toFi
 // Up when the stage has to go up in that axis to bring the sample to the beam. Longer for farther, from 20 µm to 10 mm.
 function Arrow({ um }) {
   if (um == null || Math.abs(um) < NEAR) return null;
-  const length = 8 + 7 * Math.min(2.7, Math.log10(Math.abs(um) / NEAR)), up = um > 0 ? -1 : 1;
+  const length = 16 + 8 * Math.min(2.7, Math.log10(Math.abs(um) / NEAR)), up = um > 0 ? -1 : 1;
   const px = (n) => `calc(${n}px * var(--px))`;
-  return <g className="depth" style={{ transform: `translate(${px(-14)}, 0px)` }}>
-    <g style={{ transform: 'scale(var(--px))' }}><path d={`M0 ${(-up * length) / 2}V${(up * length) / 2}m-4 ${-up * 5}l4 ${up * 5}l4 ${-up * 5}`} /></g>
+  return <g className="depth" style={{ transform: `translate(${px(-20)}, 0px)` }}>
+    <g style={{ transform: 'scale(var(--px))' }}><path d={`M0 ${(-up * length) / 2}V${(up * length) / 2}m-6 ${-up * 7}l6 ${up * 7}l6 ${-up * 7}`} /></g>
   </g>;
 }
 
