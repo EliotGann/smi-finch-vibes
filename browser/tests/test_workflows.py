@@ -501,19 +501,11 @@ def test_backend_and_post_reduction_analysis(workstation, monkeypatch):
 
 
 def test_catalog_hierarchy(workstation, monkeypatch):
-    from types import SimpleNamespace
     import science
 
     _, call, _ = workstation
     assert call("cycles")["current"] == "fixture"
-    monkeypatch.setattr(
-        science.nsls2api,
-        "build_cycle_proposal_list",
-        lambda cycle, **kw: [
-            SimpleNamespace(display_label=cycle, data_session="pass-123")
-        ],
-    )
-    assert call("proposals", cycle="fixture", all=True)[0]["session"] == "pass-123"
+    assert call("proposals", cycle="fixture")["proposals"][0]["session"] == "pass-123"
 
     def distinct(cat, *, key, unified_filters, **kw):
         assert list(map(tuple, unified_filters)) == [

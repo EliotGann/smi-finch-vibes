@@ -260,7 +260,11 @@ to start again at the newest entries.
 
 1. In **Analysis**, use the filters at the top of the Scans panel to browse **cycle → proposal → project → scans**. Each level shows matching
    scans and the choices beneath it. The initial cycle is the current facility
-   cycle, or the remembered choice in this browser session. **Search**
+   cycle, or the remembered choice in this browser session. The newest scans show at once; **Proposal** lists yours
+   from the facility API (staff: all of SMI's) with their number of scans, and is remembered on this computer. An
+   older cycle asks for a proposal first, because Tiled needs up to a minute to go through a whole cycle
+   (`catalog.py` has the measurements). Commissioning proposals show all their scans, which carry no real cycle.
+   Without the facility API, as at home, type a proposal number; the list then comes from Tiled, later. **Search**
    refines that scope; **Find in loaded scans** filters the results already fetched. Scroll near the bottom for another 25 scans, or use **Load more scans**.
    **Select newest matching scans** takes a bounded selection across pages.
    Click a scan to select it; check additional scans for comparison. On analysis

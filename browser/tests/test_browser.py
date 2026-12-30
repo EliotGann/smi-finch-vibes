@@ -232,9 +232,9 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
     service.bookmarks=SampleBook(redis);app.state.acquisition=service
     release_search = threading.Event()
     searches = []
-    from examples import sci
+    import catalog
 
-    fixture_search = sci.tb.fetch_page_fast
+    fixture_search = catalog.page
 
     def delayed_search(*args, **kwargs):
         if not any(f[1] in ('sample_id', 'sample_name') for f in args[1]):
@@ -243,10 +243,10 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
         if not any(f[1] == 'data_session' for f in args[1]):
             offset, limit = kwargs['offset'], kwargs['limit']
             return [dict(uid='fixture-a' if i == 0 else f'synthetic-{i}', scan_id=i, sample_name='Scroll fixture')
-                    for i in range(offset, min(offset + limit, 503))], 503
+                    for i in range(offset, min(offset + limit, 503))]
         return fixture_search(*args, **kwargs)
 
-    monkeypatch.setattr(sci.tb, "fetch_page_fast", delayed_search)
+    monkeypatch.setattr(catalog, "page", delayed_search)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -543,7 +543,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
                 && document.querySelectorAll('.page-rail button svg').length===5
                 && document.querySelector('.workspace-modes a').textContent.trim()==='Control'
                 && document.querySelector('.scan-sidebar').getBoundingClientRect().right <= document.querySelector('.workspace main').getBoundingClientRect().left;""")
-            until(lambda: contains('25 of 503 runs loaded'))
+            until(lambda: contains('Newest 25 runs loaded'))
             js('document.querySelector("button.scan").click()')
             until(lambda: contains("1 selected"))
             page_times = []
@@ -552,13 +552,13 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
                     const status = document.querySelector('.scan-results [role="status"]');
                     const started = performance.now();
                     const changes = new MutationObserver(() => {
-                        if (!status.textContent.startsWith(arguments[0])) return;
+                        if (!status.textContent.includes(arguments[0])) return;
                         list.dataset.elapsed = performance.now() - started;
                         changes.disconnect();
                     });
                     changes.observe(status, {childList:true, characterData:true, subtree:true});
-                    list.scrollTop = list.scrollHeight;''', f'{min(loaded, 503)} of')
-                until(lambda: contains(f'{min(loaded, 503)} of 503 runs loaded'))
+                    list.scrollTop = list.scrollHeight;''', f'{min(loaded, 503)} ')
+                until(lambda: contains(f'Newest {loaded} runs loaded' if loaded < 503 else '503 of 503 runs loaded'))
                 page_times.append(float(js('return document.querySelector(".scan-window").dataset.elapsed')))
                 assert js('return document.querySelectorAll("button.scan").length <= 20')
             record_property('scroll_page_ms', json.dumps(page_times))
@@ -567,8 +567,8 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             click("Unselect all")
             until(lambda: contains("0 selected"))
             assert js('''const filters = document.querySelectorAll('.primary-filters select');
-                return filters.length === 3 && [...filters].every(el => el.offsetWidth > 0)
-                    && filters[2].disabled;''')
+                return filters.length === 2 && [...filters].every(el => el.offsetWidth > 0)
+                    && filters[1].disabled;''')
 
             def choose(label, value):
                 return js(
@@ -584,7 +584,11 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
                     value,
                 )
 
-            until(lambda: choose("Filter proposal", "pass-123"))
+            click("Filter proposal")
+            until(lambda: js("return document.querySelector('.proposal-picker [data-session=pass-123] strong')?.textContent === '2'"))
+            assert not contains("Nothing measured") or js("return !!document.querySelector('.proposal-picker .none')")
+            js("document.querySelector('.proposal-picker [data-session=pass-123]').click()")
+            until(lambda: contains("Fixture proposal"))
             until(lambda: choose("Filter project", "film"))
             assert js(
                 'const e=document.querySelector(".catalog");return e.scrollWidth<=e.clientWidth+1'

@@ -12,7 +12,7 @@ import httpx
 from acquire.service import Acquisition, acquire_error
 from acquire import planner
 import qserver
-from server import ROOT, Workstation, create_app, public_error, selected_uids, serve
+from server import ROOT, create_app, public_error, selected_uids, serve, started
 
 
 def tiled_export(ws, data, *, preview):
@@ -58,7 +58,7 @@ def tiled_export(ws, data, *, preview):
 
 
 def application(password, ws=None):
-    ws = ws or Workstation()
+    ws = ws or started()
     router = APIRouter()
 
     @router.post('/api/planner-catalog')

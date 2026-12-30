@@ -17,6 +17,7 @@ import {
 import { DerivedLogbook } from './logbook';
 import { findKey, onRequest, onUnlock, shareUnlock, openRun, openWindow, role, setShowing, showSample } from './windows';
 import ReadingLogin from './ReadingLogin';
+import ProposalPicker from './ProposalPicker';
 import { useStaff } from './staff';
 import { CatalogActivity, ErrorText, request, Select, Table, Tree, useData, useLive } from './ui';
 import { Baselines, Collection, Explore, Export, TiledExport, Published, Primary, Process } from './analysis';
@@ -39,7 +40,8 @@ function Catalog({ search, setSearch, uids, select, locked, rev, session }) {
   const [type, setType] = useState('anywhere'),
     [field, setField] = useState('sample_name'),
     [value, setValue] = useState('');
-  const [all, setAll] = useState(false),
+  const [asked, ask] = useState(0),
+    [whole, setWhole] = useState(false),
     [limit, setLimit] = useState(25),
     [estimate, setEstimate] = useState(''),
     [suggestions, setSuggestions] = useState([]),
@@ -49,23 +51,39 @@ function Catalog({ search, setSearch, uids, select, locked, rev, session }) {
   const cycle = search.filters.find((f) => f[1] === 'cycle')?.[2] || '';
   const project = search.filters.find((f) => f[1] === 'project_name')?.[2] || '';
   useEffect(() => setSuggestions([]), [field, type, search]);
+  useEffect(() => setWhole(false), [search]);
   const props = useData(
     user && search.ready ? 'proposals' : null,
-    { cycle, all, facility: cycles.result?.facility },
+    { cycle },
     user,
   );
+  const [counted, setCounted] = useState(false);
+  const counts = useData(
+    props.result && cycle ? 'proposal-counts' : null,
+    { cycle },
+    `${user} ${asked}`,
+    counted ? 0 : 700,
+  );
+  useEffect(() => setCounted(Boolean(counts.result?.done)), [counts.result]);
+  // Without a proposal only the newest scans of all come quickly, and those are of the current cycle.
+  const slow = !proposal && cycle && cycle !== cycles.result?.current && search.filters.length === 1 && !whole;
   const projects = useData(proposal ? 'projects' : null, { session: proposal, cycle }, user);
   useEffect(() => {
-    if (search.ready || (!cycles.result && !cycles.error)) return;
+    if (search.ready || session.loading || (!cycles.result && !cycles.error)) return;
     const saved = sessionStorage.getItem('smi.cycle');
     const initial =
       saved === '' || cycles.result?.options.includes(saved) ? saved : cycles.result?.current;
-    filters(initial ? [['exact', 'cycle', initial]] : []);
-  }, [cycles.result, cycles.error, search.ready]);
+    const last = JSON.parse(localStorage.getItem('smi.proposal') || 'null');
+    const again = user && last?.user === user && last.cycle === initial && last.session;
+    filters([
+      ...(initial ? [['exact', 'cycle', initial]] : []),
+      ...(again ? [['exact', 'data_session', again]] : []),
+    ]);
+  }, [cycles.result, cycles.error, search.ready, session.loading]);
   useEffect(() => {
     setEstimate('');
     setCounting(false);
-    if (!value.trim() || !search.ready) return;
+    if (!value.trim() || !search.ready || !proposal) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       setCounting(true);
@@ -90,11 +108,21 @@ function Catalog({ search, setSearch, uids, select, locked, rev, session }) {
   function filters(next) {
     setSearch({ ready: true, page: 0, filters: next });
   }
+  // Opened again on this computer, the window goes straight back to this proposal.
+  function remember(cycle, session) {
+    localStorage.setItem('smi.proposal', JSON.stringify({ user, cycle, session }));
+  }
+  function widen() {
+    sessionStorage.setItem('smi.cycle', '');
+    remember('', proposal);
+    filters(search.filters.filter((f) => f[1] !== 'cycle'));
+  }
   function scope(key, value) {
     const levels = ['cycle', 'data_session', 'project_name'];
     const replaced = levels.slice(levels.indexOf(key));
     const next = search.filters.filter((f) => !replaced.includes(f[1]));
     if (key === 'cycle') sessionStorage.setItem('smi.cycle', value);
+    if (key === 'data_session') remember(cycle, value);
     filters(value ? [...next, ['exact', key, value]] : next);
   }
   function append(t, k, v) {
@@ -113,21 +141,20 @@ function Catalog({ search, setSearch, uids, select, locked, rev, session }) {
             ))}
           </select>
         </label>
-        <label>
-          Proposal
-          <select
-            aria-label="Filter proposal"
+        <div className="proposal-filter">
+          <span>Proposal</span>
+          <ProposalPicker
+            listed={props.result}
+            loading={props.loading}
+            away={Boolean(props.result ? props.result.tiled : cycles.result?.facility === false)}
+            counts={counts.result?.counts || {}}
+            done={counted || Boolean(counts.error)}
+            cycle={cycle}
             value={proposal || ''}
-            onChange={(e) => scope('data_session', e.target.value)}
-          >
-            <option value="">All accessible scans</option>
-            {props.result?.map((p) => (
-              <option key={p.session} value={p.session}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            choose={(session) => scope('data_session', session)}
+            refresh={() => ask((n) => n + 1)}
+          />
+        </div>
         <label>
           Project
           <select
@@ -145,18 +172,6 @@ function Catalog({ search, setSearch, uids, select, locked, rev, session }) {
           </select>
         </label>
       </div>
-      <label>
-        <input
-          type="checkbox"
-          disabled={!cycle}
-          checked={all}
-          onChange={(e) => setAll(e.target.checked)}
-        />
-        List all SMI proposals in cycle
-      </label>
-      {cycles.result?.facility === false && (
-        <small>Facility directory unavailable; listing proposals from Tiled.</small>
-      )}
       <ErrorText value={failure || cycles.error || props.error || projects.error} />
       <form
         onSubmit={(e) => {
@@ -267,10 +282,20 @@ function Catalog({ search, setSearch, uids, select, locked, rev, session }) {
   return (
     <div className="catalog">
       {controls}
-      {search.ready && !session.loading && (
+      {search.ready && !session.loading && slow && (
+        <p className="choose-first">
+          Choose a proposal to see its scans from {cycle}.{' '}
+          <button type="button" onClick={() => setWhole(true)}>
+            List the whole cycle (slow)
+          </button>
+        </p>
+      )}
+      {search.ready && !session.loading && !slow && (
         <ScanResults
           key={JSON.stringify([search, user, rev])}
           filters={search.filters}
+          counted={Boolean(proposal)}
+          widen={proposal && cycle ? widen : null}
           uids={uids}
           select={select}
           locked={locked}
@@ -281,15 +306,17 @@ function Catalog({ search, setSearch, uids, select, locked, rev, session }) {
 }
 
 const rowHeight = 40;
-function ScanResults({ filters, uids, select, locked }) {
+function ScanResults({ filters, counted, widen, uids, select, locked }) {
   const [rows, setRows] = useState([]),
     [total, setTotal] = useState(null);
   const [loading, setLoading] = useState(true),
+    [slow, setSlow] = useState(false),
     [error, setError] = useState('');
   const [find, setFind] = useState(''),
     [top, setTop] = useState(0);
   const cursor = useRef(0),
     pending = useRef(null),
+    counting = useRef(null),
     list = useRef(null);
   const seen = useRef(new Set());
   async function load() {
@@ -308,8 +335,10 @@ function ScanResults({ filters, uids, select, locked }) {
         return true;
       });
       setRows((previous) => [...previous, ...added]);
-      setTotal(result.total);
-      cursor.current = result.rows.length < 25 || (page + 1) * 25 >= result.total ? null : page + 1;
+      cursor.current = result.more ? page + 1 : null;
+      if (!result.more) setTotal(seen.current.size);
+      else if (!page && counted)
+        request('count', { filters }, counting.current.signal).then(setTotal, () => {});
     } catch (e) {
       if (!controller.signal.aborted) setError(e.message);
     } finally {
@@ -320,8 +349,18 @@ function ScanResults({ filters, uids, select, locked }) {
     }
   }
   useEffect(() => {
+    if (!loading) return;
+    const timer = setTimeout(() => setSlow(true), 3000);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [loading]);
+  useEffect(() => {
+    counting.current = new AbortController();
     load();
     return () => {
+      counting.current.abort();
       pending.current?.abort();
       pending.current = null;
     };
@@ -349,9 +388,20 @@ function ScanResults({ filters, uids, select, locked }) {
       <h3>Scan results</h3>
       <ErrorText value={error} />
       <p role="status" className={loading ? 'working' : ''}>
-        {total !== null && `${rows.length} of ${total} runs loaded`}
+        {total !== null
+          ? `${rows.length} of ${total} runs loaded`
+          : rows.length > 0 && `Newest ${rows.length} runs loaded`}
         {loading && ' Searching catalog…'}
+        {slow && ' The first look at older or large proposals can take up to a minute.'}
       </p>
+      {widen && total === 0 && !loading && (
+        <p className="choose-first">
+          Nothing found in this cycle.{' '}
+          <button type="button" onClick={widen}>
+            Look in all cycles
+          </button>
+        </p>
+      )}
       <label>
         Find in loaded scans{' '}
         <input

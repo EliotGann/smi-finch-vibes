@@ -22,7 +22,7 @@ def test_log_in_to_read_data(monkeypatch, tmp_path, firefox):  # noqa: F811
     monkeypatch.setenv("SMI_BROWSER_CACHE_DIR", str(tmp_path / "data"))
     app, ws = fixture_app(monkeypatch, secrets.token_hex(16), application)
     app.state.acquisition = Beamline(monkeypatch).service
-    ws.reset = lambda: None  # keeps the example catalog
+    ws.reset = lambda: setattr(ws, "who", None)  # keeps the example catalog
     who, answers = {"user": None}, []
 
     def begin(_):

@@ -1027,3 +1027,23 @@ main:has(> .qserver-frame:not([hidden])) {
 .login-panel .primary { background: #105c78; color: white; }
 .login-panel .primary:disabled { background: #f2f5f7; color: #494b4d; }
 .login-panel .check { display: flex; gap: .4rem; }
+
+fieldset:has(> .primary-filters) .primary-filters { position: relative; }
+.primary-filters .proposal-filter { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); align-items: center; gap: .3rem; }
+.proposal-picker { min-width: 0; }
+.proposal-picker > button { width: 100%; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.proposal-picker > section { position: absolute; margin-top: .2rem; left: 0; right: 0; z-index: 20; box-sizing: border-box; padding: .5rem; color: #263b45; background: white; border: 1px solid #aebfc6; box-shadow: 0 3px 12px #163b4b55; }
+.proposal-picker input { box-sizing: border-box; width: 100%; }
+.proposal-picker ul { max-height: 50vh; margin: .4rem 0; padding: 0; overflow-y: auto; list-style: none; }
+.proposal-picker li > button { display: grid; grid-template-columns: auto 1fr auto; gap: .5rem; width: 100%; padding: .3rem .4rem; border: 0; background: none; font: inherit; text-align: left; }
+.proposal-picker li > button:is(:hover, :focus-visible) { background: #e8f1f5; }
+.proposal-picker li > button[aria-pressed=true] { background: #d3e6ee; }
+.proposal-picker .title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.proposal-picker li small { display: block; color: #56676f; }
+.proposal-picker li strong { font-variant-numeric: tabular-nums; }
+.proposal-picker .none { opacity: .6; }
+.proposal-picker .group { padding: .3rem .4rem; font-size: .85em; font-weight: 700; color: #56676f; }
+.choose-first { padding: .6rem; background: #eef4f7; }
+.proposal-picker .away { margin: .4rem 0; padding: .4rem .6rem; background: #fff8e1; border-left: .3rem solid #e0a100; }
+.proposal-picker .away small { display: block; margin-top: .3rem; }
+.proposal-picker .typed { width: 100%; margin-top: .3rem; background: #105c78; color: white; }

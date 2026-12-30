@@ -5,6 +5,7 @@ import os
 import threading
 from collections import OrderedDict
 from contextlib import contextmanager, nullcontext
+from datetime import date
 from time import monotonic
 from concurrent.futures import CancelledError
 from pathlib import Path
@@ -12,6 +13,7 @@ from tempfile import TemporaryDirectory, TemporaryFile
 from uuid import uuid4
 from zipfile import ZipFile
 
+import httpx
 from fastapi import FastAPI, Body, Depends, Header, HTTPException, Request
 from fastapi.responses import (
     FileResponse,
@@ -20,10 +22,10 @@ from fastapi.responses import (
     StreamingResponse,
 )
 from starlette.background import BackgroundTask
+import catalog
 import local_account
 from smi_browser import auth, nsls2api
 from smi_browser.models.roi import roi_slices
-from smi_browser.config import RECENT_CYCLES, DEFAULT_CYCLE
 from reduction_backend import SmiTiledBackend
 from smi_browser.data.masks import (
     default_mask_path_for,
@@ -41,6 +43,7 @@ import derived_logbook
 
 ROOT = Path(__file__).resolve().parent
 PAGESIZE = 25
+UNLOCKED = {"unlock", "session", "cycles", "proposals", "proposal-counts", "projects", "search", "count", "suggest", "matches"}
 
 
 class Workstation:
@@ -54,13 +57,46 @@ class Workstation:
         self.workflow_result = None
         self.profile_stack = None
         self.lock = threading.RLock()
+        self.connecting = threading.RLock()
+        self.who = None
+        self.current = catalog.cycles_until(date.today())[0]
+        self.proposals = catalog.Proposals()
+        self.counts = catalog.Counts(self.count_proposal)
         self.cancel = threading.Event()
         self.job = {"state": "idle"}
 
     def cat(self):
-        if self.catalog is None:
-            self.catalog = sci.tb.connect()
-        return self.catalog
+        with self.connecting:
+            if self.catalog is None:
+                self.catalog = sci.tb.connect()
+            return self.catalog
+
+    def user(self):
+        """Who reads data. Asked again after a minute, because the login may end elsewhere."""
+        with self.connecting:
+            if not self.who or monotonic() - self.who[1] > 60:
+                found = auth.tiled_whoami(sci.tb.TILED_URI)
+                self.who = (found, monotonic()) if found else None
+            return self.who and self.who[0]
+
+    def count_proposal(self, key):
+        cycle, session = key
+        filters = [("exact", "data_session", session), ("exact", "cycle", cycle)]
+        return sci.tb.count_fast(self.cat(), self.narrow(filters))
+
+    def narrow(self, filters):
+        if not self.proposals.online():
+            self.proposals.learn(filters, lambda asked: sci.tb.count_fast(self.cat(), asked))
+        return self.proposals.narrow(filters, self.current)
+
+    def warm(self):
+        """Connect while the browser is still opening."""
+        try:
+            self.proposals.online()
+            if self.user():
+                self.cat()
+        except Exception:
+            pass  # the window asks again, and shows why
 
     def browse(self, uid, fresh=False):
         if not fresh and uid in self.browse_runs:
@@ -80,9 +116,11 @@ class Workstation:
             self.profile_stack['file'].close()
             self.profile_stack = None
         self.browse_runs.clear()
-        if self.catalog is not None:
-            self.catalog.context.close()
-        self.catalog = None
+        self.counts.clear()
+        with self.connecting:
+            if self.catalog is not None:
+                self.catalog.context.close()
+            self.catalog = self.who = None
         self.results.clear()
         self.workflow_result = None
         self.preview = None
@@ -154,6 +192,7 @@ class Workstation:
             "logout",
             "cycles",
             "proposals",
+            "proposal-counts",
             "projects",
             "search",
             "count",
@@ -386,7 +425,7 @@ class Workstation:
         if action == "session":
             return {
                 **self.backend.configuration(),
-                "user": auth.tiled_whoami(sci.tb.TILED_URI),
+                "user": self.user(),
             }
         if action == "login":
             if self.job["state"] == "running":
@@ -410,54 +449,51 @@ class Workstation:
         if action == "logout":
             if self.job["state"] == "running":
                 raise ValueError("Cancel the active job before logging out")
-            self.reset()
-            auth.tiled_logout(sci.tb.TILED_URI)
+            with self.connecting:  # or a request in between would remember who just left
+                self.reset()
+                auth.tiled_logout(sci.tb.TILED_URI)
             self.job = {"state": "idle"}
             return {}
         if action == "cycles":
-            reachable = nsls2api.api_reachable()
-            cycles = nsls2api.fetch_cycles() if reachable else []
-            current = nsls2api.fetch_current_cycle() if cycles else DEFAULT_CYCLE
+            cycles = nsls2api.fetch_cycles() if self.proposals.online() else []
+            by_date = catalog.cycles_until(date.today())
+            current = nsls2api.fetch_current_cycle() if cycles else by_date[0]
             options = sorted(
-                set(cycles or RECENT_CYCLES) - {"commissioning"}, reverse=True
+                (c for c in cycles or by_date if c <= (current or c) and c != "commissioning"), reverse=True
             ) + ["commissioning"]
+            self.current = current if current in options else options[0]
             return dict(
                 options=options,
-                current=current if current in options else options[0],
+                current=self.current,
                 facility=bool(cycles),
             )
-        if action == "proposals":
-            user = auth.tiled_whoami(sci.tb.TILED_URI)
+        if action in ("proposals", "proposal-counts"):
+            user = self.user()
             if not user:
-                raise ValueError("Sign in to list proposals")
+                raise ValueError("Log in to read data to list proposals")
             cycle = data.get("cycle") or None
-            if not data.get("facility", True):
-                proposals = nsls2api.proposals_from_tiled(self.cat(), cycle)
-            elif data.get("all") and cycle:
-                proposals = nsls2api.build_cycle_proposal_list(cycle, max_workers=2)
-            else:
-                proposals = nsls2api.build_proposal_list(user, cycle)
-            return [
-                dict(label=p.display_label, session=p.data_session) for p in proposals
-            ]
+            listed = None
+            if self.proposals.online():
+                try:
+                    listed = self.proposals.listing(user, cycle)
+                except httpx.HTTPError:
+                    pass
+            if listed is None:
+                listed = self.proposals.from_tiled(self.cat(), user, cycle, self.current)
+            if action == "proposals":
+                return listed
+            if listed.get("tiled"):
+                return dict(counts=listed["counts"], done=True)
+            if not cycle:
+                return dict(counts={}, done=True)  # proposals of many cycles are slow to count
+            return self.counts.get((user, cycle), [p["session"] for p in listed["proposals"]])
         if action == "projects":
-            return (
-                sci.tb.distinct_values(
-                    self.cat(),
-                    key="project_name",
-                    unified_filters=[
-                        ("exact", "data_session", sci.key(data["session"])),
-                        *(
-                            [("exact", "cycle", sci.key(data["cycle"]))]
-                            if data.get("cycle")
-                            else []
-                        ),
-                    ],
-                    counts=True,
-                    size_limit=0,
-                )
-                or []
-            )
+            filters = [("exact", "data_session", sci.key(data["session"]))]
+            if data.get("cycle"):
+                filters.append(("exact", "cycle", sci.key(data["cycle"])))
+            return sci.tb.distinct_values(
+                self.cat(), key="project_name", unified_filters=self.narrow(filters),
+                counts=True, size_limit=0, timeout=60) or []
         if action in ("search", "count", "suggest", "matches"):
             filters = data.get("filters", [])
             if len(filters) > 24 or any(
@@ -467,6 +503,7 @@ class Workstation:
                 for f in filters
             ):
                 raise ValueError("Invalid search filters")
+            filters = self.narrow(filters)
             if action == "count":
                 return sci.tb.count_fast(self.cat(), filters)
             if action == "suggest":
@@ -484,10 +521,8 @@ class Workstation:
                     self.cat(), filters, max_uids=max(1, min(32, int(data["limit"])))
                 )
             page = max(0, int(data.get("page", 0)))
-            rows, total = sci.tb.fetch_page_fast(
-                self.cat(), filters, offset=page * PAGESIZE, limit=PAGESIZE
-            )
-            return dict(rows=rows, total=total)
+            rows = catalog.page(self.cat(), filters, offset=page * PAGESIZE, limit=PAGESIZE)
+            return dict(rows=rows, more=len(rows) == PAGESIZE)
 
     def batch_action(self, action, data):
         uids = selected_uids(data)
@@ -915,9 +950,15 @@ def public_error(exc):
     return f"{type(exc).__name__}: operation failed; check the selected data and Tiled session."
 
 
+def started():
+    ws = Workstation()
+    threading.Thread(target=ws.warm, daemon=True).start()
+    return ws
+
+
 def application(password, ws=None):
     """Analysis-only entry point, independent of the launcher's credentials."""
-    return create_app(password, ws or Workstation(), assets_dir=ROOT / 'dist-analysis')
+    return create_app(password, ws or started(), assets_dir=ROOT / 'dist-analysis')
 
 
 def create_app(password, ws, *, assets_dir, beamline_routes=None, lifespan=None):
@@ -951,8 +992,8 @@ def create_app(password, ws, *, assets_dir, beamline_routes=None, lifespan=None)
     @app.post("/api/{action}", dependencies=[Depends(authorize)])
     def api(action: str, data: dict = Body(...)):
         try:
-            # These touch no workstation state, so they never wait for a slow catalog request.
-            with nullcontext() if action in ("unlock", "cycles") else ws.lock:
+            # These touch no workstation state, so a slow one never holds up the rest.
+            with nullcontext() if action in UNLOCKED else ws.lock:
                 value = ws.dispatch(action, data)
                 if isinstance(value, (FileResponse, StreamingResponse)):
                     return value

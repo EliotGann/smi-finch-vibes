@@ -6,6 +6,7 @@ import pandas as pd
 import xarray as xr
 
 import science as sci
+import catalog
 from server import Workstation, application
 from smi_browser import auth
 from smi_tiled.integrator import CombinedReductionResult, GIReductionResult
@@ -193,13 +194,11 @@ def fixture_app(patch, password, factory=application):
     patch.setattr(sci.nsls2api, "api_reachable", lambda: True)
     patch.setattr(sci.nsls2api, "fetch_cycles", lambda: ["fixture"])
     patch.setattr(sci.nsls2api, "fetch_current_cycle", lambda: "fixture")
-    patch.setattr(
-        sci.nsls2api,
-        "build_proposal_list",
-        lambda *_: [
-            SimpleNamespace(display_label="Fixture proposal", data_session="pass-123")
-        ],
-    )
+    patch.setattr(ws.proposals, "listing", lambda *_: dict(staff=True, proposals=[
+        dict(id="123", session="pass-123", title="Fixture proposal", pi="Ann Lee", team=[], own=True, commissioning=False),
+        dict(id="456", session="pass-456", title="Nothing measured", pi="Cy Fox", team=[], own=False, commissioning=False)]))
+    patch.setattr(sci.tb, "count_fast", lambda cat, filters: len(search(cat, filters, 0, 99))
+                  if ["data_session", "pass-456"] not in [list(f[1:]) for f in filters] else 0)
     patch.setattr(
         sci.tb,
         "distinct_values",
@@ -218,9 +217,9 @@ def fixture_app(patch, password, factory=application):
         ]
         for _, _, v in filters:
             rows = [r for r in rows if v in str(r)]
-        return rows[offset : offset + limit], len(rows)
+        return rows[offset : offset + limit]
 
-    patch.setattr(sci.tb, "fetch_page_fast", search)
+    patch.setattr(catalog, "page", search)
     patch.setattr(sci, "reduce_smi_combined", synthetic_result)
     patch.setattr(
         sci, "reduce_smi_gi", lambda **kw: synthetic_result(geometry="grazing", **kw)

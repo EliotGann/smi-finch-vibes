@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
+// Only what someone waits for: proposals and counts arrive in the background and say so themselves.
 const catalogOperations = {
   search: 'Searching scans',
-  count: 'Counting matches',
   cycles: 'Loading cycles',
-  proposals: 'Loading proposals',
   projects: 'Loading projects',
   suggest: 'Finding field values',
   matches: 'Selecting matching scans',
