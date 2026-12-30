@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import Alignment from './Alignment';
 import Bookmarks from './Bookmarks';
 import { useBookmarks } from './useBookmarks';
 import { Experiment } from './experiment';
@@ -628,6 +629,9 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
           </div>}
           <div hidden={page !== 'Experiment'}>
             <Experiment state={state} draftSample={draftSample} openAddItem={() => navigate('QueueServer')} bookmarks={bookmarks} acquire={request} />
+          </div>
+          <div hidden={page !== 'Alignment'}>
+            <Alignment state={state} bookmarks={bookmarks} staff={staff} active={page === 'Alignment'} request={request} usePoll={usePoll} />
           </div>
           {page === 'Environment' && <Environment state={state} staff={staff} request={request} />}
           {page === 'Camera' && <Camera state={state} bookmarks={bookmarks} staff={staff} placing={placing} />}

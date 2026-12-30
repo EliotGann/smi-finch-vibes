@@ -173,6 +173,7 @@ class Commissioning:
             # Its description names the axis that gives every energy a new spot.
             fresh_spots="energy_path" in ((plans["plans_allowed"].get("acquire_from_spec") or {}).get("description") or ""),
             devices=sorted(names),
+            movables=sorted(k for k, movable in names.items() if movable),
             movable=[k for k in (*self.jogs, self.exposure, TOP_EXPOSURE, *SETPOINTS) if names.get(k)],
             setpoints=[k for k in SETPOINTS if names.get(k)],
             jogs=[dict(device=k, step=s, units=u, maximum=self.jog_limits.get(k)) for k, (s, u) in self.jogs.items()],
@@ -263,7 +264,7 @@ class Commissioning:
             raise Refused("A previous command is not yet resolved; check history")
         async with self.lock:
             caps = await self.discover()
-            if plan not in caps["plans"] or (device is not None and device not in caps["movable"]):
+            if plan not in caps["plans"] or (device is not None and device not in caps["movable"] and device not in caps["movables"]):
                 raise Refused("Required plan or movable device is not allowed for this login")
             blocker = await self.motion_blocker(await self.get("status"))
             if blocker:

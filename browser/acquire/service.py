@@ -17,8 +17,8 @@ from pydantic import ValidationError
 from redis.exceptions import RedisError
 from tornado.httpclient import HTTPClientError
 
-from . import overlays, planner
-from .beamline_status import direct_beam, StatusStore, beamline_status, login_records
+from . import alignment, overlays, planner
+from .beamline_status import StatusStore, beamline_status, direct_beam, login_records
 from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, check_setpoint, idle_blocker, pose_key
 from .login import Login
 from .proposals import ProposalAccess
@@ -317,6 +317,9 @@ class Acquisition:
             raise Refused(f"{wrong[0]} does not exist. Correct the list, or leave those samples out")
         return await asyncio.to_thread(book.edit, body, proposal)
 
+    async def current_pose(self):
+        return await asyncio.to_thread(read_pose, self.get_camera())
+
     async def pose_at(self, params):
         """The stage positions that put a clicked spot at the beam, or the present ones without a click.
 
@@ -346,6 +349,8 @@ class Acquisition:
         backend, ctrl = self.backend, self.backend.controls
         if resource == "linkam-trend":
             return list(self.trend)
+        if resource in ("alignment-setup", "alignment-result"):
+            return await alignment.read(self, resource)
         if resource == "login-choices":
             return await self.login.choices()
         if resource == "login-proposal":
@@ -555,6 +560,10 @@ class Acquisition:
             return await self.measure(body)
         if resource == "quick-scan":
             return await self.quick_scan(body)
+        if resource == "alignment-scan":
+            return await alignment.scan(self, body)
+        if resource == "alignment-move":
+            return await alignment.move(self, body)
         if resource == "login":
             return await self.change_login(body)
         if resource == "queue-action" and backend.queue_controls:
