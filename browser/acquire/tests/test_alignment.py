@@ -12,7 +12,7 @@ IDLE = dict(manager_state="idle", re_state="idle", worker_environment_exists=Tru
 NAMES = ("sample_piezo_x", "sample_piezo_y", "sample_piezo_th", "stage_x", "stage_theta", "cslit.h", "cslit.vg", "hfm.x", "piezo.x", "waxs", "energy",
          "oav_acquire_time")
 SEEN = ("pil2M", "pil900KW", "pin_diode", "xbpm2", "xbpm3")
-PLANS = ("mv", "mvr", "scan", "rel_scan")
+PLANS = ("mv", "mvr", "move_slit", "scan", "rel_scan")
 EDGE = dict(version=1, updated="2026-12-30T21:00:00Z", uid="u1", scan_id=7, sample_name="alignment", result=dict(
     motor="piezo_y", detector="pin_diode", profile_kind="edge", model_name="erf", fit_success=True, cen=40.0, peak=70.0, com=float("nan"),
     x=[-100.0 + 10 * i for i in range(21)], y=[float(i) for i in range(21)], yerr=[1.0] * 21, left_base=None))
@@ -132,13 +132,13 @@ def test_the_coarse_stage_is_moved_by_the_distance_and_slits_need_staff():
     sent = acq.backend.controls.submit_named = AsyncMock(return_value={})
     post(acq, "move", dict(device="stage_x", value=1.25, uid="u1"))
     assert sent.await_args.args[:2] == ("mvr", ["stage_x", 0.75])
-    slit = dict(EDGE, result=dict(EDGE["result"], motor="cslit.h", x=[0.0, 1.0, 2.0], y=[1.0] * 3))
+    slit = dict(EDGE, result=dict(EDGE["result"], motor="cslit_h", x=[0.0, 1.0, 2.0], y=[1.0] * 3))
     acq = acquire(published=slit)
     sent = acq.backend.controls.submit_named = AsyncMock(return_value={})
     with pytest.raises(Refused, match="staff"):
         post(acq, "move", dict(device="cslit.h", value=1.0, uid="u1"))
     post(acq, "move", dict(device="cslit.h", value=1.0, uid="u1", staff=True))
-    assert sent.await_args.args[:2] == ("mv", ["cslit.h", 1.0])
+    assert sent.await_args.args[:2] == ("move_slit", ["cslit.h", 1.0])
 
 
 def test_the_next_scan_can_start_by_moving_there_through_the_queue():

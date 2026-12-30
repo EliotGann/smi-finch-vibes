@@ -91,7 +91,8 @@ def device_of(motor, caps):
     for name in (base, dotted, "sample_" + dotted, "stage_" + dotted.removeprefix("huber_")):
         if name in caps["movables"]:
             return name
-    return None
+    # The scan records wbs_h for the worker's wbs.h.
+    return next((name for name in caps["movables"] if name.replace(".", "_") == dotted), None)
 
 
 async def stored(acq):
@@ -124,7 +125,11 @@ def check_move(shown, value, current, limit):
             raise Refused(f"That is {abs(value - current):g} away. At most {limit:g} at a time")
 
 
-def move_item(device, value, current):
+def move_item(device, value, current, group="piezo"):
+    if group == "slit":
+        return dict(item_type="plan", name="move_slit", args=[device, value])
+    if group in ("mirror", "other"):
+        raise Refused("Finch does not move this motor. Use the staff screens in Phoebus")
     if device.startswith("stage_"):
         if current is None:
             raise Refused("The present position is unknown")
@@ -160,12 +165,14 @@ async def move(acq, body):
     device, value = body["device"], body["value"]
     if type(value) not in (int, float) or not math.isfinite(value):
         raise Refused("Enter a finite numeric value")
-    refuse_staff(device, caps, body.get("staff"))
+    group = refuse_staff(device, caps, body.get("staff"))["group"]
     shown = (await stored(acq))[1]
     same_analysis(shown, body.get("uid"), device, caps)
     current = await where(acq, device)
     check_move(shown, value, current, ctrl.jog_limits.get(device))
-    item = move_item(device, value, current)
+    item = move_item(device, value, current, group)
+    if item["name"] not in caps["plans"]:
+        raise Refused("The worker cannot move this yet. Reload the profile after its update")
     return await ctrl.submit_named(item["name"], item["args"], device=device, value=value)
 
 
@@ -199,7 +206,7 @@ def plan(scan, caps, staff, direct, current, shown, limit):
             raise Refused("Moving first goes only with a scan around the present position")
         same_analysis(shown, scan.uid, scan.device, caps)
         check_move(shown, scan.first, current, limit)
-        items.insert(0, move_item(scan.device, scan.first, current))
+        items.insert(0, move_item(scan.device, scan.first, current, found["group"]))
     return items
 
 
