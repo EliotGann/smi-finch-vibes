@@ -81,10 +81,17 @@ function lineout(points, values, log) {
   return { top, parts: points.map((p, i) => [p, values[i] == null || !(top > low) ? null : Math.max(0, Math.min(1, at(values[i])))]) };
 }
 
+// q (1/nm) of a pixel of the SAXS picture, from what the calculation used. Picture rows count up from the bottom, its row 0 being the last row of the detector.
+export function qAt(saxs, pixelMm, rows, col, row) {
+  if (!saxs) return null;
+  const r = Math.hypot(col - saxs.col, rows - 1 - row - saxs.row) * pixelMm;
+  return (4 * Math.PI * Math.sin(Math.atan(r / saxs.sdd_mm) / 2)) / (saxs.wavelength_angstrom / 10);
+}
+
 const short = (v) => (v == null ? 'masked' : Number.isInteger(v) ? v : Number(v.toPrecision(4)));
 
 // The cursor with the row and column through it, drawn in bands along the bottom and the left.
-export function cursorOverlay(cross, view, log, names = ['x', 'y']) {
+export function cursorOverlay(cross, view, log, names = ['x', 'y'], more = '') {
   if (!cross) return { traces: [], shapes: [], annotations: [] };
   const [a, b] = view.x, [c, d] = view.y, [x, y] = cross.at;
   const row = lineout(cross.x, cross.row, log), column = lineout(cross.y, cross.column, log);
@@ -106,6 +113,6 @@ export function cursorOverlay(cross, view, log, names = ['x', 'y']) {
       { ...line, x0: a, x1: b, y0: y, y1: y },
     ],
     annotations: [{ ...note, x: 1, y: 1, xanchor: 'right', yanchor: 'top',
-      text: `Cursor ${names[0]} ${short(cross.label?.[0] ?? x)}  ${names[1]} ${short(cross.label?.[1] ?? y)}  value ${short(cross.value)}` }],
+      text: `Cursor ${names[0]} ${short(cross.label?.[0] ?? x)}  ${names[1]} ${short(cross.label?.[1] ?? y)}  value ${short(cross.value)}${more}` }],
   };
 }

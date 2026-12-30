@@ -324,7 +324,7 @@ class Workstation:
                 gridded=comp.gridded,
             )
         if action in (
-            'published-revisions', 'published-products', 'published-profile', 'products', 'frame-curves',
+            'published-revisions', 'published-products', 'published-profile', 'products', 'frame-curves', 'frame-iq',
             'analysis-axes', 'analyze', 'calibrate', 'metadata', 'live', 'baseline',
             'scalars', 'dynamic-mask', 'mask', 'mask-edit', 'profile', 'profile-stack',
             'profile-stack-page', 'profile-stack-download', 'roi-frame', 'roi-stack-histogram', 'frame', 'roi', 'save-rois',
@@ -716,6 +716,11 @@ class Workstation:
                 **self.backend.products(result, data.get("frame")),
                 parameters=params,
             )
+        if action == "frame-iq":
+            stored = self.restore(uid)
+            if not stored:
+                raise ValueError("Process the scan first")
+            return self.backend.frame_iq(stored[0], int(data["index"]))
         if action in ("frame-curves", "analysis-axes", "analyze"):
             stored = self.restore(uid)
             if not stored:

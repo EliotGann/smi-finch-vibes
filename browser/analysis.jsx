@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Contrast, palettes } from './contrast';
-import { colorValues, cursorOverlay, HINT, logFloor, MASKED } from './imageView';
+import { colorValues, cursorOverlay, HINT, logFloor, MASKED, qAt } from './imageView';
 import { download, ErrorText, Plot, request, Select, Table, Tree, useData } from './ui';
 import PeakMaps from './peaks';
 import CompareIQ from './comparison';
@@ -8,6 +8,7 @@ import { columnName, defaultAxes } from './columns';
 import { images, perImage, seconds, words } from './estimate';
 import { fieldName, known, scanLabel } from './scans';
 import Visible from './Visible';
+import FrameIq from './FrameIq';
 import GeometryOptions from './parameters';
 import TechniqueProcess from './TechniqueProcess';
 import ProcessedMap, { FrameStrip, useFrameData } from './ProcessedMap';
@@ -265,6 +266,7 @@ export function Detector({
   cursor,
   onCursor,
   settle = 0,
+  geometry,
 }) {
   // Stepping fast asks for one image only when it stops, and for the next one in advance.
   const [asked, setAsked] = useState(index);
@@ -335,7 +337,9 @@ export function Detector({
   const valid = mask.result?.x.length === result.x.length && mask.result.x[0] === result.x[0] && mask.result.y[0] === result.y[0]
     && mask.result.y.length === result.y.length ? mask.result.z : null;
   const z = colorValues(result.z, log, contrast[0] ?? 1, valid);
-  const cross = cursorOverlay(cursor && result.cross, seen, log);
+  const saxs = field?.startsWith('pil2M') ? geometry?.saxs : null, [rows] = result.shape;
+  const q = cursor && result.cross && saxs ? qAt(saxs, geometry.pixel_mm, rows, result.cross.label[0], result.cross.label[1]) : null;
+  const cross = cursorOverlay(cursor && result.cross, seen, log, ['x', 'y'], q == null ? '' : `  q ${q.toPrecision(3)} nm⁻¹`);
   return (
     <>
       <p>
@@ -367,6 +371,8 @@ export function Detector({
             showscale: false,
           },
           ...cross.traces,
+          ...(saxs ? [{ type: 'scatter', mode: 'markers', x: [saxs.col + 0.5], y: [rows - saxs.row], name: 'Beam centre', hovertemplate: 'Beam centre, from the calculation<extra></extra>',
+            marker: { symbol: 'cross-thin-open', size: 16, line: { color: '#ff4fd8', width: 1.5 } }, showlegend: false }] : []),
           ...polygons
             .filter((p) => p.x.length)
             .map((p) => ({
@@ -462,7 +468,8 @@ export function Explore({
   const [tileCount, setTileCount] = useState(8),
     [overlay, setOverlay] = useState(''),
     [expanded, expand] = useState(false);
-  const stage = useRef(null), [loaded, setLoaded] = useState({});
+  const stage = useRef(null), [loaded, setLoaded] = useState({}), [geometry, setGeometry] = useState(null);
+  const alone = !grid && !live && uids.length === 1 && !reported.rgb && stream === 'primary';
   useEffect(() => {
     const update = () => expand(document.fullscreenElement === stage.current);
     document.addEventListener('fullscreenchange', update);
@@ -913,6 +920,7 @@ export function Explore({
       {cells.length > 4 && <p role="status">
         {cells.length} pictures are chosen and {cells.filter(([uid, i]) => loaded[`${uid}/${i}`]).length} are loaded so far: each one is read when you scroll to it. Choose fewer scans to see them side by side.
       </p>}
+      <div className={alone ? 'with-iq' : undefined}>
       <div className={'detector-stage ' + (grid || uids.length > 1 ? 'image-grid' : '')}>
         {cells.map(([uid, i]) => (
           <div key={grid ? `${uid}/${i}` : uid}>
@@ -925,6 +933,7 @@ export function Explore({
             <Visible first={uid === cells[0][0] && i === cells[0][1]} onSeen={() => setLoaded((prev) => (prev[`${uid}/${i}`] ? prev : { ...prev, [`${uid}/${i}`]: 1 }))}>
             <Detector
               settle={grid ? 0 : 150}
+              geometry={alone && uid === uids[0] ? geometry : null}
               uid={uid}
               stream={stream}
               field={field}
@@ -958,6 +967,8 @@ export function Explore({
             </Visible>
           </div>
         ))}
+      </div>
+      {alone && <FrameIq uid={uids[0]} index={frame} rev={rev} onGeometry={setGeometry} />}
       </div>
       {!grid && (
         <div className="image-overlay" hidden={!overlay}>

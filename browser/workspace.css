@@ -1129,3 +1129,4 @@ select, textarea { font: inherit; font-size: .92em; }
 .selection-tools textarea { width: 100%; box-sizing: border-box; }
 .detector-stage .not-loaded { display: grid; place-items: center; background: #f2f5f7; color: #4a5a63; }
 .detector-stage.image-grid > div { min-height: calc(clamp(17rem, 45vh, 40rem) + 5rem); }
+.with-iq { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 1rem; align-items: start; }
