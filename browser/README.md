@@ -126,6 +126,72 @@ opening a scan opens one.
   turns by more than 1° clicks are refused until it is calibrated again. For a camera other than SMI's, add a `top_camera` section to
   the camera settings with the same fields as `epics`.
 
+## Help page and the SMI calendar
+
+**Help** is in both windows (`help/Help.jsx`). Its words and how-tos are in `help/help.json`, which staff may edit: each
+word has an `id`, a `term`, an optional list `also` of other words people search for, and a `text`; each how-to has an `id`, a
+`title`, an `intro` and `steps`, each with a `text`, and optionally a `picture` (a file in `help/pictures/`) and its `alt`.
+The server reads the file for every request, so a reload of the page shows an edit. A small "?" button elsewhere
+(`HelpLink` in `help/topic.jsx`) opens the entry with the `id` it names.
+
+The pictures are made, not drawn: from `browser/help`, with the practice beamline (a simulation, with an invented proposal),
+
+```sh
+FINCH_DIR=$PWD/.. bash /home/xf12id/agent/ui-deep-clean/practice/run.sh make-pictures.py [GROUP ...] [--shots DIR]
+```
+
+It writes `pictures/*.webp` (together about 200 kB). Groups are `place`, `measure`, `energy`, `nobeam` and `results` (`results`
+reads three real scans of your own account from Tiled and shows no name or proposal; it is skipped without Tiled). `--shots`
+keeps the whole screen of each picture, to choose a different crop. Where a page changed, a step says which button or text it
+did not find; the crops follow the buttons and texts named in the script, not pixels.
+
+**The calendar** (local contact of the day, the scheduled proposal, the week and the cycle) comes from one file per cycle that
+staff load. Names, proposals and phone numbers are not in this repository. The file is kept in the beamline's Redis (db 3,
+`swaxsconfig:finch.schedule`, the one before it in `swaxsconfig:finch.schedule.previous`), next to the other Finch settings.
+Open **Help** in the Control window, switch **Staff tools** on, open **Load the schedule for a cycle**, choose or paste the file,
+press **Check the file** (it says what is in it and what it would replace), type the cycle and press the button that names it.
+The server checks the file again and refuses a wrong confirmation. Without a file, or without Redis (an analysis-only
+computer may have none), the page says "Ask beamline staff" and why there is no calendar. Outside the cycle of the file
+it says so and shows no name for today. The standing contacts (below) are always shown from the file.
+Reading and loading need the workstation password like every other request (`authorize` in `server.py`, for both servers).
+The day changes at 08:00 New York time, whatever the time zone of the browser: the server works out "now" in the file's zone.
+
+The file is JSON. Times are local clock times of `timezone`, without zone or offset; a day runs from 08:00 to 08:00 and
+the periods must follow each other without overlap. An invented example:
+
+```json
+{
+  "format": 1,
+  "cycle": "2031-2",
+  "timezone": "America/New_York",
+  "note": "Days run 08:00 to 08:00. Beam times often start or end at 9 or 10 am.",
+  "contacts": {
+    "ann": {"name": "Ann Example", "email": "ann@example.org", "phone": "x1111", "role": "Lead beamline scientist"},
+    "bo": {"name": "Bo Sample", "email": "bo@example.org", "phone": "x2222"}
+  },
+  "standing": ["ann"],
+  "periods": [
+    {"start": "2031-05-05T08:00", "end": "2031-05-06T08:00", "kind": "commissioning", "title": "Setup commissioning"},
+    {"start": "2031-05-06T08:00", "end": "2031-05-08T08:00", "kind": "beamtime", "contact": "bo",
+     "setup": "Hard", "proposal": "900001", "title": "Doe"},
+    {"start": "2031-05-08T08:00", "end": "2031-05-08T16:00", "kind": "interlock"},
+    {"start": "2031-05-08T16:00", "end": "2031-05-09T08:00", "kind": "studies"}
+  ],
+  "notes": [{"at": "2031-05-07T08:00", "text": "Remove the pipe"}]
+}
+```
+
+- `format` is 1. `cycle` looks like `2031-2`. `timezone` is an IANA name. `note` is optional text shown under the calendar.
+- `contacts` is an object from a short key (lower case, digits, `-`, `_`) to `name`, optional `email`, `phone` and `role`.
+- `standing` lists the keys of the people who are always shown first, such as the lead beamline scientist.
+- `periods` are in time order. `start` and `end` look like `2031-05-06T08:00`. `kind` is `beamtime`, `commissioning`,
+  `development`, `maintenance`, `studies`, `interlock`, `holiday` or `other`. The kinds `maintenance`, `studies`,
+  `interlock` and `holiday` are dark: no beam for users. `contact` is a key of `contacts`
+  or empty. `setup`, `proposal` and `title` are free text of at most 120 characters, all optional. A part day is a period
+  that does not start or end at 08:00.
+- `notes` are short texts for a moment, such as a holiday or a pipe change, shown with the day they fall on.
+- Anything else is refused, so that a typo does not pass silently; the message says where it is.
+
 ## Acquire
 
 Open **Control** and choose **Camera**, **Samples**, **Experiment**, or **QueueServer**. RunEngine is inside QueueServer.

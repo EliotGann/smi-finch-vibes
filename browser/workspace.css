@@ -1124,3 +1124,51 @@ select, textarea { font: inherit; font-size: .92em; }
 .measure .sizes { display: flex; flex-wrap: wrap; gap: .2rem .8rem; }
 .measure .sizes input { width: 5rem; }
 .acquisition .measure .sizes label { flex-wrap: nowrap; white-space: nowrap; }
+
+/* Help page */
+.help { display: grid; gap: 1.2rem 2rem; align-items: start; max-width: 110rem; }
+@media (min-width: 1350px) {
+  .help { grid-template-columns: minmax(26rem, 5fr) minmax(28rem, 6fr); }
+  .help-people { position: sticky; top: 7rem; max-height: calc(100vh - 8rem); overflow: auto; }
+}
+.help h3 { margin: .8rem 0 .3rem; color: #105c78; font-size: 1.05rem; }
+.help h3:first-child { margin-top: 0; }
+.help p { margin: .3rem 0; }
+.help small { display: block; color: #494b4d; }
+.help .contact { margin: .2rem 0; }
+.help .today { margin-top: .6rem; padding: .5rem .7rem; background: #f2f5f7; border-left: 4px solid #b2d33b; }
+.help .today h3 { margin-top: 0; }
+.help .dark-note { padding: .3rem .5rem; background: #202020; color: white; }
+.help .later, .help .outside { color: #494b4d; }
+.help .calendar { margin-top: .8rem; }
+.help-week { margin: .6rem 0; font-size: .92rem; }
+.help-week caption { text-align: left; font-weight: 700; color: #105c78; padding: .2rem 0; }
+.help-week thead th { position: static; }
+.help-week tbody th { position: static; background: #f2f5f7; color: #494b4d; white-space: nowrap; font-weight: 500; }
+.help-week td, .help-week th { padding: .2rem .45rem; vertical-align: top; }
+.help-week tr.kind-maintenance td, .help-week tr.kind-studies td, .help-week tr.kind-interlock td, .help-week tr.kind-holiday td { background: #202020; color: white; }
+.help-week tr.kind-commissioning td { background: #f9e29b; }
+.help-week tr.kind-development td { background: #cbe6dd; }
+.help-week tr.today-row th, .help-week tr.today-row td { border-top: 2px solid #105c78; border-bottom: 2px solid #105c78; }
+.help .today-badge { color: #105c78; }
+.help-search { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: end; margin-bottom: .6rem; }
+.help-search label { display: grid; gap: .2rem; flex: 1 1 16rem; }
+.help .walkthrough { margin: .4rem 0; padding: .3rem .6rem; border: 1px solid #c0c0c0; background: white; }
+.help .walkthrough summary { font-weight: 700; color: #105c78; }
+.help .walkthrough ol { list-style: decimal; margin: .5rem 0 .3rem 1.4rem; padding: 0; max-height: none; overflow: visible; }
+.help .walkthrough li { display: list-item; padding: .3rem 0; }
+.help .walkthrough img { display: block; max-width: min(100%, 44rem); height: auto; margin-top: .3rem; border: 1px solid #aebfc6; }
+.help .words { margin: 0; }
+.help .word { padding: .35rem .5rem; border-bottom: 1px solid #dddddd; }
+.help .word.picked { background: #f9e29b; }
+.help .word dt { font-weight: 700; color: #105c78; }
+.help .word dd { margin: .1rem 0 0; }
+.help .load-schedule { padding: .5rem .7rem; border: 1px solid #aebfc6; background: #f2f5f7; }
+.help .load-schedule label { display: grid; gap: .2rem; margin: .4rem 0; }
+.help .load-schedule textarea { font: inherit; font-family: monospace; width: 100%; box-sizing: border-box; }
+.help .schedule-summary { display: grid; grid-template-columns: max-content 1fr; gap: .15rem .8rem; margin: .5rem 0; }
+.help .schedule-summary dt { font-weight: 700; }
+.help .schedule-summary dd { margin: 0; }
+.help-link { min-width: 1.6rem; padding: 0 .35rem; margin-left: .3rem; border-radius: 50%; font-weight: 700; line-height: 1.4; }
+.help-week { table-layout: fixed; }
+.help-week thead th:first-child { width: 9.5rem; }
