@@ -2,6 +2,7 @@
 
 import hmac
 import os
+import re
 import threading
 from collections import OrderedDict
 from contextlib import contextmanager, nullcontext
@@ -41,6 +42,7 @@ import numpy as np
 import science as sci
 import published
 import derived_logbook
+import help_schedule
 
 ROOT = Path(__file__).resolve().parent
 PAGESIZE = 25
@@ -997,6 +999,8 @@ def create_app(password, ws, *, assets_dir, beamline_routes=None, lifespan=None)
         """How many windows have unlocked by themselves. Also tells the launcher that the server is up."""
         return {"windows": app.state.opened}
 
+    app.state.schedule = help_schedule.Schedule()
+    app.include_router(help_schedule.routes(), dependencies=[Depends(authorize)])
     if beamline_routes is not None:
         app.include_router(beamline_routes, dependencies=[Depends(authorize)])
 
@@ -1022,6 +1026,11 @@ def create_app(password, ws, *, assets_dir, beamline_routes=None, lifespan=None)
             return HTMLResponse((ROOT / "index.html").read_text())
         if beamline_routes is not None and page == 'qserver':
             return HTMLResponse((ROOT / 'qserver.html').read_text())
+        if page.startswith('help-pictures/'):
+            picture = ROOT / 'help' / 'pictures' / page.removeprefix('help-pictures/')
+            if re.fullmatch(r'[a-z0-9-]+\.(png|webp)', picture.name) and picture.is_file():
+                return FileResponse(picture, headers={'Cache-Control': 'no-cache'})
+            raise HTTPException(404)
         if page == 'workspace.js':
             return FileResponse(assets_dir / page, headers={'Cache-Control': 'no-store'})
         if page in ('plotly.min.js', 'finch.css') or (beamline_routes is not None and page in ('qserver.js', 'qserver.css')):
