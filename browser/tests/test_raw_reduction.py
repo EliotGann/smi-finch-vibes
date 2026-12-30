@@ -115,3 +115,23 @@ def test_raw_detector_to_result(monkeypatch, tmp_path, geometry):
                 equal_nan=True,
                 rtol=1e-10,
             )
+
+
+def test_curves_for_comparison():
+    """Each detector's curve where it exists, and the image nearest to each asked energy."""
+    from types import SimpleNamespace
+    import pandas as pd
+    import xarray as xr
+    from reduction_backend import SmiTiledBackend
+
+    q = [1.0, 2.0]
+    result = SimpleNamespace(
+        merged_iq=xr.Dataset({"I": ("q", [1.0, 2.0]), "saxs_I": ("q", [1.0, np.nan]), "waxs_I": ("q", [np.nan, np.nan])}, coords={"q": q}),
+        per_frame_iq=xr.Dataset({"I": (("frame", "q"), [[1.0, 1.0], [2.0, 2.0], [3.0, 3.0]])}, coords={"q": q}))
+    backend = SmiTiledBackend()
+    assert list(backend.parts(result)["parts"]) == ["I", "saxs_I"] and backend.parts(result)["images"] == 3
+    assert backend.parts(SimpleNamespace()) == dict(parts={}, images=0)
+    axes = pd.DataFrame(dict(energy_ev=[7100.0, 7112.2, 7130.0]))
+    found = backend.at_energies(result, axes, [7112, 7113, 7200])
+    assert [(c["energy"], c["y"][0]) for c in found] == [(7112.2, 2.0), (7130.0, 3.0)]
+    assert backend.at_energies(result, pd.DataFrame(dict(x=[1, 2, 3])), [7112]) == []

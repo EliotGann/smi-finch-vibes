@@ -4,6 +4,7 @@ import { colorValues, cursorOverlay, HINT, logFloor, MASKED } from './imageView'
 import { download, ErrorText, Plot, request, Select, Table, Tree, useData } from './ui';
 import PeakMaps from './peaks';
 import CompareIQ from './comparison';
+import { fieldName, scanLabel } from './scans';
 import GeometryOptions from './parameters';
 import TechniqueProcess from './TechniqueProcess';
 import ProcessedMap, { FrameStrip, useFrameData } from './ProcessedMap';
@@ -298,7 +299,7 @@ export function Detector({
           },
         ]}
         layout={{
-          title: { text: `${uid} · RGB frame ${result.index + 1}/${result.count}` },
+          title: { text: `${scanLabel(uid)} · picture ${result.index + 1} of ${result.count}` },
           xaxis: { range: view.x, autorange: !view.x },
           yaxis: { range: view.y, autorange: view.y ? false : 'reversed' },
           uirevision: `${uid}/${field}`,
@@ -316,7 +317,7 @@ export function Detector({
   return (
     <>
       <p>
-        {uid} · frame {result.index + 1}/{result.count} · {result.shape.join(' × ')} pixels
+        <span title={uid}>{scanLabel(uid)}</span> · {fieldName(field)} · image {result.index + 1} of {result.count} · {result.shape.join(' × ')} pixels
       </p>
       <GestureCanvas tool={tool} onSelection={onSelection} view={seen} full={full} onNavigate={onNavigate} onCursor={onCursor}><Plot
         fill
@@ -396,6 +397,8 @@ export function Detector({
   );
 }
 
+let lastField = ''; // the detector chosen last, also after another page or scan
+
 export function Explore({
   uids,
   stream,
@@ -417,7 +420,7 @@ export function Explore({
   updated,
 }) {
   const fields = Object.keys(images),
-    [choice, choose] = useState(''),
+    [choice, choose] = useState(lastField),
     [log, setLog] = useState(true),
     [scale, setScale] = useState('Viridis');
   const [follow, setFollow] = useState(true),
@@ -578,15 +581,11 @@ export function Explore({
               {k}
             </button>
           ))}
-        <Select
-          label="Detector"
-          value={field || ''}
-          options={fields}
-          set={(v) => {
-            choose(v);
-            setFrame(0);
-          }}
-        />
+        <label>Detector <select aria-label="Detector" value={field || ''} onChange={(e) => {
+          choose(e.target.value);
+          lastField = e.target.value;
+          setFrame(0);
+        }}>{fields.map((f) => <option key={f} value={f}>{fieldName(f)}</option>)}</select></label>
         <Select
           label="Scale"
           options={['Viridis', 'Gray', 'Hot', 'Turbo']}
@@ -1370,7 +1369,7 @@ function StandardProcess({
                   x={x}
                   y={y}
                   z={z}
-                  title={`${id} · ${name}`}
+                  title={`${scanLabel(id)} · ${name}`}
                   xlabel={name === 'qxy / qz' ? 'qxy (nm⁻¹)' : 'q (nm⁻¹)'}
                   ylabel={name === 'qxy / qz' ? 'qz (nm⁻¹)' : 'χ (°)'}
                   source={{ uid: id, name, frame: null, rev }}

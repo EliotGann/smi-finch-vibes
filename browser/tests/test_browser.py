@@ -388,8 +388,14 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             assert queued_items[0]['kwargs'] == expected_times
             close_button = '[...doc.querySelectorAll("button")].find(b=>b.textContent==="Close worker environment")'
             until(lambda: in_queue(f'return !{close_button}.disabled;'))
-            in_queue(f'{close_button}.click();')
-            in_queue('[...doc.querySelectorAll("button")].find(b=>b.textContent==="Confirm close").click();')
+            in_queue(f'setTimeout(() => {close_button}.click());')
+            def asked():
+                try:
+                    return 'Close the worker?' in firefox('GetAlertText', {})['value']
+                except AssertionError:
+                    return False
+            until(asked)
+            firefox('AcceptAlert', {})
             until(lambda: ('POST', '/api/environment/close') in queue_requests)
             until(lambda: in_queue('return doc.body.innerText.includes("Worker environment closed.");'))
             assert js('return [...document.querySelectorAll(".page-rail button")].map(b => b.textContent)') == ['Camera', 'Samples', 'Environment', 'Experiment', 'Queue']
@@ -540,7 +546,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             click('Explore')
             assert contains("Reading data as offline-operator") and not contains("mA")  # no beamline status in Analysis
             assert js("""return document.querySelector('header .workspace-modes [aria-current]').textContent==='Analysis'
-                && document.querySelectorAll('.page-rail button svg').length===5
+                && document.querySelectorAll('.page-rail button svg').length===6
                 && document.querySelector('.workspace-modes a').textContent.trim()==='Control'
                 && document.querySelector('.scan-sidebar').getBoundingClientRect().right <= document.querySelector('.workspace main').getBoundingClientRect().left;""")
             until(lambda: contains('Newest 25 runs loaded'))
@@ -825,13 +831,13 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
                 until(lambda: js('''return document.querySelector('.profile-plot .js-plotly-plot')?.wrappedJSObject.data?.[1]?.y[0]===28.5'''))
             assert choose('Technique', 'Grazing incidence')
             click('Process primary scan')
-            until(lambda: contains('Reduction: complete') and contains('qxy / qz'))
+            until(lambda: contains('Processing: done') and contains('qxy / qz'))
             click('Next frame')
             click('Vertical')
             until(lambda: js('''return document.querySelector('.profile-plot .js-plotly-plot')?.wrappedJSObject.data?.[0]?.y[0]===4'''))
             assert choose('Technique', 'Transmission')
             click("Process primary scan")
-            until(lambda: contains("Reduction: complete") and contains('q / chi'))
+            until(lambda: contains("Processing: done") and contains('q / chi'))
             click('Horizontal')
             until(lambda: js('''return document.querySelector('.profile-plot .js-plotly-plot')?.wrappedJSObject.data?.[0]?.x.length===150'''))
             click("Compare I(q) curves")

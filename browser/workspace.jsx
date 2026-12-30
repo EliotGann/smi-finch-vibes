@@ -5,7 +5,7 @@ import FinchHeader from 'finch-header';
 import {
   ScanLine,
   FileText,
-  ChartLine,
+  ChartLine, ChartSpline,
   Settings2,
   ListVideo,
   BookOpen,
@@ -18,7 +18,8 @@ import { DerivedLogbook } from './logbook';
 import { findKey, onRequest, onUnlock, shareUnlock, openRun, openWindow, role, setShowing, showSample } from './windows';
 import ReadingLogin from './ReadingLogin';
 import ProposalPicker from './ProposalPicker';
-import { filterText, plainName, QuickFilters, ScanRow, SelectedScans } from './scans';
+import IqCompare from './IqCompare';
+import { filterText, known, plainName, QuickFilters, scanLabel, ScanRow, SelectedScans } from './scans';
 import { useStaff } from './staff';
 import { CatalogActivity, ErrorText, request, Select, Table, Tree, useData, useLive } from './ui';
 import { Baselines, Collection, Explore, Export, TiledExport, Published, Primary, Process } from './analysis';
@@ -31,6 +32,7 @@ const pages = [
   ['Derived logbook', BookOpen],
   ['Metadata', FileText, ['Run documents', 'Baseline / Config']],
   ['Primary', ChartLine],
+  ['Compare I(q)', ChartSpline],
   ['Reduce', Settings2, ['Process', 'Collection', 'Export', 'Published reductions']],
 ];
 const controls = BEAMLINE_BUILD ? [['Camera', Camera], ['Samples', FlaskConical], ['Environment', Thermometer], ['Experiment', Aperture], ['QueueServer', ListVideo]] : [];
@@ -518,7 +520,7 @@ function Metadata({ uids, metadata, rev }) {
       {compare && !result ? <p>{error || 'Loading comparison…'}</p> : !showTable ?
         <Tree name="Run documents" value={metadata} expandedDepth={2} /> :
         keys.length ? <Table key={`${term}/${diff}`} rows={keys.map(k => Object.fromEntries([
-          ['field', k], ...uids.map((u,i) => [compare ? u : 'value', records[i][k]])
+          ['field', k], ...uids.map((u,i) => [compare ? scanLabel(u) : 'value', records[i][k]])
         ]))} /> : <p>No matching fields.</p>}
   </>;
 }
@@ -595,14 +597,25 @@ function SidePanel({ id, title, label, defaultPinned = false, hidden, summary, c
   );
 }
 
+// A reload must not lose what someone was looking at.
+function restoreSelection() {
+  try {
+    const rows = JSON.parse(sessionStorage.getItem('smi.selected') || '[]');
+    rows.forEach((row) => known.set(row.uid, row));
+    return rows.map((row) => row.uid);
+  } catch {
+    return [];
+  }
+}
+
 function Workspace({ lock }) {
   const [bookmarkSlot, setBookmarkSlot] = useState(null);
   const [staff, toggleStaff] = useStaff();
-  const [page, setPage] = useState(() => !BEAMLINE_BUILD || role === 'analysis' ? 'Explore'
+  const [page, setPage] = useState(() => !BEAMLINE_BUILD || role === 'analysis' ? (pages.some(([name, , views]) => (views || [name]).includes(sessionStorage.getItem('smi.page'))) ? sessionStorage.getItem('smi.page') : 'Explore')
     : window.location.hash === '#experiment' ? 'Experiment' : role === 'control' ? 'Camera' : 'Explore'),
     [inspect, showInspector] = useState(false);
   const [search, setSearch] = useState({ filters: [], page: 0 }),
-    [uids, setUids] = useState([]),
+    [uids, setUids] = useState(() => (role === 'control' ? [] : restoreSelection())),
     [choice, setStream] = useState('primary');
   const [frame, setFrame] = useState(0),
     [live, setLive] = useState(false),
@@ -618,11 +631,10 @@ function Workspace({ lock }) {
     transmission: '{}',
     grazing: '{}',
   });
-  const [known] = useState(() => new Map());
   const uid = uids[0];
   const session = useData('session', {}, sessionRev),
     meta = useData(uid ? 'metadata' : null, { uid }, revision);
-  if (meta.result && !known.has(uid)) // opened from elsewhere, so no list has shown it
+  if (meta.result && known.get(uid)?.scan_id == null) // opened from elsewhere, so no list has shown it
     known.set(uid, { uid, ...['scan_id', 'sample_name'].reduce((row, key) => ({ ...row, [key]: meta.result.metadata?.start?.[key] }), {}) });
   const streams = (meta.result?.streams || []).filter((s) => s !== 'baseline');
   const publications = useData(uid && session.result?.user ? 'published-revisions' : null, { uid }, revision);
@@ -727,6 +739,12 @@ function Workspace({ lock }) {
       clearTimeout(timer);
     };
   }, [job?.state]);
+  useEffect(() => {
+    // Good news need no click to go away. Failures and written folders stay.
+    if (job?.state !== 'complete' || job.result?.directory || job.result?.export_error || Object.keys(job.result?.failures || {}).length) return;
+    const timer = setTimeout(() => setJob((now) => (now?.state === 'running' ? now : null)), 8000);
+    return () => clearTimeout(timer);
+  }, [job]);
   async function start(action, args) {
     notify('');
     try {
@@ -739,6 +757,12 @@ function Workspace({ lock }) {
     }
   }
   const control = controls.some(([name]) => name === page);
+  useEffect(() => {
+    if (role !== 'control') sessionStorage.setItem('smi.selected', JSON.stringify(uids.map((u) => known.get(u) || { uid: u })));
+  }, [uids, meta.result]);
+  useEffect(() => {
+    if (role === 'analysis') sessionStorage.setItem('smi.page', page);
+  }, [page]);
   const section = pages.find(([name, , views]) => (views || [name]).includes(page));
   const sectionName = section?.[0];
   const lastAnalysis = useRef('Explore');
@@ -773,6 +797,18 @@ function Workspace({ lock }) {
   }, []);
   useEffect(() => setShowing(control ? 'control' : 'analysis'), [control]);
   const sampleId = meta.result?.metadata?.start?.sample_id;
+  useEffect(() => {
+    const close = (e) => {
+      const menu = document.querySelector('.account[open]');
+      if (menu && (e.key === 'Escape' || (e.type === 'pointerdown' && !e.composedPath().includes(menu)))) menu.open = false;
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, []);
   return (
     <>
       <FinchHeader
@@ -837,7 +873,7 @@ function Workspace({ lock }) {
       {job && job.label !== 'Sign in' && (
         <div className="job-status" role="status">
           <strong>
-            {job.label}: {job.state}
+            {job.label === 'Reduction' ? 'Processing' : job.label}: {{ complete: 'done', running: 'working' }[job.state] || job.state}
           </strong>{' '}
           {job.elapsed != null && <span>· {job.elapsed} s </span>}
           {job.state === 'running' && (
@@ -847,8 +883,8 @@ function Workspace({ lock }) {
                 max={job.total || 1}
                 value={job.total ? job.current : undefined}
               />{' '}
-              {job.cancelling ? 'Cancellation requested' : job.stage?.replaceAll('_', ' ')}{' '}
-              {job.total > 0 &&
+              {job.cancelling ? 'Cancelling when this step ends…' : job.stage?.replaceAll('_', ' ').replace('/', ' of ')}{' '}
+              {job.total > 1 &&
                 `${job.current}/${job.total} (${Math.round((100 * job.current) / job.total)}%)`}
             </>
           )}
@@ -877,6 +913,7 @@ function Workspace({ lock }) {
               Cancel job
             </button>
           )}
+          {job.state !== 'running' && <button aria-label="Close this message" onClick={() => setJob(null)}>×</button>}
         </div>
       )}
       <ErrorText value={failure || session.error || meta.error || data.error} />
@@ -1023,6 +1060,7 @@ function Workspace({ lock }) {
                   }}
                 />
               )}
+              {page === 'Compare I(q)' && <IqCompare uids={uids} rev={revision} start={start} job={job} recipe={recipe} notify={notify} />}
               {page === 'Export' && (
                 <>
                   {BEAMLINE_BUILD && <TiledExport uids={uids} start={start} rev={revision} busy={job?.state === 'running'} />}

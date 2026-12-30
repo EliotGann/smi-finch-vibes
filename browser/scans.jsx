@@ -7,7 +7,19 @@ export function plainName(name) {
   return plain || (text.startsWith('{') ? 'no name' : text || 'no name');
 }
 
+// Every scan a list or a page has shown, so that its name can be used instead of its unique ID.
+export const known = new Map();
+export function scanLabel(uid) {
+  const row = known.get(uid);
+  return row?.scan_id != null ? `#${row.scan_id} ${plainName(row.sample_name)}` : String(uid).slice(0, 8);
+}
+
 const NAMES = { pil2M: 'SAXS', pil900KW: 'WAXS' };
+export function fieldName(field) {
+  const detector = Object.keys(NAMES).find((d) => field?.startsWith(d));
+  return detector ? `${NAMES[detector]} (${field.replace(/_image$/, '')})` : field?.startsWith('OAV') ? `Sample camera (${field.replace(/_image$/, '')})` : field;
+}
+
 // The detectors by what they measure; other recorded signals only matter when there is neither.
 export function measured(detectors) {
   const list = String(detectors || '').split(', ').filter((d) => d && d !== '?');
@@ -76,7 +88,7 @@ export function SelectedScans({ uids, known, select, children }) {
   return <div className="selected-scans" aria-label="Selected scans">
     {uids.map((uid) => {
       const row = known.get(uid);
-      return <span key={uid} title={uid}>{row ? <><b>#{row.scan_id}</b> {plainName(row.sample_name)}</> : uid.slice(0, 8)}
+      return <span key={uid} title={uid}>{row?.scan_id != null ? <><b>#{row.scan_id}</b> {plainName(row.sample_name)}</> : uid.slice(0, 8)}
         <button aria-label={`Unselect ${row?.scan_id ?? uid}`} onClick={() => select(uids.filter((u) => u !== uid))}>×</button></span>;
     })}
     {uids.length > 1 && <button onClick={() => select([])}>Unselect all</button>}

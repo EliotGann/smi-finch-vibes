@@ -349,11 +349,16 @@ class Workstation:
                     out[uid] = self.backend.map_preview(stored[0])
             elif action == "overlay":
                 result = self.restore(uid)
-                curve = self.backend.curve(result[0]) if result else None
+                pick = self.backend.parts if data.get("parts") else self.backend.curve
+                curve = pick(result[0]) if result else None
                 if curve is not None:
                     if data.get("summary_axes"):
                         axes = self.backend.axes(result[0], self.cat()[uid], uid)
                         curve["axes"] = axes.median().to_dict()
+                        curve["ends"] = [axes.min().to_dict(), axes.max().to_dict()]
+                        wanted = [float(e) for e in data.get("energies", [])][:20]
+                        if wanted:
+                            curve["series"] = self.backend.at_energies(result[0], axes, wanted)
                     out[uid] = curve
             elif action == "metadata-list":
                 out[uid] = dict(self.browse(uid).run.metadata)

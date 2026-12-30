@@ -6,6 +6,7 @@ maps and derived datasets. Only the default adapter uses smi-tiled conventions.
 
 import science
 import techniques
+import numpy as np
 import pandas as pd
 from copy import copy
 from concurrent.futures import CancelledError
@@ -79,6 +80,25 @@ class SmiTiledBackend:
         iq = getattr(result, "merged_iq", None)
         if iq is not None:
             return dict(x=iq.q.values, y=iq.I.values)
+
+    def parts(self, result):
+        """The joined curve and those of each detector, as far as they exist."""
+        iq, stack = getattr(result, "merged_iq", None), getattr(result, "per_frame_iq", None)
+        found = {}
+        for name in ("I", "saxs_I", "waxs_I"):
+            if iq is not None and name in iq and np.isfinite(iq[name].values).any():
+                found[name] = dict(x=iq.q.values, y=iq[name].values)
+        return dict(parts=found, images=0 if stack is None else stack.sizes["frame"])
+
+    def at_energies(self, result, axes, energies):
+        """The image taken nearest to each energy, once each, with the energy it really had."""
+        stack = getattr(result, "per_frame_iq", None)
+        key = next((k for k in ("energy_ev", "energy_energy", "energy") if k in axes), None)
+        if stack is None or "I" not in stack or key is None:
+            return []
+        measured = axes[key].values.astype(float)
+        frames = dict.fromkeys(int(np.nanargmin(abs(measured - e))) for e in energies if np.isfinite(measured).any())
+        return [dict(energy=measured[i], x=stack.q.values, y=stack.I.isel(frame=i).values) for i in frames]
 
     def axes(self, result, run, uid):
         stack = getattr(result, "per_frame_iq", None)

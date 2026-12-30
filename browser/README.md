@@ -273,6 +273,9 @@ to start again at the newest entries.
    **Select newest matching scans** takes a bounded selection across pages.
    Click a scan to select it; check additional scans for comparison. On analysis
    pages, use **Collapse scans** to reclaim the column, hover to preview it, or use **Pin scans** to keep it beside the current analysis tool.
+   **Compare I(q)** (`IqCompare.jsx`) puts the selected scans in one plot: it processes those not done yet with the
+   settings of **Process data**, and offers one detector or both, chosen energies of energy scans, a background scan to
+   subtract, shifted curves, and a table or picture to download. Selection and page survive a reload.
 2. **Metadata → Run documents** opens the start and stop documents. Search by
    key or value; with multiple scans selected, you can also show only differences.
    **Metadata → Baseline / Config** compares baseline and configuration values.
@@ -294,7 +297,7 @@ to start again at the newest entries.
    into common intensity bins. Use the CSV buttons to save measurements. Close
    the panel with Escape or reopen it from the image toolbar. A draft doesn't replace a cached ROI until
    you save definitions or compute. Set **Image view → Grid** to page through frames.
-3. **Reduce** groups **Process**, **Collection**, **Export** and **Published reductions**.
+3. **Process data** groups **Process**, **Collection**, **Export** and **Published reductions**.
    **Process** uses smi-tiled's own stream and geometry resolution. The
     scalar/Explore stream selector does not override this. For **Transmission**
     and **Grazing incidence**, set bin counts and use the parameter editor for
