@@ -1,10 +1,56 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { usePoll } from './app';
 
 const number = (session) => session?.replace('pass-', '');
 // The facility API does not say whether a SAF is posted, so people have to check.
 const REMINDER = 'Reminder: beamline staff must post the SAF of each experiment before it runs. “SAF approved” does not mean that it is posted. If you are unsure, check with them before changing the proposal.';
 const PENDING = ['starting', 'waiting', 'saving'];
+
+// Only a click in the window itself may copy. Without a clipboard, as over plain http, the older way.
+async function copy(page, code) {
+  try {
+    await page.navigator.clipboard.writeText(code);
+  } catch {
+    const box = page.document.createElement('textarea');
+    box.value = code;
+    page.document.body.append(box);
+    box.select();
+    const copied = page.document.execCommand('copy');
+    box.remove();
+    return copied;
+  }
+  return true;
+}
+
+// Kept here because the drop-down may close and open again while someone signs in.
+const popup = { page: null, code: null };
+
+// The sign-in window starts as a page of ours, so the code is copied there and not in the main window.
+// Microsoft wants it entered by hand: that stops anyone from having their own login approved by you.
+function fillPopup(page, status) {
+  const { document } = page;
+  document.title = 'Data collection login';
+  const add = (tag, words, style = {}) => {
+    const element = document.createElement(tag);
+    element.textContent = words;
+    Object.assign(element.style, style);
+    document.body.append(element);
+    return element;
+  };
+  document.body.replaceChildren();
+  Object.assign(document.body.style, { font: '17px Roboto, Arial, sans-serif', color: '#263b45', margin: '2rem', textAlign: 'center' });
+  if (!status) return add('p', 'Asking Microsoft for a code…');
+  add('p', 'Your sign-in code');
+  add('p', status.code, { font: 'bold 2.4rem monospace', letterSpacing: '.12em', userSelect: 'all', margin: '1rem' });
+  const go = add('button', 'Copy code and continue', { font: 'inherit', padding: '.7rem 1.2rem', background: '#105c78', color: 'white', border: 0, cursor: 'pointer' });
+  go.onclick = async () => {
+    if (!(await copy(page, status.code)) && !page.confirm(`The code could not be copied. Note it first: ${status.code}`)) return;
+    page.opener = null;
+    page.location = status.url;
+  };
+  add('p', 'On the Microsoft page, paste it with Ctrl+V. Then check the name before you sign in: the browser may remember someone else.');
+  go.focus();
+}
 
 const text = (p) => [p.id, p.title, p.pi, ...(p.team || [])].join(' ').toLowerCase();
 
@@ -54,7 +100,7 @@ function Authorized({ number: id, active, title, request, waiting }) {
 // In the proposal drop-down: the proposals of this login to choose from, and a button that opens into the list of proposals, then the Microsoft sign-in.
 // The sign-in itself happens on Microsoft's page; a login under way shows again when this is reopened.
 export default function LoginPanel({ request, staff, waiting }) {
-  const [open, setOpen] = useState(false), popup = useRef(null);
+  const [open, setOpen] = useState(false);
   const [status] = usePoll('login-status', 1500);
   const [choices, setChoices] = useState(null), [picked, setPicked] = useState([]);
   const [special, setSpecial] = useState(false), [find, setFind] = useState(''), [problem, setProblem] = useState('');
@@ -70,14 +116,16 @@ export default function LoginPanel({ request, staff, waiting }) {
   const pending = PENDING.includes(status?.state);
   useEffect(() => { if (pending) { setSeen(true); setOpen(true); } }, [pending]);
   useEffect(() => {
-    const page = popup.current;
-    if (!page || page.closed) return;
-    if (status?.state === 'waiting') {
-      page.opener = null;
-      page.location = status.url;
-      popup.current = null;
-    } else if (status?.state === 'failed') page.close();
-  }, [status?.state, status?.url]);
+    const { page } = popup;
+    if (!page) return;
+    if (status?.state === 'waiting' && popup.code !== status.code) {
+      popup.code = status.code; // once: afterwards the window may already be at Microsoft
+      if (!page.closed) fillPopup(page, status);
+    } else if ((popup.code || seen) && ['done', 'failed', 'cancelled'].includes(status?.state)) {
+      page.close();
+      Object.assign(popup, { page: null, code: null });
+    }
+  }, [status?.state, status?.code]);
   useEffect(() => {
     if (status?.state !== 'done' || !seen) return;
     setPicked([]);
@@ -87,10 +135,12 @@ export default function LoginPanel({ request, staff, waiting }) {
   const authorized = [...new Set([...(status?.named || []), ...(status?.active ? [status.active] : [])])].map(number);
   const result = seen && !pending && ['done', 'failed', 'cancelled'].includes(status?.state) && <p role={status.state === 'failed' ? 'alert' : 'status'}
     className={`login-result ${status.state}`}>{status.message}{status.state === 'done' && status.active && '. The project name did not change; set it below.'}</p>;
-  // Opened by the click itself, or the browser would block it; the address follows with the code.
+  // Opened by the click itself, or the browser would block it; the code follows.
   function signIn() {
-    popup.current = window.open('about:blank', 'smi-login', 'popup,width=560,height=720');
-    send({ proposals: picked }).then((sent) => !sent && popup.current?.close());
+    popup.page?.close();
+    Object.assign(popup, { page: window.open('about:blank', '_blank', 'popup,width=560,height=720'), code: null });
+    if (popup.page) fillPopup(popup.page);
+    send({ proposals: picked }).then((sent) => !sent && popup.page?.close());
   }
   const list = (special ? choices?.commissioning : choices?.proposals) || [];
   const titles = useMemo(() => new Map([...(choices?.proposals || []), ...(choices?.commissioning || [])].map((p) => [p.id, p.title])), [choices]);
@@ -122,10 +172,9 @@ export default function LoginPanel({ request, staff, waiting }) {
     {result}
     {!open ? <button className="login-open" aria-expanded={false} onClick={() => setOpen(true)}>Log in to choose proposals…</button> : <>
     {status?.state === 'waiting' ? <div className="login-code" role="status">
-      <p>Enter this code in the Microsoft window: <strong>{status.code}</strong>{' '}
-        <button onClick={() => navigator.clipboard.writeText(status.code)}>Copy</button></p>
-      <p>No window? <a href={status.url} target="_blank" rel="noreferrer">Open the sign-in page</a></p>
-      <p>Check the name before you sign in: the browser may remember someone else. Start no scan until this is finished.</p>
+      <p>Continue in the sign-in window. Start no scan until this is finished.</p>
+      <p>No window? Copy <strong>{status.code}</strong> <button onClick={() => copy(window, status.code)}>Copy</button> and{' '}
+        <a href={status.url} target="_blank" rel="noreferrer">open the sign-in page</a>.</p>
       <button disabled={busy} onClick={() => send({ cancel: true })}>Cancel</button>
     </div> : pending ? <p role="status">{status.message}</p> : <>
       {staff && <label className="check"><input type="checkbox" checked={special} onChange={(e) => { setSpecial(e.target.checked); setPicked([]); }} />

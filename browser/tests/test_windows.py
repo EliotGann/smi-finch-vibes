@@ -78,7 +78,7 @@ class Beamline:
 
         def sign_in(numbers=None):
             self.logins.append(numbers)
-            login.state = dict(state="waiting", url="https://login.microsoft.com/device", code="ABCD-1234", message="")
+            login.state = dict(state="waiting", url="/browser?signin", code="ABCD-1234", message="")
         login.choices, login.start, login.details = choices, sign_in, details
         self.service.store = SimpleNamespace(read=lambda db, *keys: [
             {"data_session": "pass-123", "username": "someone", "data_sessions_authorized": ["pass-123", "pass-654321"]}.get(k) for k in keys])
@@ -345,16 +345,37 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             js(tick, "Block copolymers")
             js("document.querySelector('[aria-label=\"Start with 222222\"]').click()")
             shot("login")
-            press("Log in for 2 proposals…")
+            main = firefox("GetWindowHandle", {})["value"]
+            before = set(firefox("GetWindowHandles", {}))
+            # A real click: the browser opens no window for a scripted one.
+            x, y = js("""const b=document.querySelector('.login-panel .primary'); b.scrollIntoView({block: 'center'});
+                const r=b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2].map(Math.round)""")
+            firefox("PerformActions", {"actions": [{"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": [
+                {"type": "pointerMove", "x": x, "y": y}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}]}]})
             until(lambda: shows("ABCD-1234"))
             assert beamline.logins == [["222222", "111111"]]
             shot("login-code")
+            # The code is copied in the sign-in window itself, which then goes on to Microsoft's address.
+            popup = until(lambda: next(iter(set(firefox("GetWindowHandles", {})) - before), None))
+            firefox("SwitchToWindow", {"handle": popup})
+            until(lambda: shows("ABCD-1234") and js("return document.activeElement.textContent") == "Copy code and continue")
+            shot("login-popup")
+            firefox("PerformActions", {"actions": [{"type": "key", "id": "keys", "actions": [
+                {"type": "keyDown", "value": "\ue007"}, {"type": "keyUp", "value": "\ue007"}]}]})
+            until(lambda: "signin" in firefox("GetCurrentURL", {})["value"])
+            firefox("SwitchToWindow", {"handle": main})
+            js("""const box=document.querySelector('[aria-label="New project name"]'); box.focus()""")
+            firefox("PerformActions", {"actions": [{"type": "key", "id": "keys", "actions": [
+                {"type": "keyDown", "value": "\ue009"}, {"type": "keyDown", "value": "v"}, {"type": "keyUp", "value": "v"}, {"type": "keyUp", "value": "\ue009"}]}]})
+            until(lambda: js("return document.querySelector('[aria-label=\"New project name\"]').value") == "ABCD-1234")
+            fill("New project name", "")
             js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
             until(lambda: not shows("ABCD-1234"))
             js("document.querySelector('.status-item [aria-label^=Proposal]').click()")
             until(lambda: shows("ABCD-1234"))  # still under way
             beamline.service.login.state = dict(state="done", message="Activated experiment with data session pass-222222 by someone")
             until(lambda: shows("Activated experiment") and shows("The project name did not change"))
+            until(lambda: popup not in firefox("GetWindowHandles", {}))
             js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
             press("Hide staff tools")
             press("Show the on-axis camera large")
