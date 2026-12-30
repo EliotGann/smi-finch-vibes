@@ -1,4 +1,6 @@
 import React from 'react';
+import { NAMES } from './columns';
+import { writeNumbers } from './scanNumbers';
 
 // Names often keep the template of the file name, as in AGB_{energy_energy:.2f}eV_wa{waxs_arc:04.1f}_sdd{pil2M_motor_z:.1f}mm.
 export function plainName(name) {
@@ -14,7 +16,6 @@ export function scanLabel(uid) {
   return row?.scan_id != null ? `#${row.scan_id} ${plainName(row.sample_name)}` : String(uid).slice(0, 8);
 }
 
-const NAMES = { pil2M: 'SAXS', pil900KW: 'WAXS' };
 export function fieldName(field) {
   const detector = Object.keys(NAMES).find((d) => field?.startsWith(d));
   return detector ? `${NAMES[detector]} (${field.replace(/_image$/, '')})` : field?.startsWith('OAV') ? `Sample camera (${field.replace(/_image$/, '')})` : field;
@@ -42,7 +43,7 @@ export function size(row) {
 }
 
 // The end of a long name often tells two scans apart, so the middle goes.
-const shortName = (name) => (name.length > 36 ? `${name.slice(0, 20)}…${name.slice(-14)}` : name);
+export const shortName = (name) => (name.length > 36 ? `${name.slice(0, 20)}…${name.slice(-14)}` : name);
 
 export function ScanRow({ row, ...button }) {
   const failed = !['success', '?', undefined, 'no-run'].includes(row.exit_status);
@@ -88,6 +89,7 @@ export function filterText([type, key, value]) {
 
 // What is selected, whatever the list shows now: scans of two searches or cycles can be compared.
 export function SelectedScans({ uids, known, select, children }) {
+  const [copied, setCopied] = React.useState('');
   return <div className="selected-scans" aria-label="Selected scans">
     {uids.map((uid) => {
       const row = known.get(uid);
@@ -95,6 +97,11 @@ export function SelectedScans({ uids, known, select, children }) {
         <button aria-label={`Unselect ${row?.scan_id ?? uid}`} onClick={() => select(uids.filter((u) => u !== uid))}>×</button></span>;
     })}
     {uids.length > 1 && <button onClick={() => select([])}>Unselect all</button>}
+    <button title="Copy the numbers of the selected scans, to send to a colleague or paste into the scan numbers box" onClick={() => {
+      const text = writeNumbers(uids.map((u) => known.get(u)?.scan_id).filter(Number.isFinite));
+      navigator.clipboard?.writeText(text).then(() => setCopied(`Copied: ${text}`), () => setCopied(text));
+    }}>Copy scan numbers</button>
+    {copied && <small role="status">{copied}</small>}
     {children}
   </div>;
 }

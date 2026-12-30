@@ -14,11 +14,16 @@ import {
   Crosshair,
   Thermometer,
   FlaskConical,
+  LayoutList,
 } from 'lucide-react';
 import { DerivedLogbook } from './logbook';
 import { findKey, onRequest, onUnlock, shareUnlock, openRun, openWindow, role, setShowing, showSample } from './windows';
 import ReadingLogin from './ReadingLogin';
 import ProposalPicker from './ProposalPicker';
+import SelectionTools from './SelectionTools';
+import Overview from './Overview';
+import { learn } from './estimate';
+import { kindOf } from './scanKinds';
 import IqCompare from './IqCompare';
 import { filterText, known, plainName, QuickFilters, scanLabel, ScanRow, SelectedScans } from './scans';
 import { useStaff } from './staff';
@@ -31,6 +36,7 @@ const StatusBar = BEAMLINE_BUILD ? require('./StatusBar').default : null;
 
 const pages = [
   ['Explore', ScanLine, ['Explore', 'Grid']],
+  ['Overview', LayoutList],
   ['Derived logbook', BookOpen],
   ['Metadata', FileText, ['Run documents', 'Baseline / Config']],
   ['Primary', ChartLine],
@@ -39,7 +45,7 @@ const pages = [
 ];
 const controls = BEAMLINE_BUILD ? [['Camera', Camera], ['Alignment', Crosshair], ['Samples', FlaskConical], ['Environment', Thermometer], ['Experiment', Aperture], ['QueueServer', ListVideo]] : [];
 
-function Catalog({ known, search, setSearch, uids, select, locked, rev, session }) {
+function Catalog({ known, search, setSearch, uids, select, locked, rev, session, only, setOnly }) {
   const user = session.result?.user;
   const cycles = useData('cycles', {});
   const [type, setType] = useState('anywhere'),
@@ -183,6 +189,9 @@ function Catalog({ known, search, setSearch, uids, select, locked, rev, session 
         </label>
       </div>
       <QuickFilters filters={search.filters} change={filters} />
+      <label title="Hides scans without a sample name, scans of motors only used to find a position, and calibrations. It goes by the plan, the motors and the name, so it is a good guess, not a certainty.">
+        <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} /> Only measurements
+      </label>
       <ErrorText value={failure || cycles.error || props.error || projects.error} />
       <form
         onSubmit={(e) => {
@@ -288,6 +297,7 @@ function Catalog({ known, search, setSearch, uids, select, locked, rev, session 
           Select newest matching scans
         </button>
       </details>
+      <SelectionTools uids={uids} select={select} locked={locked} />
     </fieldset>
   );
   return (
@@ -311,6 +321,7 @@ function Catalog({ known, search, setSearch, uids, select, locked, rev, session 
           uids={uids}
           select={select}
           locked={locked}
+          only={only}
         />
       )}
     </div>
@@ -318,7 +329,7 @@ function Catalog({ known, search, setSearch, uids, select, locked, rev, session 
 }
 
 const rowHeight = 52;
-function ScanResults({ known, filters, counted, widen, uids, select, locked }) {
+function ScanResults({ known, filters, counted, widen, uids, select, locked, only }) {
   const [rows, setRows] = useState([]),
     [total, setTotal] = useState(null);
   const [loading, setLoading] = useState(true),
@@ -378,16 +389,17 @@ function ScanResults({ known, filters, counted, widen, uids, select, locked }) {
       pending.current = null;
     };
   }, []); // The parent keys this list by query, identity and refresh revision.
+  const shown = useMemo(() => (only ? rows.filter((row) => kindOf(row) === 'measurement') : rows), [only, rows]);
   const visibleRows = useMemo(
     () =>
       find
-        ? rows.filter((row) =>
+        ? shown.filter((row) =>
             Object.values(row).some((value) =>
               String(value).toLowerCase().includes(find.toLowerCase()),
             ),
           )
-        : rows,
-    [find, rows],
+        : shown,
+    [find, shown],
   );
   const start = Math.max(0, Math.floor(top / rowHeight) - 4);
   // CSS caps the list at 480px (12 rows); overscan four rows on either side.
@@ -404,6 +416,7 @@ function ScanResults({ known, filters, counted, widen, uids, select, locked }) {
         {total !== null
           ? `${rows.length} of ${total} runs loaded`
           : rows.length > 0 && `Newest ${rows.length} runs loaded`}
+        {only && rows.length > shown.length && `, ${rows.length - shown.length} alignment and test scans hidden`}
         {loading && ' Searching catalog…'}
         {slow && ' The first look at older or large proposals can take up to a minute.'}
       </p>
@@ -633,6 +646,8 @@ function Workspace({ lock }) {
     [challenge, setChallenge] = useState(null),
     [job, setJob] = useState(null);
   const [masks, setMasks] = useState({});
+  const [only, setOnlyNow] = useState(() => localStorage.getItem('smi.only') === 'yes');
+  const setOnly = (on) => { localStorage.setItem('smi.only', on ? 'yes' : 'no'); setOnlyNow(on); };
   const [recipe, setRecipe] = useState({
     geometry: 'transmission',
     transmission: '{}',
@@ -721,6 +736,8 @@ function Workspace({ lock }) {
           }
           if (next.label === 'Reduction' && next.state === 'complete') {
             const done = Array.isArray(next.result) ? next.result : next.result.done || [];
+            if (done.length && next.elapsed && !next.result.directory && !next.result.skipped?.length && done.every((u) => known.get(u)?.n_steps != null))
+              learn(next.elapsed, done.map((u) => known.get(u)));
             if (next.result.stage && done.length)
               setItems((current) =>
                 [
@@ -890,7 +907,7 @@ function Workspace({ lock }) {
                 max={job.total || 1}
                 value={job.total ? job.current : undefined}
               />{' '}
-              {job.cancelling ? 'Cancelling when this step ends…' : job.stage?.replaceAll('_', ' ').replace('/', ' of ')}{' '}
+              {job.cancelling ? 'Cancelling: this takes a few seconds, the present step is finished first…' : job.stage?.replaceAll('_', ' ').replace('/', ' of ')}{' '}
               {job.total > 1 &&
                 `${job.current}/${job.total} (${Math.round((100 * job.current) / job.total)}%)`}
             </>
@@ -916,7 +933,7 @@ function Workspace({ lock }) {
             <Tree name="Job outcomes" value={job.result} />
           )}
           {job.state === 'running' && (
-            <button onClick={() => request('cancel').catch((e) => notify(e.message))}>
+            <button title="Cancelling takes a few seconds: the present step is finished first" onClick={() => request('cancel').catch((e) => notify(e.message))}>
               Cancel job
             </button>
           )}
@@ -947,6 +964,8 @@ function Workspace({ lock }) {
               select={select}
               locked={live}
               rev={revision}
+              only={only}
+              setOnly={setOnly}
             />
         </SidePanel>}
         <nav className="page-rail" aria-label={control ? 'Control tools' : 'Analysis tools'}>
@@ -991,6 +1010,9 @@ function Workspace({ lock }) {
             <DerivedLogbook key={sessionRev} revision={revision} />
           ) : page === 'Collection' ? (
             <Collection items={items} setItems={setItems} rev={revision} notify={notify} />
+          ) : page === 'Overview' ? (
+            <Overview filters={search.filters} only={only} setOnly={setOnly} rev={revision}
+              open={(list) => { select(list); changePage('Explore'); }} />
           ) : !uid ? (
             <p>Select a scan in the Scans panel.</p>
           ) : (
@@ -1010,6 +1032,7 @@ function Workspace({ lock }) {
                   compare={uids.slice(1)}
                   stream={stream}
                   rev={revision}
+                  startDoc={meta.result?.metadata?.start}
                 />
               )}
               {page === 'Baseline / Config' && <Baselines uids={uids} rev={revision} />}
@@ -1034,6 +1057,7 @@ function Workspace({ lock }) {
                   setMasks={setMasks}
                   notify={notify}
                   updated={() => refresh((n) => n + 1)}
+                  startDoc={meta.result?.metadata?.start}
                 />
               )}
               {page === 'Process' && (
@@ -1070,8 +1094,8 @@ function Workspace({ lock }) {
               {page === 'Compare I(q)' && <IqCompare uids={uids} rev={revision} start={start} job={job} recipe={recipe} notify={notify} />}
               {page === 'Export' && (
                 <>
-                  {BEAMLINE_BUILD && <TiledExport uids={uids} start={start} rev={revision} busy={job?.state === 'running'} />}
                   <Export uids={uids} stream={stream} notify={notify} />
+                  {BEAMLINE_BUILD && <TiledExport uids={uids} start={start} rev={revision} busy={job?.state === 'running'} />}
                 </>
               )}
               {page === 'Published reductions' && (

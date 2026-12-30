@@ -44,7 +44,7 @@ import derived_logbook
 
 ROOT = Path(__file__).resolve().parent
 PAGESIZE = 25
-UNLOCKED = {"unlock", "session", "cycles", "proposals", "proposal-counts", "projects", "search", "count", "suggest", "matches", "measured"}
+UNLOCKED = {"unlock", "session", "cycles", "proposals", "proposal-counts", "projects", "search", "count", "suggest", "matches", "measured", "find-scans"}
 
 
 class Workstation:
@@ -66,6 +66,30 @@ class Workstation:
         self.counts = catalog.Counts(self.count_proposal)
         self.cancel = threading.Event()
         self.job = {"state": "idle"}
+        self.steps = OrderedDict()
+        self.reading = set()
+
+    def read_ahead(self, key, index, n, read):
+        """Stepping through a long scan: while one image is looked at, fetch the next one in the same direction."""
+        last = self.steps.pop(key, None)
+        self.steps[key] = index
+        while len(self.steps) > 64:
+            self.steps.popitem(last=False)
+        step = 0 if last is None else index - last
+        target = index + step
+        if abs(step) != 1 or not 0 <= target < n or (key, target) in self.reading:
+            return
+        self.reading.add((key, target))
+
+        def fetch():
+            try:
+                read(target)
+            except Exception:
+                pass  # the image is asked for again when it is wanted, and the reason shows then
+            finally:
+                self.reading.discard((key, target))
+
+        threading.Thread(target=fetch, daemon=True, name="smi-read-ahead").start()
 
     def cat(self):
         with self.connecting:
@@ -202,6 +226,7 @@ class Workstation:
             "suggest",
             "matches",
             "measured",
+            "find-scans",
         ):
             return self.catalog_action(action, data)
         if action in ("reduce", "export", "collection-export", "export-preview"):
@@ -299,9 +324,9 @@ class Workstation:
                 gridded=comp.gridded,
             )
         if action in (
-            'published-revisions', 'published-products', 'published-profile', 'products', 'frame-curves',
+            'published-revisions', 'published-products', 'published-profile', 'products', 'frame-curves', 'frame-iq',
             'analysis-axes', 'analyze', 'calibrate', 'metadata', 'live', 'baseline',
-            'scalars', 'dynamic-mask', 'mask', 'mask-edit', 'profile', 'profile-stack',
+            'scalars', 'thumb', 'dynamic-mask', 'mask', 'mask-edit', 'profile', 'profile-stack',
             'profile-stack-page', 'profile-stack-download', 'roi-frame', 'roi-stack-histogram', 'frame', 'roi', 'save-rois',
         ):
             return self.run_action(action, data)
@@ -500,6 +525,11 @@ class Workstation:
             found = sci.tb.distinct_values(self.cat(), key="sample_id", unified_filters=[("exact", "data_session", sci.key(data["session"]))],
                                            counts=True, size_limit=0, timeout=60)
             return {str(v["value"]): v["count"] for v in found or []}
+        if action == "find-scans":
+            numbers = data.get("numbers")
+            if not isinstance(numbers, list) or not 1 <= len(numbers) <= 64 or not all(type(n) is int for n in numbers):
+                raise ValueError("Give between 1 and 64 scan numbers")
+            return catalog.find(self.cat(), numbers)
         if action == "projects":
             filters = [("exact", "data_session", sci.key(data["session"]))]
             if data.get("cycle"):
@@ -534,8 +564,9 @@ class Workstation:
                     cat, filters, max_uids=max(1, min(32, int(data["limit"])))
                 )
             page = max(0, int(data.get("page", 0)))
-            rows = catalog.page(cat, filters, offset=page * PAGESIZE, limit=PAGESIZE)
-            return dict(rows=rows, more=len(rows) == PAGESIZE)
+            size = max(1, min(300, int(data.get("size", PAGESIZE))))  # the overview reads big pages: 300 rows take 0.5 s
+            rows = catalog.page(cat, filters, offset=page * size, limit=size)
+            return dict(rows=rows, more=len(rows) == size)
 
     def batch_action(self, action, data):
         uids = selected_uids(data)
@@ -686,6 +717,11 @@ class Workstation:
                 **self.backend.products(result, data.get("frame")),
                 parameters=params,
             )
+        if action == "frame-iq":
+            stored = self.restore(uid)
+            if not stored:
+                raise ValueError("Process the scan first")
+            return self.backend.frame_iq(stored[0], int(data["index"]))
         if action in ("frame-curves", "analysis-axes", "analyze"):
             stored = self.restore(uid)
             if not stored:
@@ -696,7 +732,7 @@ class Workstation:
                 if action == "analysis-axes":
                     return dict(columns=axes.to_dict("list"))
                 return self.backend.frame_curves(
-                    result, axes, max(0, int(data.get("offset", 0))), 32
+                    result, axes, max(0, int(data.get("offset", 0))), 32, max(1, int(data.get("step", 1)))
                 )
             settings = {k: data[k] for k in ("line_cuts", "peak_fits") if k in data}
 
@@ -849,6 +885,9 @@ class Workstation:
                         file.close()
 
             return self.start('Stack line profile', stack_profiles)
+        if action == "thumb":
+            n, read = sci.reader(run, uid, stream, field, node=browse.detector(stream, field))
+            return sci.thumbnail(read(0))
         if action == "frame":
             n, read = sci.reader(
                 run,
@@ -860,6 +899,8 @@ class Workstation:
             )
             index = n - 1 if data.get("follow") else int(data["index"])
             frame = read(index)
+            if data.get("ahead") and not data.get("live") and n > 8:
+                self.read_ahead((uid, stream, field), index, n, read)
             display = sci.visible_frame(frame, data.get("region"), data.get("cursor"))
             if frame.ndim == 2 and data.get("statistics"):
                 display.update(pixel_summary(frame))

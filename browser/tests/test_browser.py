@@ -545,7 +545,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             click('Explore')
             assert contains("Reading data as offline-operator") and not contains("mA")  # no beamline status in Analysis
             assert js("""return document.querySelector('header .workspace-modes [aria-current]').textContent==='Analysis'
-                && document.querySelectorAll('.page-rail button svg').length===6
+                && document.querySelectorAll('.page-rail button svg').length===7
                 && document.querySelector('.workspace-modes a').textContent.trim()==='Control'
                 && document.querySelector('.scan-sidebar').getBoundingClientRect().right <= document.querySelector('.workspace main').getBoundingClientRect().left;""")
             until(lambda: contains('Newest 25 runs loaded'))
@@ -866,8 +866,8 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             click("Export")
             until(lambda: contains("Publish to Tiled"))
             assert contains("smi/processed/fixture-a")
-            until(lambda: contains("Export ZIP"))
-            click("Export ZIP")
+            until(lambda: contains("Download ZIP"))
+            click("Download ZIP")
             assert len(ws.results) == 1
         except BaseException:
             print(

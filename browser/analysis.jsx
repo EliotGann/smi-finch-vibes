@@ -1,21 +1,34 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Contrast, palettes } from './contrast';
-import { colorValues, cursorOverlay, HINT, logFloor, MASKED } from './imageView';
+import { colorValues, cursorOverlay, HINT, logFloor, MASKED, qAt } from './imageView';
 import { download, ErrorText, Plot, request, Select, Table, Tree, useData } from './ui';
 import PeakMaps from './peaks';
 import CompareIQ from './comparison';
-import { fieldName, scanLabel } from './scans';
+import { columnName, defaultAxes } from './columns';
+import { images, perImage, seconds, words } from './estimate';
+import { fieldName, known, scanLabel } from './scans';
+import Visible from './Visible';
+import FrameIq from './FrameIq';
 import GeometryOptions from './parameters';
 import TechniqueProcess from './TechniqueProcess';
 import ProcessedMap, { FrameStrip, useFrameData } from './ProcessedMap';
 import { GestureCanvas, LineMeasurements, PixelSummary, RoiMeasurements } from './ImageMeasurements';
 
-export function Primary({ columns, frame, setFrame, compact = false, compare = [], stream, rev }) {
-  const keys = Object.keys(columns),
+export function Primary({ columns, frame, setFrame, compact = false, compare = [], stream, rev, startDoc }) {
+  const keys = Object.keys(columns).filter((k) => !k.startsWith('ts_')),
     numeric = keys.filter((k) => columns[k].some((v) => typeof v === 'number'));
-  const [x, setX] = useState('frame'),
+  const used = new Set(),
+    words = Object.fromEntries(keys.map((k) => {
+      const w = columnName(k);
+      const label = used.has(w) ? `${w} (${k})` : w;
+      used.add(w);
+      return [k, label];
+    })),
+    named = (list) => list.map((k) => (k ? [k, words[k]] : ['', 'none']));
+  const auto = defaultAxes(columns, startDoc);
+  const [x, setX] = useState(''),
     [y, setY] = useState(''),
-    [z, setZ] = useState('');
+    [chosenZ, setZ] = useState(null);
   const [model, setModel] = useState('Gaussian'),
     [fit, setFit] = useState(null),
     [error, fail] = useState('');
@@ -28,9 +41,10 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
   useEffect(() => {
     setFit(null);
     fail('');
-  }, [columns, x, y, ys, z, model]);
-  const xKey = numeric.includes(x) ? x : numeric[0],
-    yKey = numeric.includes(y) ? y : numeric.find((k) => k !== xKey) || xKey;
+  }, [columns, x, y, ys, chosenZ, model]);
+  const z = chosenZ ?? (numeric.includes(auto.z) ? auto.z : '');
+  const xKey = numeric.includes(x) ? x : numeric.includes(auto.x) ? auto.x : numeric[0],
+    yKey = numeric.includes(y) ? y : numeric.includes(auto.y) && auto.y !== xKey ? auto.y : numeric.find((k) => k !== xKey) || xKey;
   const other = useData(
     compare.length && xKey && yKey && !z ? 'scalar-overlay' : null,
     { uids: compare, stream, x: xKey, y: yKey, extra: ys.filter((k) => k !== yKey) },
@@ -50,7 +64,7 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
     x: ordered(xKey),
     y: ordered(yKey),
     customdata: order,
-    name: yKey,
+    name: words[yKey],
     type: 'scatter',
     mode: z ? 'markers' : 'lines+markers',
     marker: z
@@ -91,9 +105,9 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
   return (
     <>
       <div className="actions">
-        <Select label="X" value={xKey} set={setX} options={numeric} />
-        <Select label="Y" value={yKey} set={setY} options={numeric} />
-        <Select label="Color by" value={z} set={setZ} options={['', ...numeric]} />
+        <Select label="X" value={xKey} set={setX} options={named(numeric)} />
+        <Select label="Y" value={yKey} set={setY} options={named(numeric)} />
+        <Select label="Color by" value={z} set={setZ} options={named(['', ...numeric])} />
         {z ? (
           <>
             <Select
@@ -126,7 +140,7 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
               {numeric
                 .filter((k) => k !== yKey)
                 .map((k) => (
-                  <option key={k}>{k}</option>
+                  <option key={k} value={k}>{words[k]}</option>
                 ))}
             </select>
           </label>
@@ -137,7 +151,7 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
               label="Sort rows and traces by"
               value={sort}
               set={setSort}
-              options={['', ...keys]}
+              options={named(['', ...keys])}
             />
             <label>
               <input
@@ -175,7 +189,7 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
           </button>
           {Object.entries(fit || {}).map(([name, f]) => (
             <p key={name}>
-              {name}:{' '}
+              {words[name] || name}:{' '}
               {f.error || `Center ${f.center?.toPrecision(5)} · FWHM ${f.fwhm?.toPrecision(5)}`}
             </p>
           ))}
@@ -189,7 +203,7 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
           ...(!z
             ? ys
                 .filter((k) => k !== yKey && columns[k])
-                .map((k) => ({ ...trace, name: k, y: ordered(k) }))
+                .map((k) => ({ ...trace, name: words[k], y: ordered(k) }))
             : []),
           ...Object.entries(other.result || {}).map(([name, curve]) => ({
             ...curve,
@@ -198,11 +212,11 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
           })),
           ...Object.entries(fit || {})
             .filter(([, f]) => !f.error)
-            .map(([name, f]) => ({ x: f.x, y: f.y, mode: 'lines', name: `Fit: ${name}` })),
+            .map(([name, f]) => ({ x: f.x, y: f.y, mode: 'lines', name: `Fit: ${words[name] || name}` })),
         ]}
         layout={{
-          xaxis: { title: { text: xKey } },
-          yaxis: { title: { text: yKey }, scaleanchor: z && equal ? 'x' : undefined },
+          xaxis: { title: { text: words[xKey] } },
+          yaxis: { title: { text: words[yKey] }, scaleanchor: z && equal ? 'x' : undefined },
           shapes: [
             {
               type: 'line',
@@ -219,7 +233,7 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
         }}
       />
       {!compact && (
-        <Table rows={order.map((i) => Object.fromEntries(keys.map((k) => [k, columns[k][i]])))} />
+        <Table rows={order.map((i) => Object.fromEntries(keys.map((k) => [words[k], columns[k][i]])))} />
       )}
     </>
   );
@@ -251,7 +265,15 @@ export function Detector({
   onNavigate,
   cursor,
   onCursor,
+  settle = 0,
+  geometry,
 }) {
+  // Stepping fast asks for one image only when it stops, and for the next one in advance.
+  const [asked, setAsked] = useState(index);
+  useEffect(() => {
+    const timer = setTimeout(() => setAsked(index), settle);
+    return () => clearTimeout(timer);
+  }, [index]);
   // Ask for the part on screen, once the view has settled, so that zooming in shows every pixel.
   const [region, setRegion] = useState(null);
   const area = view.x && view.y ? JSON.stringify([Math.floor(view.x[0]), Math.ceil(view.x[1]), Math.floor(view.y[0]), Math.ceil(view.y[1])]) : null;
@@ -261,13 +283,13 @@ export function Detector({
   }, [area]);
   const response = useData(
     field ? 'frame' : null,
-    { uid, stream, field, index, live, follow, statistics: true, ...(region ? { region } : {}), ...(cursor ? { cursor } : {}) },
+    { uid, stream, field, index: settle ? asked : index, live, follow, statistics: true, ...(settle ? { ahead: true } : {}), ...(region ? { region } : {}), ...(cursor ? { cursor } : {}) },
     rev,
     fallback ? 5000 : 0,
   );
   const mask = useData(
     dynamic && field ? 'dynamic-mask' : null,
-    { uid, stream, field, index, ...(region ? { region } : {}) },
+    { uid, stream, field, index: settle ? asked : index, ...(region ? { region } : {}) },
     rev,
   );
   useEffect(() => onMask?.(!mask.loading), [mask.loading]);
@@ -285,7 +307,7 @@ export function Detector({
       return () => reportRange(id, null);
     }
   }, [uid, stream, field, index, result]);
-  if (!result) return <p>{error || (field ? 'Loading frame…' : 'No detector selected.')}</p>;
+  if (!result) return <p>{/not found/i.test(error) ? `${scanLabel(uid)}: this scan has no ${fieldName(field)} images.` : error || (field ? 'Loading frame…' : 'No detector selected.')}</p>;
   if (result.rgb)
     return (
       <Plot
@@ -315,7 +337,9 @@ export function Detector({
   const valid = mask.result?.x.length === result.x.length && mask.result.x[0] === result.x[0] && mask.result.y[0] === result.y[0]
     && mask.result.y.length === result.y.length ? mask.result.z : null;
   const z = colorValues(result.z, log, contrast[0] ?? 1, valid);
-  const cross = cursorOverlay(cursor && result.cross, seen, log);
+  const saxs = field?.startsWith('pil2M') ? geometry?.saxs : null, [rows] = result.shape;
+  const q = cursor && result.cross && saxs ? qAt(saxs, geometry.pixel_mm, rows, result.cross.label[0], result.cross.label[1]) : null;
+  const cross = cursorOverlay(cursor && result.cross, seen, log, ['x', 'y'], q == null ? '' : `  q ${q.toPrecision(3)} nm⁻¹`);
   return (
     <>
       <p>
@@ -347,6 +371,8 @@ export function Detector({
             showscale: false,
           },
           ...cross.traces,
+          ...(saxs ? [{ type: 'scatter', mode: 'markers', x: [saxs.col + 0.5], y: [rows - saxs.row], name: 'Beam centre', hovertemplate: 'Beam centre, from the calculation<extra></extra>',
+            marker: { symbol: 'cross-thin-open', size: 16, line: { color: '#ff4fd8', width: 1.5 } }, showlegend: false }] : []),
           ...polygons
             .filter((p) => p.x.length)
             .map((p) => ({
@@ -426,6 +452,7 @@ export function Explore({
   setMasks,
   notify,
   updated,
+  startDoc,
 }) {
   const fields = Object.keys(images),
     [choice, choose] = useState(lastField),
@@ -441,7 +468,8 @@ export function Explore({
   const [tileCount, setTileCount] = useState(8),
     [overlay, setOverlay] = useState(''),
     [expanded, expand] = useState(false);
-  const stage = useRef(null);
+  const stage = useRef(null), [loaded, setLoaded] = useState({}), [geometry, setGeometry] = useState(null);
+  const alone = !grid && !live && uids.length === 1 && !reported.rgb && stream === 'primary';
   useEffect(() => {
     const update = () => expand(document.fullscreenElement === stage.current);
     document.addEventListener('fullscreenchange', update);
@@ -510,6 +538,14 @@ export function Explore({
     [polygonPoints, setPolygonPoints] = useState([]),
     [width, setWidth] = useState(1),
     [mask, setMask] = useState(null);
+  useEffect(() => {
+    if (tool !== 'Mask polygon' || !polygonPoints.length) return;
+    const cancel = (e) => {
+      if (e.key === 'Escape') setPolygonPoints([]);
+    };
+    window.addEventListener('keydown', cancel);
+    return () => window.removeEventListener('keydown', cancel);
+  }, [tool, polygonPoints.length]);
   const context = { uid: uids[0], stream, field };
   useEffect(() => {
     if (job?.label === 'Stack line profile' && job.state === 'complete') setStack(job.result);
@@ -722,6 +758,7 @@ export function Explore({
           )}
           {tool === 'Mask polygon' && (
             <>
+              <small>Click the corners, then Add polygon. Escape starts the corners again.</small>
               <button onClick={() => maskAction('mask', {})}>Load default mask</button>
               <label>
                 Import normalized mask JSON{' '}
@@ -762,11 +799,11 @@ export function Explore({
                   <select
                     aria-label="Remove polygon"
                     value=""
-                    onChange={(e) =>
-                      maskAction('mask-edit', {
-                        polygons: mask.polygons.filter((_, i) => i !== Number(e.target.value)),
-                      })
-                    }
+                    onChange={(e) => {
+                      const i = Number(e.target.value);
+                      if (window.confirm(`Remove ${mask.polygons[i].name} from the mask?`))
+                        maskAction('mask-edit', { polygons: mask.polygons.filter((_, j) => j !== i) });
+                    }}
                   >
                     <option value="">Remove polygon…</option>
                     {mask.polygons.map((p, i) => (
@@ -880,6 +917,10 @@ export function Explore({
           <ErrorText value={others.error} />
         </div>
       )}
+      {cells.length > 4 && <p role="status">
+        {cells.length} pictures are chosen and {cells.filter(([uid, i]) => loaded[`${uid}/${i}`]).length} are loaded so far: each one is read when you scroll to it. Choose fewer scans to see them side by side.
+      </p>}
+      <div className={alone ? 'with-iq' : undefined}>
       <div className={'detector-stage ' + (grid || uids.length > 1 ? 'image-grid' : '')}>
         {cells.map(([uid, i]) => (
           <div key={grid ? `${uid}/${i}` : uid}>
@@ -889,7 +930,10 @@ export function Explore({
                 {(uid === uids[0] ? columns[label]?.[i] : others.result?.[uid]?.labels[i]) ?? '—'}
               </b>
             )}
+            <Visible first={uid === cells[0][0] && i === cells[0][1]} onSeen={() => setLoaded((prev) => (prev[`${uid}/${i}`] ? prev : { ...prev, [`${uid}/${i}`]: 1 }))}>
             <Detector
+              settle={grid ? 0 : 150}
+              geometry={alone && uid === uids[0] ? geometry : null}
               uid={uid}
               stream={stream}
               field={field}
@@ -920,8 +964,11 @@ export function Explore({
                   : undefined
               }
             />
+            </Visible>
           </div>
         ))}
+      </div>
+      {alone && <FrameIq uid={uids[0]} index={frame} rev={rev} onGeometry={setGeometry} />}
       </div>
       {!grid && (
         <div className="image-overlay" hidden={!overlay}>
@@ -937,6 +984,7 @@ export function Explore({
           <div hidden={overlay !== 'Linked scalars'}>
             <Primary
               compact
+              startDoc={startDoc}
               columns={columns}
               frame={live && follow ? reported.index : frame}
               setFrame={(i) => {
@@ -1128,6 +1176,16 @@ export function Process(props) {
       )}
     </>
   );
+}
+
+// Said before the calculation starts, since a large scan takes minutes.
+function ProcessTime({ uids }) {
+  const rows = uids.map((u) => known.get(u)), first = rows.slice(0, 1), all = seconds(rows);
+  return <p role="status">
+    Expected time: about {words(seconds(first))} for the first scan ({images(first)} images){uids.length > 1 && `, about ${words(all)} for all ${uids.length} (${images(rows)} images)`}.
+    {all > 120 && ' This takes a while: you can cancel it, which takes a few seconds.'}
+    {' '}{perImage() === 0.36 ? 'Estimated from earlier scans.' : 'Estimated from the last calculation on this computer.'}
+  </p>;
 }
 
 function StandardProcess({
@@ -1366,6 +1424,7 @@ function StandardProcess({
       </button>{' '}
       <button onClick={() => process(true)}>Batch process {uids.length} selected</button>
       {uids.length > 1 && <button onClick={() => setTile(!tile)}>Compare reduced maps</button>}
+      <ProcessTime uids={uids} />
       {tile && (
         <>
           <ErrorText value={gallery.error} />
@@ -1972,14 +2031,8 @@ export function Export({ uids, stream, collection = false, labels, notify, reduc
   }
   return (
     <>
-      <p>
-        {uids.length} selected scan(s). Proposal writes use the OS account that launched Finch.
-        Tiled sign-in grants no folder permissions; launch under your personal account to write.
-      </p>
-      <label>
-        Proposal subdirectory (blank = project analysis){' '}
-        <input value={subdirectory} onChange={(e) => setSubdir(e.target.value)} />
-      </label>
+      <h3>What to save</h3>
+      <p>{uids.length} selected scan(s). Choose the contents here, then where to put them below.</p>
       <label>
         Filename prefix <input value={basename} onChange={(e) => setBasename(e.target.value)} />
       </label>
@@ -2037,29 +2090,44 @@ export function Export({ uids, stream, collection = false, labels, notify, reduc
         </label>
       ))}
       {!reduce && (
-        <button disabled={busy || !formats.length || !uids.length} onClick={save}>
-          {busy ? 'Preparing…' : 'Export ZIP'}
+        <>
+          <h3>Download to this computer</h3>
+          <p>One ZIP file in the downloads of this browser. Nothing is written to the proposal.</p>
+          <button disabled={busy || !formats.length || !uids.length} onClick={save}>
+            {busy ? 'Preparing…' : 'Download ZIP'}
+          </button>
+        </>
+      )}
+      <details>
+        <summary>Write to the proposal folder</summary>
+        <p>
+          A new folder is made in the proposal's analysis folder, which only the person who started Finch can
+          write to. You see its name before anything is written.
+        </p>
+        <label>
+          Subfolder (empty = the project's analysis folder){' '}
+          <input value={subdirectory} onChange={(e) => setSubdir(e.target.value)} />
+        </label>
+        <button disabled={busy || !formats.length || !uids.length} onClick={proposal}>
+          {directory
+            ? reduce
+              ? 'Confirm batch reduction and export'
+              : 'Write new export folder'
+            : 'Show where it would go'}
         </button>
-      )}
-      <button disabled={busy || !formats.length || !uids.length} onClick={proposal}>
-        {directory
-          ? reduce
-            ? 'Confirm batch reduction and export'
-            : 'Write new export folder'
-          : 'Preview proposal destination'}
-      </button>
-      {directory && (
-        <p>
-          New folder: <code>{directory}/smi-&lt;unique id&gt;</code>. Prefix: {basename}. Scans:{' '}
-          {uids.join(', ')}. Formats: {formats.join(', ')}.{' '}
-          {autoNames ? 'Combined names are derived from sample metadata.' : ''}
-        </p>
-      )}
-      {written && (
-        <p>
-          Written: <code>{written}</code>
-        </p>
-      )}
+        {directory && (
+          <p>
+            New folder: <code>{directory}/smi-&lt;unique id&gt;</code>. Prefix: {basename}. Scans:{' '}
+            {uids.join(', ')}. Formats: {formats.join(', ')}.{' '}
+            {autoNames ? 'Combined names are derived from sample metadata.' : ''}
+          </p>
+        )}
+        {written && (
+          <p>
+            Written: <code>{written}</code>
+          </p>
+        )}
+      </details>
     </>
   );
 }

@@ -120,17 +120,32 @@ class SmiTiledBackend:
             axes["frame"] = stack.frame.values
         return axes.select_dtypes(include="number")
 
-    def frame_curves(self, result, axes, offset, limit):
+    def frame_iq(self, result, index):
+        stack = getattr(result, "per_frame_iq", None)
+        if stack is None or "I" not in stack:
+            raise ValueError("This result has no per-frame radial curves")
+        if not 0 <= index < stack.sizes["frame"]:
+            raise ValueError("Image outside this scan")
+        a = stack.attrs
+        keys = ("saxs_beam_center_row_px", "saxs_beam_center_col_px", "saxs_sdd_mm", "saxs_wavelength_angstrom")
+        saxs = dict(zip(("row", "col", "sdd_mm", "wavelength_angstrom"), (float(a[k]) for k in keys))) if all(a.get(k) is not None for k in keys) else None
+        # Row is counted from the top of the detector, as the reduction counts it; pixels are 0.172 mm.
+        return dict(q=stack.q.values, intensity=stack.I.isel(frame=index).values, index=index, total=stack.sizes["frame"],
+                    geometry=dict(saxs=saxs, pixel_mm=0.172))
+
+    def frame_curves(self, result, axes, offset, limit, step=1):
         stack = getattr(result, "per_frame_iq", None)
         if stack is None or "I" not in stack:
             raise ValueError("This result has no per-frame radial curves")
         total = stack.sizes["frame"]
-        page = stack.isel(frame=slice(offset, offset + limit))
+        indices = list(range(offset, total, step))[:limit]
+        page = stack.isel(frame=indices)
         return dict(
             total=total,
+            indices=indices,
             q=page.q.values,
             intensities=page.I.transpose("frame", "q").values,
-            axes=axes.iloc[offset : offset + limit].to_dict("list"),
+            axes=axes.iloc[indices].to_dict("list"),
         )
 
     def analyze(self, uid, result, settings, cancel, progress):

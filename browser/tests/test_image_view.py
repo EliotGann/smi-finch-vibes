@@ -54,3 +54,17 @@ def test_colors_and_zoom(tmp_path):
     assert out["linear"] == [[None, 0, 7]] and out["signed"] == [[-1, 0]]
     assert out["near"] == {"x": [12.5, 62.5], "y": [45, 20]} and out["whole"] is None  # the point stays where it is
     assert out["box"] == {"x": [90, 100], "y": [30, 10]}
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
+def test_q_of_a_saxs_pixel(tmp_path):
+    source = Path(science.__file__).with_name("imageView.js").read_text().replace("import { useEffect, useRef } from 'react';", "")
+    (tmp_path / "view.mjs").write_text(source)
+    (tmp_path / "run.mjs").write_text("""
+        import { qAt } from './view.mjs';
+        const saxs = { row: 1005, col: 752, sdd_mm: 5000, wavelength_angstrom: 0.77 };
+        // the picture counts rows up from the bottom: picture row 673 of 1679 is row 1005 from the top
+        console.log(JSON.stringify([qAt(saxs, 0.172, 1679, 752, 673), qAt(saxs, 0.172, 1679, 852, 673), qAt(saxs, 0.172, 1679, 752, 773), qAt(null, 0.172, 1679, 1, 1)]));""")
+    centre, right, above, none = json.loads(subprocess.run(["node", "run.mjs"], cwd=tmp_path, check=True, capture_output=True, text=True).stdout)
+    assert centre < 0.001 and none is None
+    assert right == pytest.approx(0.2807, abs=0.001) and above == pytest.approx(right, abs=0.001)  # 100 pixels either way

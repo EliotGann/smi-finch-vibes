@@ -79,6 +79,7 @@ export function DerivedLogbook({ revision }) {
     setTrail([...trail.slice(0, -1), { ...current, page: current.page + delta }]);
   }
   return <section className="derived-logbook" aria-label="Derived logbook">
+    <p><strong>Not your notes.</strong> Automated equipment, such as the sample robot, keeps this database to store the decisions it makes. It shows the tasks of everyone, not of one proposal.</p>
     <nav aria-label="Logbook location">
       {trail.map(({ key }, i) => <React.Fragment key={i}>
         {i > 0 && <span aria-hidden="true"> / </span>}

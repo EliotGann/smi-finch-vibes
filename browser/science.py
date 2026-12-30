@@ -89,6 +89,23 @@ def visible_frame(frame, region, cursor=None):
     return shown
 
 
+def thumbnail(frame, longest=96):
+    """A picture of at most `longest` pixels along its long side, log scaled to 0..255; masked and negative pixels are left out."""
+    a = np.asarray(frame, dtype=float)
+    if a.ndim != 2 or not a.size:
+        raise ValueError("Expected a nonempty monochrome image")
+    k = max(1, math.ceil(max(a.shape) / longest))
+    h, w = a.shape[0] // k * k, a.shape[1] // k * k
+    a = a[:h, :w]
+    a = np.where(np.isfinite(a) & (a >= 0), np.log10(np.maximum(a, 1)), np.nan)
+    blocks = a.reshape(h // k, k, w // k, k)
+    with np.errstate(all="ignore"):
+        small = np.nanmean(blocks, axis=(1, 3))
+        top = np.nanmax(small) if np.isfinite(small).any() else 0
+    scaled = np.round(255 * small / top) if top > 0 else np.where(np.isfinite(small), 0, np.nan)
+    return dict(z=scaled, shape=frame.shape)
+
+
 def image_data(array, x=None, y=None):
     """Bound display payload only. Scientific calculations use full-resolution arrays."""
     a = np.asarray(array)

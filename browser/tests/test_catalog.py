@@ -170,3 +170,27 @@ def test_filters_on_numbers():
     _, rest = catalog.special(Catalog(), [eq("cycle", "2026-3"), ["scan", "scan_id", "1169706"], ["since", "time", "100"], ["before", "time", "200.5"]])
     assert rest == [eq("cycle", "2026-3")]
     assert [(q.key, q.value) for q in asked] == [("scan_id", 1169706), ("time", 100.0), ("time", 200.5)]
+
+
+def test_rows_carry_what_the_overview_and_the_filter_need(monkeypatch):
+    asked = []
+    start = dict(uid="u1", scan_id=7, time=1.0, plan_name="rel_scan", sample_name="S1", detectors=["pil2M"], motors=["piezo_y"], num_points=21, energy_ev=16100.0)
+
+    class Reply:
+        def raise_for_status(self):
+            return self
+
+        def json(self):
+            return dict(data=[dict(id="u1", attributes=dict(metadata=dict(selected=dict(start=start, stop=dict(exit_status="success", num_events=dict(primary=21))))))])
+
+    class Client:
+        def get(self, link, params):
+            asked.append(params)
+            return Reply()
+
+    node = type("Node", (), dict(context=type("C", (), dict(http_client=Client()))(), item=dict(links=dict(search="/s"))))()
+    monkeypatch.setattr(catalog.tb, "_apply_filters", lambda cat, filters: node)
+    (row,) = catalog.page(None, [], 600, 300)
+    assert (row["motors"], row["num_points"], row["energy_ev"], row["n_steps"]) == (["piezo_y"], 21, 16100.0, 21)
+    assert asked[0]["page[offset]"] == "600" and asked[0]["page[limit]"] == "300"
+    assert "energy_ev: start.beamline_attenuators.energy_eV" in asked[0]["select_metadata"]

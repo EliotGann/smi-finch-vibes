@@ -300,6 +300,16 @@ to start again at the newest entries.
    **Compare I(q)** (`IqCompare.jsx`) puts the selected scans in one plot: it processes those not done yet with the
    settings of **Process data**, and offers one detector or both, chosen energies of energy scans, a background scan to
    subtract, shifted curves, and a table or picture to download. Selection and page survive a reload.
+   **Scan numbers and saved comparisons** (`SelectionTools.jsx`) selects scans by pasted numbers and ranges such as
+   `1146050-1146058` (one Tiled question, the reply names the numbers not found), and keeps named selections in this
+   browser. **Copy scan numbers** above the page writes the selection in the same form. **Only measurements**
+   (`scanKinds.js`) hides what the plan, motors and name say is alignment or a test shot; it is a guess and says how many it hides.
+   **Overview** (`Overview.jsx`, `sampleTable.js`) is one sortable row for each sample of the chosen proposal, read in
+   pages of 300 rows from the same catalog search, with an opt-in strip of small pictures (`Thumbs.jsx`).
+   In **Explore**, many selected scans load their pictures only when scrolled near (`Visible.jsx`); stepping through a long
+   scan reads the next image ahead (`Workstation.read_ahead`); once a scan is processed its I(q) is drawn beside the
+   picture (`FrameIq.jsx`), and a SAXS picture shows the beam centre and, with Shift + click, q. **Process data** says the
+   expected time first (`estimate.js`, replaced by the last run on this computer).
 2. **Metadata → Run documents** opens the start and stop documents. Search by
    key or value; with multiple scans selected, you can also show only differences.
    **Metadata → Baseline / Config** compares baseline and configuration values.
