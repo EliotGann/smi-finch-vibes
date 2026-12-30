@@ -229,7 +229,7 @@ class Commissioning:
                 place = Place.model_validate(dict(sample, updated=0))
             except ValidationError as exc:
                 raise Refused("Select the sample again") from exc
-            md = {"sample_name": place.name, **place.md()}
+            md = {"sample_name": place.name, **place.md(), **({"project_name": place.project} if place.project else {})}
         blocker = idle_blocker(await self.get("status"))
         if blocker:
             raise Refused(blocker)

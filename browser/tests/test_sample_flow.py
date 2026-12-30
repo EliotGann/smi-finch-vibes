@@ -19,8 +19,8 @@ from acquire.samples import SampleBook
 from test_browser import firefox, until  # noqa: F401 - pytest fixture
 from test_windows import Beamline, picture
 
-SHEET = "Sample\tBar\tNotes\tThickness (nm)\tSolvent\n" + "".join(
-    f"Film {i}\t{'Bar 1' if i < 4 else ''}\tspin coated\t{20 + i}\tCB\n" for i in range(1, 121))
+SHEET = "Sample\tBar\tNotes\tProposal\tThickness (nm)\tSolvent\n" + "".join(
+    f"Film {i}\t{'Bar 1' if i < 4 else ''}\tspin coated\t123\t{20 + i}\tCB\n" for i in range(1, 121))
 WHERE = {"Film 1": (300, 300), "Film 2": (420, 330), "Film 3": (560, 310)}
 
 
@@ -123,6 +123,13 @@ def test_import_assign_and_place(monkeypatch, tmp_path, firefox):  # noqa: F811
             ctrl("a", "c")
             js("document.getElementById('sheet').remove(); document.querySelector('[aria-label=\"Paste cells\"]').focus()")
             ctrl("v")
+            until(lambda: shows("Answer the 3 yellow columns"))
+            shot("samples-columns")
+            for _ in range(3):
+                left = js("return document.querySelectorAll('.preview th.likely').length")
+                press("Yes")
+                until(lambda: js("return document.querySelectorAll('.preview th.likely').length") == left - 1)
+            assert js("return document.querySelectorAll('.preview th.known').length") == 4
             until(lambda: shows("120 new samples") and shows("Creates 1 holder: Bar 1"))
             shot("samples-import")
             press("Import 120 samples")

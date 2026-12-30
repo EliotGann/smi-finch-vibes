@@ -13,7 +13,7 @@ from redis.exceptions import WatchError
 from smi_plans import Holder, Position, Sample, SampleStore
 from smi_plans._store import SCHEMA_VERSION
 
-from .sample_sheet import read_rows
+from .sample_sheet import proposal_id, read_rows
 
 PREFIX = "swaxssamples"  # RedisJSONDict joins it to the key without a separator
 LOOSE = "index:unassigned"  # samples on no holder; SampleStore skips keys it does not know
@@ -102,6 +102,7 @@ class Edit(Version):
     name: Name
     notes: Text = ""
     project: Text = ""
+    proposal: Text | None = None  # left alone unless given
     priority: int | None = Field(None, ge=-1000000, le=1000000)
     columns: Columns = {}
 
@@ -135,7 +136,7 @@ class Import(Spec):
     op: Literal["import"]
     headers: list[str] = Field(max_length=100)
     rows: list[list] = Field(max_length=SAMPLES_AT_ONCE)
-    roles: dict[Literal["name", "holder", "notes", "project"], int]
+    roles: dict[Literal["name", "holder", "notes", "project", "proposal"], int]
     dry_run: bool = True
 
 
@@ -154,6 +155,7 @@ class Row(Spec):
     holder: Annotated[str, StringConstraints(max_length=128)] = ""
     notes: Text | None = None
     project: Text | None = None
+    proposal: Text | None = None
     columns: dict[Column, bool | int | Number | Text | None] = Field({}, max_length=100)
 
 
@@ -303,6 +305,14 @@ class SampleBook:
                 self.records[k] = summary(after[k]) if k.startswith("sample:") else after[k]
         self.publish()
 
+    def proposals(self, ids):
+        """Each sample's own proposal, by its name; samples without one belong to whoever measures them."""
+        with self.lock:
+            if time.monotonic() - self.read_at > 2:
+                self.load()
+            found = [self.records.get("sample:" + i) for i in ids]
+        return {s["name"]: s["md"]["proposal"] for s in found if s and s["md"].get("proposal")}
+
     def edit(self, body, proposal=None):
         spec = EDITS.validate_python(body)
         with self.lock:
@@ -443,13 +453,16 @@ class SampleBook:
 
     def rewrite(self, spec, proposal):
         own = self.records.get("sample:" + spec.sample_id, {}).get("md", {}).get("proposal")
+        if spec.proposal is not None:
+            own = proposal_id(spec.proposal.strip(), spec.name)
         self.refuse_repeat(spec.name, own, but=spec.sample_id)
 
         def update(records, sample):
             if spec.name != sample.name and records.get("index:name", {}).get(sample.name) == sample.id:
                 del records["index:name"][sample.name]
             sample.name = spec.name
-            for k, v in dict(notes=spec.notes, project_name=spec.project, priority=spec.priority, columns=spec.columns).items():
+            for k, v in dict(notes=spec.notes, project_name=spec.project, priority=spec.priority, columns=spec.columns,
+                             proposal=own).items():
                 if v in (None, "", {}):
                     sample.md.pop(k, None)
                 else:
@@ -540,21 +553,25 @@ class SampleBook:
         return dict(removed=len(homes))
 
     def bring_in(self, spec, proposal):
-        """Match rows to this proposal's samples by name; positions and present holders are never touched."""
+        """Match rows to their proposal's samples by name; positions and present holders are never touched."""
         rows = [Row.model_validate(r) for r in read_rows(spec.headers, spec.rows, spec.roles)]
         if not rows:
             raise ValueError("No sample names were found in that column")
-        repeated = [name for name, n in Counter(r.name for r in rows).items() if n > 1]
+        for row in rows:
+            row.proposal = row.proposal or proposal
+        repeated = [name for (name, _), n in Counter((r.name, r.proposal) for r in rows).items() if n > 1]
         if repeated:
             raise ValueError("Each name can appear once. Repeated: " + ", ".join(repeated[:8]) + ("…" if repeated[8:] else ""))
-        known = {s["name"]: s for s in self.catalogue["samples"] if s["md"].get("proposal") == proposal}
-        holders = {h["name"]: h["id"] for h in self.catalogue["holders"] if h["proposal"] is None}
-        holders.update({h["name"]: h["id"] for h in self.catalogue["holders"] if proposal and h["proposal"] == proposal})
+        known = {(s["name"], s["md"].get("proposal")): s for s in self.catalogue["samples"]}
+        # One rack can carry samples of several proposals, so a holder is shared by all in the list.
+        holders = {}
+        for own in (None, *sorted({r.proposal for r in rows if r.proposal}), proposal):
+            holders.update({h["name"]: h["id"] for h in self.catalogue["holders"] if h["proposal"] == own})
         added_holders = {n: uuid4().hex for n in dict.fromkeys(r.holder.strip() for r in rows) if n and n not in holders}
         holders.update(added_holders)
         plan, kept = [], 0
         for row in rows:
-            old, home = known.get(row.name), holders.get(row.holder.strip())
+            old, home = known.get((row.name, row.proposal)), holders.get(row.holder.strip())
             md = dict((old or {}).get("md", {}))
             columns = {**md.get("columns", {}), **row.columns}
             md["columns"] = {k: v for k, v in columns.items() if v is not None}
@@ -565,11 +582,12 @@ class SampleBook:
             if old and home and old["holder_id"] not in (None, home):
                 kept += 1
             plan.append(dict(
-                id=old["id"] if old else uuid4().hex, updated=old and old["updated"], name=row.name,
+                id=old["id"] if old else uuid4().hex, updated=old and old["updated"], name=row.name, proposal=row.proposal,
                 holder_id=home if joins or not old else old["holder_id"], joins=joins, md=md, fields=fields,
                 what="new" if not old else "changed" if fields or joins else "same"))
         counts = Counter(p["what"] for p in plan)
         reply = dict(new=counts["new"], changed=counts["changed"], same=counts["same"], kept_holder=kept,
+                     proposals=dict(Counter(r.proposal or "" for r in rows)),
                      new_holders=list(added_holders), rows=[
                          {k: p[k] for k in ("name", "what", "fields")} for p in plan if p["what"] == "changed"][:200])
         if spec.dry_run:
@@ -579,11 +597,12 @@ class SampleBook:
         def edit(records):
             store = SampleStore(records)
             for name, hid in added_holders.items():
-                self.new_holder(records, hid, name, proposal)
+                owners = {r.proposal for r in rows if r.holder.strip() == name}
+                self.new_holder(records, hid, name, owners.pop() if len(owners) == 1 else proposal)
             for p in writes:
                 if p["what"] == "new":
                     sample = Sample(id=p["id"], name=p["name"], holder_id=p["holder_id"],
-                                    md=dict(p["md"], **({"proposal": proposal} if proposal else {})))
+                                    md=dict(p["md"], **({"proposal": p["proposal"]} if p["proposal"] else {})))
                 else:
                     sample = self.member(records, Version(sample_id=p["id"], updated=p["updated"]))
                     sample.holder_id = p["holder_id"]

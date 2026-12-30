@@ -62,12 +62,39 @@ def test_unusable_measurements_are_refused(change):
         measure(Measurement(**{**dict(samples=PLACES, exposure=1), **change}), 1e6)
 
 
-def service(status=IDLE, plans=PLANS):
+class Book:
+    def __init__(self, **own):
+        self.own = own
+
+    def proposals(self, ids):
+        return self.own
+
+
+def service(status=IDLE, plans=PLANS, **own):
     ctl, _ = controls(status, plans=plans)
     backend = type("Backend", (), dict(controls=ctl, read=AsyncMock(return_value=status)))()
     found = Acquisition(backend, dict(bookmarks=True, bookmark_goto_max_um=1e6))
+    found.bookmarks = Book(**own)
+    found.proposal = AsyncMock(return_value="pass-1")
     found.add_batch = AsyncMock(return_value={"success": True})
     return found
+
+
+def test_going_to_a_sample_switches_to_its_proposal_first(monkeypatch):
+    for own, active, swaps in (("pass-2", "pass-1", 1), ("pass-1", "pass-1", 0)):
+        acquire = service(Film=own)
+        acquire.controls = type("Controls", (), dict(proposal=AsyncMock()))()
+        acquire.beamline_state = AsyncMock(return_value=dict(proposal=active))
+        move = acquire.backend.controls.submit_named = AsyncMock(return_value={})
+        body = dict(op="goto", holder_id="h", sample_id="s", updated=1.0)
+        asyncio.run(acquire.post("bookmark", body))
+        assert acquire.controls.proposal.await_count == swaps and move.await_args.args[0] == "load_sample"
+    acquire.beamline_state.return_value = dict(proposal="pass-3")
+    acquire.controls.proposal.side_effect = Refused("no access")
+    move.reset_mock()
+    with pytest.raises(Refused, match="no access"):
+        asyncio.run(acquire.post("bookmark", body))
+    move.assert_not_awaited()
 
 
 def test_checking_adds_nothing_and_adding_sends_one_batch():
@@ -78,7 +105,7 @@ def test_checking_adds_nothing_and_adding_sends_one_batch():
     acquire.add_batch.assert_not_awaited()
     assert "Added 3 scans" in asyncio.run(acquire.post("measure", dict(draft=draft, submit=True)))["message"]
     assert len(acquire.add_batch.await_args.args[0]["items"]) == 6
-    for blocked in (service(IDLE), service(ready, plans=("load_sample",))):
+    for blocked in (service(IDLE), service(ready, Film="pass-2"), service(ready, plans=("load_sample",))):
         with pytest.raises(Refused):
             asyncio.run(blocked.post("measure", dict(draft=draft, submit=True)))
         blocked.add_batch.assert_not_awaited()

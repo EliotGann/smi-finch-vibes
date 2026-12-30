@@ -160,8 +160,11 @@ second port, separate acquisition interpreter or Tiled sign-in is involved.
   tables show **Unknown**. `SMI_PROFILE_SOURCE` can override the default
   `~/.ipython/profile_collection` location of those tables (no startup run).
 - **Samples** (`acquire/Samples.jsx`): all samples of the active proposal, and the holders they go on. Import an
-  `.xlsx` or CSV file, or paste cells from a spreadsheet. Finch guesses the columns for name, holder, details and
-  project, keeps the others with each sample, and shows what will change before it saves. Importing again matches by
+  `.xlsx` or CSV file, or paste cells from a spreadsheet. A green column already has a standard
+  name (`sample_name`, `project_name`, `proposal_id`, holder, details); a yellow one probably should, and waits for
+  Yes or No. Any can be changed. The others are kept with each sample under their own name. Finch shows what will
+  change before it saves. `proposal_id` files each sample under its proposal. **Move to now** switches to that
+  proposal first (`proposal_swap`, for everyone); scans of a sample are refused while another proposal is active. Importing again matches by
   name: it updates the details and leaves positions and present holders alone. Choose rows and put them on a holder.
   Moving a sample with a saved position to another holder clears that position and keeps it in the sample's history.
 - **Placing samples on the camera image:** choose the **Holder on the stage** in the bookmarks panel. Its samples then

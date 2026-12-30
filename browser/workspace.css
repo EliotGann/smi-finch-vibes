@@ -979,3 +979,12 @@ main:has(> .qserver-frame:not([hidden])) {
 .holder-card ol .name { flex: 1; overflow-wrap: anywhere; }
 .holder-card ol button { padding: .05rem .4rem; }
 @media (max-width: 1000px) { .samples-columns { grid-template-columns: minmax(0, 1fr); } }
+.preview th { vertical-align: top; font-weight: 400; }
+.preview th > span { display: block; font-weight: 700; }
+.preview th select { max-width: 14rem; }
+.preview th.likely { background: #ffd84d; color: #263b45; }
+.preview th.known { background: #318344; }
+.suggestion { display: flex; align-items: center; gap: .3rem; }
+.suggestion button { padding: 0 .45rem; }
+.likely-note { margin: 0; padding: .3rem .6rem; border-left: .4rem solid #ffd84d; }
+.other-proposal { color: #8a4600; }

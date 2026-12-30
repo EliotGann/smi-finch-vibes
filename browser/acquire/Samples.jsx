@@ -57,7 +57,7 @@ export default function Samples({ bookmarks, request, enabled }) {
   const ownHolders = everyone ? holders : holders.filter((h) => (h.proposal || null) === (proposal || null) || h.id === mounted
     || own.some((s) => s.holder_id === h.id));
   const text = useMemo(() => new Map(own.map((s) => [s.id,
-    [s.name, s.holder, s.md.notes, s.md.project_name, ...Object.values(s.md.columns || {})].join(' ').toLowerCase()])), [own]);
+    [s.name, s.holder, s.md.notes, s.md.project_name, s.md.proposal, ...Object.values(s.md.columns || {})].join(' ').toLowerCase()])), [own]);
   const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
   const rows = own.filter((s) => (show === ALL || (show === LOOSE ? !s.holder_id : s.holder_id === show)) && words.every((w) => text.get(s.id).includes(w)));
   const chosen = rows.filter((s) => picked.has(s.id));
@@ -108,7 +108,7 @@ export default function Samples({ bookmarks, request, enabled }) {
       {!enabled && <small>Look only. Start Finch with --bookmarks to change samples.</small>}
     </fieldset>
     {importing && <ImportSamples request={request} edit={edit} proposal={proposal} close={() => setImporting(false)}
-      done={(message) => { setImporting(false); setNotice(message); setShow(ALL); }} />}
+      done={(message, others) => { if (others) setEveryone(true); setImporting(false); setNotice(message); setShow(ALL); }} />}
     {(problem || bookmarks.error) && <p role="alert">{problem || bookmarks.error}</p>}
     <output role="status">{notice}</output>
     <div className="samples-columns">
@@ -142,11 +142,11 @@ export default function Samples({ bookmarks, request, enabled }) {
         </div>
         {editing && samples.some((s) => s.id === editing) && <SampleEditor key={editing} sample={samples.find((s) => s.id === editing)} edit={edit} close={() => setEditing(null)} />}
         <div className="sample-table"><table>
-          <thead><tr><th>Sample</th><th>Holder</th><th>Position</th><th>Details</th>{columns.map((c) => <th key={c}>{c}</th>)}<th /></tr></thead>
+          <thead><tr><th>Sample</th><th>Holder</th><th>Position</th><th>Project</th>{everyone && <th>Proposal</th>}<th>Details</th>{columns.map((c) => <th key={c}>{c}</th>)}<th /></tr></thead>
           <tbody>{rows.slice(0, limit).map((s, i) => <tr key={s.id} aria-selected={picked.has(s.id)} draggable={enabled && picked.has(s.id)}
             onMouseDown={(e) => e.shiftKey && e.preventDefault()} onClick={(e) => pick(e, s, i)}>
             <td><input type="checkbox" aria-label={`Choose ${s.name}`} checked={picked.has(s.id)} onChange={() => {}} /> <b>{s.name}</b></td>
-            <td>{s.holder || '—'}</td><td>{hasPosition(s) ? 'Saved' : '—'}</td><td>{s.md.notes}</td>
+            <td>{s.holder || '—'}</td><td>{hasPosition(s) ? 'Saved' : '—'}</td><td>{s.md.project_name}</td>{everyone && <td>{s.md.proposal || '—'}</td>}<td>{s.md.notes}</td>
             {columns.map((c) => <td key={c}>{s.md.columns?.[c] === undefined ? '' : String(s.md.columns[c])}</td>)}
             <td><button disabled={!enabled} aria-label={`Edit ${s.name}`} onClick={(e) => { e.stopPropagation(); setEditing(s.id); }}>Edit</button></td>
           </tr>)}</tbody>

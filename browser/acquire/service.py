@@ -209,6 +209,30 @@ class Acquisition:
     async def proposal(self):
         return (await self.beamline_state(max_age=5)).get("proposal")
 
+    async def check_proposal(self, ids):
+        """Data goes to the active proposal, whatever the sample says, so a mismatch is refused."""
+        own = await asyncio.to_thread(self.samples().proposals, ids)
+        active = await self.proposal() if own else None
+        wrong = {name: p for name, p in own.items() if p != active}
+        if wrong:
+            name, belongs = next(iter(wrong.items()))
+            raise Refused(f"“{name}” belongs to {belongs}, but new data goes to {active or 'an unknown proposal'}. "
+                          "Switch the proposal first, or measure these samples separately")
+
+    async def goto(self, spec, cap):
+        """Go to one sample, after switching to its proposal so that its data lands there."""
+        ctrl = self.backend.controls
+        own = await asyncio.to_thread(self.samples().proposals, [spec.sample_id])
+        for belongs in own.values():
+            if self.controls and belongs != (await self.beamline_state(max_age=0)).get("proposal"):
+                blocker = await ctrl.motion_blocker(await self.backend.read("status"))
+                if blocker:
+                    raise Refused(blocker)
+                await self.controls.proposal({"number": belongs})
+                self.beamline_time = -math.inf
+        return await ctrl.submit_named(
+            "load_sample", [spec.holder_id, spec.sample_id, spec.updated, cap], value="goto piezo XYZ")
+
     async def pose_at(self, params):
         """The stage positions that put a clicked spot at the beam, or the present ones without a click."""
         camera = self.get_camera()
@@ -364,6 +388,8 @@ class Acquisition:
         missing = {i["name"] for i in plan["items"]} - set(caps["plans"])
         if missing:
             raise Refused(f"The worker does not offer {', '.join(sorted(missing))}")
+        if draft.samples:
+            await self.check_proposal([s.id for s in draft.samples])
         items = plan.pop("items")
         if body.get("submit") is not True:
             return plan
@@ -411,6 +437,7 @@ class Acquisition:
                     or measurement.get("name") not in ("scan", "grid_scan", "count")
                 ):
                     raise Refused("Expected a line scan, grid scan or count after recall.")
+            await self.check_proposal([recall["args"][1] for recall in items[::2]])
             status = await backend.read("status")
             if (status.get("plan_queue_mode") or {}).get("ignore_failures") is not False:
                 raise Refused("Sample scans require a queue that stops on failed recall.")
@@ -431,11 +458,7 @@ class Acquisition:
                 cap = self.options.get("bookmark_goto_max_um")
                 if not cap:
                     raise Refused("Bookmark motion was not enabled at launch")
-                return await ctrl.submit_named(
-                    "load_sample",
-                    [spec.holder_id, spec.sample_id, spec.updated, cap],
-                    value="goto piezo XYZ",
-                )
+                return await self.goto(spec, cap)
             reply = await asyncio.to_thread(self.samples().edit, body, proposal := await self.proposal())
             reply["catalogue"] = dict(reply["catalogue"], proposal=proposal)
             return reply
@@ -457,6 +480,8 @@ class Acquisition:
                 body["stack"], float(body["x"]), float(body["y"]), (int(body["width"]), int(body["height"])), body["step"])
             return self.calibrator.state
         if resource == "shot":
+            if body.get("sample"):
+                await self.check_proposal([body["sample"]["id"]])
             return await ctrl.submit_shot(body["detectors"], body.get("sample"))
         if resource == "position":
             device = body["device"]

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 
-const ROLES = [['name', 'Sample name'], ['holder', 'Holder'], ['notes', 'Details'], ['project', 'Project']];
+const ROLES = [['name', 'sample_name'], ['project', 'project_name'], ['proposal', 'proposal_id'], ['holder', 'Holder'], ['notes', 'Details']];
+const label = (role) => ROLES.find(([key]) => key === role)[1];
 const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function read(file) {
@@ -12,11 +13,30 @@ function read(file) {
   });
 }
 
+// Green has a set meaning, yellow probably has one and waits for an answer, the rest is kept as it is.
+function Heading({ header, role, likely, set, refuse }) {
+  return <th className={role ? 'known' : likely ? 'likely' : ''}>
+    <span>{header}</span>
+    {likely ? <div className="suggestion">Import as <b>{label(likely)}</b>?
+      <button onClick={() => set(likely)}>Yes</button><button onClick={refuse}>No</button></div>
+      : <select aria-label={`Meaning of ${header}`} value={role || ''} onChange={(e) => set(e.target.value)}>
+        <option value="">Keep as {header}</option>
+        {ROLES.map(([key, text]) => <option key={key} value={key}>{role === key ? '✓ ' : ''}{text}</option>)}</select>}
+  </th>;
+}
+
 // Choose or paste a list, check what it would do, then import. Nothing is saved before the last step.
 export default function ImportSamples({ request, edit, proposal, done, close }) {
-  const [source, setSource] = useState(null), [table, setTable] = useState(null), [roles, setRoles] = useState({});
+  const [source, setSource] = useState(null), [table, setTable] = useState(null), [roles, setRoles] = useState({}), [likely, setLikely] = useState({});
   const [check, setCheck] = useState(null), [problem, setProblem] = useState(''), [busy, setBusy] = useState(false);
   const spec = table && { op: 'import', headers: table.headers, rows: table.rows, roles };
+  const waiting = Object.keys(likely).length;
+  const roleOf = (map, i) => Object.keys(map).find((role) => map[role] === i);
+  const without = (map, i, role) => Object.fromEntries(Object.entries(map).filter(([r, n]) => n !== i && r !== role));
+  function give(i, role) {
+    setLikely(without(likely, i, role));
+    setRoles({ ...without(roles, i, role), ...(role ? { [role]: i } : {}) });
+  }
   async function load(body) {
     setBusy(true);
     setProblem('');
@@ -27,6 +47,7 @@ export default function ImportSamples({ request, edit, proposal, done, close }) 
       setSource(body);
       setTable(found);
       setRoles(found.roles);
+      setLikely(found.likely);
     } catch (err) {
       setProblem(err.message);
     } finally {
@@ -34,19 +55,19 @@ export default function ImportSamples({ request, edit, proposal, done, close }) 
     }
   }
   useEffect(() => {
-    if (!table || roles.name === undefined) return;
-    let current = true;
     setCheck(null);
+    if (!table || waiting || roles.name === undefined) return;
+    let current = true;
     setProblem('');
     edit({ ...spec, dry_run: true }).then((reply) => current && setCheck(reply), (err) => current && setProblem(err.message));
     return () => { current = false; };
-  }, [table, roles, proposal]);
+  }, [table, roles, waiting, proposal]);
   async function save() {
     setBusy(true);
     setProblem('');
     try {
       const reply = await edit({ ...spec, dry_run: false });
-      done(`Imported: ${some(reply.new, 'new sample')}, ${reply.changed} updated.`);
+      done(`Imported: ${some(reply.new, 'new sample')}, ${reply.changed} updated.`, Object.keys(reply.proposals).some((p) => p && p !== proposal));
     } catch (err) {
       setProblem(err.message);
       setBusy(false);
@@ -72,24 +93,21 @@ export default function ImportSamples({ request, edit, proposal, done, close }) 
       <div className="actions">
         {table.sheets.length > 1 && <label>Sheet <select value={table.sheet} disabled={busy} onChange={(e) => load({ ...source, sheet: e.target.value })}>
           {table.sheets.map((s) => <option key={s}>{s}</option>)}</select></label>}
-        {ROLES.map(([role, label]) => <label key={role}>{label} <select aria-label={`Column for ${label.toLowerCase()}`} value={roles[role] ?? ''}
-          onChange={(e) => {
-            const { [role]: _, ...rest } = roles;
-            setRoles(e.target.value === '' ? rest : { ...rest, [role]: Number(e.target.value) });
-          }}>
-          <option value="">{role === 'name' ? 'Choose…' : 'Not in the list'}</option>
-          {table.headers.map((h, i) => <option key={i} value={i}>{h}</option>)}</select></label>)}
       </div>
       <div className="sample-table preview"><table>
-        <thead><tr>{table.headers.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+        <thead><tr>{table.headers.map((h, i) => <Heading key={i} header={h} role={roleOf(roles, i)} likely={roleOf(likely, i)}
+          set={(role) => give(i, role)} refuse={() => give(i, '')} />)}</tr></thead>
         <tbody>{table.rows.slice(0, 6).map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j}>{v === null ? '' : String(v)}</td>)}</tr>)}</tbody>
       </table></div>
-      <small>{table.rows.length > 6 && `First 6 of ${table.rows.length} rows. `}The other columns are kept with each sample and go into the metadata of its scans.</small>
-      {roles.name === undefined && <p>Choose the column with the sample names.</p>}
+      <small>{table.rows.length > 6 && `First 6 of ${table.rows.length} rows. `}Green columns get the standard names used for searching. The others keep their own names in the metadata of each scan.</small>
+      {waiting > 0 && <p className="likely-note">Answer the {waiting === 1 ? 'yellow column' : `${waiting} yellow columns`} to continue.</p>}
+      {!waiting && roles.name === undefined && <p>Choose sample_name under the column with the sample names.</p>}
       {check && <div role="status">
-        <p><b>{some(check.new, 'new sample')}</b>, {check.changed} to update, {check.same} unchanged, for {proposal || 'no proposal'}.
+        <p><b>{some(check.new, 'new sample')}</b>, {check.changed} to update, {check.same} unchanged, for {Object.entries(check.proposals).map(([p, n]) => `${p || 'no proposal'}${Object.keys(check.proposals).length > 1 ? ` (${n})` : ''}`).join(', ')}.
           {check.new_holders.length > 0 && ` Creates ${some(check.new_holders.length, 'holder')}: ${check.new_holders.join(', ')}.`}
           {' '}Saved positions stay as they are.</p>
+        {Object.keys(check.proposals).some((p) => p && p !== proposal) && <p>Samples of another proposal than {proposal || 'the active one'} can be measured only after
+          switching to it. <b>Move to now</b> does that for one sample.</p>}
         {check.kept_holder > 0 && <p>{some(check.kept_holder, 'sample is', 'samples are')} already on another holder and will stay there. Move them on this page if the list is right.</p>}
         {check.rows.length > 0 && <details><summary>What changes</summary><ul>{check.rows.map((r) =>
           <li key={r.name}><b>{r.name}</b> {r.fields.join(', ') || 'joins its holder'}</li>)}</ul></details>}

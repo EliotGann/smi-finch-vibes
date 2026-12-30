@@ -2,13 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { request } from '../ui';
 import Measure from './Measure';
 import ScanBuilder from './ScanBuilder';
+import { elsewhere } from './sampleData';
 
 export function Experiment({ state, draftSample, openAddItem, bookmarks, acquire }) {
   const [custom, setCustom] = useState(false);
   const [sample, setSample] = useState(''), [project, setProject] = useState('');
   const [bookmark, setBookmark] = useState(null);
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState('');
-  const canQueue = state?.connected && state.capabilities?.plans.includes('acquire_from_spec');
+  const other = elsewhere(bookmark, bookmarks.proposal);
+  const canQueue = !other && state?.connected && state.capabilities?.plans.includes('acquire_from_spec');
 
   useEffect(() => {
     if (!draftSample) return;
@@ -49,7 +51,7 @@ export function Experiment({ state, draftSample, openAddItem, bookmarks, acquire
       {bookmark && <small>Bookmark: {bookmark.name} · {bookmark.holder}. This draft labels the acquisition; it does not recall the position.</small>}
     </fieldset>
     <ScanBuilder {...{ sample, project, bookmark, queue, busy, canQueue }} />
-    <output role="status">{notice || (!canQueue && 'Waiting for acquire_from_spec in the worker’s allowed list.')}</output>
+    <output role="status">{(other && `${bookmark.name} belongs to ${other}, but new data goes to ${bookmarks.proposal || 'an unknown proposal'}. Switch the proposal first.`) || notice || (!canQueue && 'Waiting for acquire_from_spec in the worker’s allowed list.')}</output>
     </div>
   </section>;
 }

@@ -67,7 +67,7 @@ class Lab:
 
     def bring(self, text, **spec):
         table = parse(text.encode())
-        return self.do("import", headers=table["headers"], rows=table["rows"], roles=table["roles"], **spec)
+        return self.do("import", headers=table["headers"], rows=table["rows"], roles={**table["likely"], **table["roles"]}, **spec)
 
     def names(self, holder):
         return [self.worker.get_sample(i).name for i in self.worker.get_holder(holder).sample_ids]
@@ -201,6 +201,35 @@ def test_import_refuses_repeats_and_keeps_proposals_apart(lab):
     assert lab.bring("Name\nS1\n", proposal="pass-2")["new"] == 1
 
 
+def test_each_row_can_name_its_proposal(lab):
+    sheet = "sample_name,proposal_id,project_name,holder\nA,2,p,Rack\nA,pass-3,q,Rack\nB,,r,Rack\n"
+    done = lab.bring(sheet, dry_run=False)
+    assert done["proposals"] == {"pass-2": 1, "pass-3": 1, "pass-1": 1} and done["new_holders"] == ["Rack"]
+    assert lab.bring(sheet)["same"] == 3
+    found = {(s["name"], s["md"]["proposal"]): s for s in lab.book.read()["samples"]}
+    a = found["A", "pass-2"]
+    assert a["md"]["project_name"] == "p" and not a["md"].get("columns")
+    assert lab.book.proposals([a["id"]]) == {"A": "pass-2"}
+    with pytest.raises(ValueError, match="already"):
+        lab.book.edit(dict(op="edit", **lab.versions(a["id"])[0], name="A", proposal="3"))
+    lab.book.edit(dict(op="edit", **lab.versions(a["id"])[0], name="A", proposal="4"))
+    assert lab.worker.get_sample(a["id"]).md["proposal"] == "pass-4"
+    with pytest.raises(ValueError, match="not a proposal number"):
+        lab.bring("sample_name,proposal_id\nA,maybe\n")
+
+
+@pytest.mark.parametrize("headers, roles, likely", [
+    (["sample_name", "Project Name", "Proposal ID"], dict(name=0, project=1, proposal=2), {}),
+    (["Sample", "Project", "Proposal"], {}, dict(name=0, project=1, proposal=2)),
+    (["Name", "My project title", "Proposal no.", "Sample thickness"], {}, dict(name=0, project=1, proposal=2)),
+    (["Sample holder", "Sample code", "project_id"], {}, dict(holder=0, name=1, proposal=2)),
+    (["sample_name", "Sample thickness"], dict(name=0), {}),
+])
+def test_headings_are_known_or_suggested(headers, roles, likely):
+    table = parse(",".join(headers).encode() + b"\n" + b",".join([b"1"] * len(headers)))
+    assert (table["roles"], table["likely"]) == (roles, likely)
+
+
 def test_five_hundred_samples_are_quick(lab):
     lab.bring("Name,Holder,T\n" + "".join(f"S{i},Bar {i // 50},{i}\n" for i in range(500)), dry_run=False)
     started = time.monotonic()
@@ -229,12 +258,12 @@ def test_sheets_from_excel_and_paste():
     book.save(out)
     table = parse(out.getvalue())
     assert table["headers"] == ["Sample name", "Made", "Dose_2", "Column 4", "Code"]
-    assert table["rows"] == [["12", "2026-12-01", 5, None, "007"]] and table["roles"] == {"name": 0}
+    assert table["rows"] == [["12", "2026-12-01", 5, None, "007"]] and table["roles"] == {"name": 0} and not table["likely"]
     assert table["sheets"] == ["Sheet", "Empty"]
     with pytest.raises(ValueError, match="Nothing"):
         parse(out.getvalue(), "Empty")
     pasted = parse("Name\tNote\r\nA, B\t\"two\nlines\"\r\n".encode())
-    assert pasted["rows"] == [["A, B", "two\nlines"]] and pasted["roles"] == dict(name=0, notes=1)
+    assert pasted["rows"] == [["A, B", "two\nlines"]] and pasted["likely"] == dict(name=0, notes=1)
     assert parse("Film 1\nFilm 2\n".encode())["rows"] == [["Film 1"], ["Film 2"]]
     assert parse("Nom;Épaisseur\nA;1,5\n".encode("cp1252"))["headers"] == ["Nom", "Épaisseur"]
 

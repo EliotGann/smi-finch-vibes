@@ -12,7 +12,7 @@ export default function QuickShot({ caps, ready, command, sample, take }) {
       <button key={key} aria-label={`Quick shot ${text}`}
         disabled={!ready || !caps?.plans.includes(key === 'cameras' ? 'camera_snapshot' : 'count') || devices.some(d => !caps.devices.includes(d))}
         onClick={() => take({ detectors: key, sample: label && sample
-          ? { id: sample.id, name: sample.name, holder_id: sample.holder_id, metadata: details(sample) } : null })}>{text}</button>)}</div>
+          ? { id: sample.id, name: sample.name, holder_id: sample.holder_id, project: sample.md.project_name || '', metadata: details(sample) } : null })}>{text}</button>)}</div>
     {sample?.holder_id && <label><input type="checkbox" checked={label} onChange={e => setLabel(e.target.checked)} /> Record as {sample.name}</label>}
     <small>One saved image with the present exposure time. Does not open the shutter. Cameras saves both camera pictures.</small>
     {shot && <p role="status">{shot.state === 'accepted' ? 'Taking the image…' : `${shot.state} ${shot.outcome || ''} ${shot.message || ''}`}

@@ -15,6 +15,12 @@ export function sampleMd(sample) {
   return { sample_id: sample.id, holder_id: sample.holder_id, ...(Object.keys(found).length ? { sample_metadata: found } : {}) };
 }
 
+export const scanMd = (sample) => ({
+  sample_name: sample.name, ...sampleMd(sample), ...(sample.md?.project_name ? { project_name: sample.md.project_name } : {}) });
+
+// A sample of another proposal: its data would go to the active one.
+export const elsewhere = (sample, proposal) => (sample?.md?.proposal && sample.md.proposal !== proposal ? sample.md.proposal : null);
+
 // The piezo alone returns to a sample, so a Huber move since then leaves it beside the beam.
 export function huberMoved(sample, now) {
   const then = poseOf(sample);

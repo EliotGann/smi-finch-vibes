@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import SampleEditor from './SampleEditor';
 import SampleRuns from './SampleRuns';
-import { hasPosition, huberMoved, poseOf, version } from './sampleData';
+import { elsewhere, hasPosition, huberMoved, poseOf, version } from './sampleData';
 
 function recallBlocker(state, sample, mounted) {
   if (!state?.bookmarks_enabled || !state.bookmark_goto_max_um)
@@ -64,7 +64,9 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
     const warning = huberMoved(selected, scope?.pose)
       ? '\n\nThe Huber moved since this was saved. Only the piezo moves, so the sample will not end up in the beam.' : '';
     const limit = state.bookmark_goto_max_um < 1e6 ? ` Maximum step: ${state.bookmark_goto_max_um} µm per axis.` : '';
-    if (!window.confirm(`Move piezo XYZ now to ${selected.name} on ${selected.holder}?${limit}${warning}`)) return;
+    const other = elsewhere(selected, proposal);
+    const swap = other ? `\n\nThis sample belongs to ${other}. Finch first switches new data from ${proposal || 'no proposal'} to ${other}, for everyone.` : '';
+    if (!window.confirm(`Move piezo XYZ now to ${selected.name} on ${selected.holder}?${limit}${swap}${warning}`)) return;
     camera();
     const reply = await (await request('bookmark', undefined, 'POST',
       { op: 'goto', holder_id: selected.holder_id, ...version(selected) })).json();
@@ -102,6 +104,7 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
     {selected && <section className="bookmark-detail" aria-label="Chosen sample">
       <h3>{selected.name}</h3>
       <small>{selected.holder || 'On no holder'}{selected.md.notes && ` · ${selected.md.notes}`}</small>
+      {elsewhere(selected, proposal) && <small className="other-proposal">Belongs to {selected.md.proposal}, not the active proposal</small>}
       <div className="actions">
         <button disabled={!!why || busy} title={why} onClick={() => act(goto)}>Move to now…</button>
         <button disabled={!enabled || selected.holder_id !== mounted} onClick={() => {

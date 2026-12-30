@@ -9,6 +9,7 @@ export default function SampleEditor({ sample, edit, close }) {
   const [opened] = useState(sample), { md } = opened;
   const [name, setName] = useState(opened.name), [notes, setNotes] = useState(md.notes || '');
   const [project, setProject] = useState(md.project_name || ''), [priority, setPriority] = useState(md.priority ?? '');
+  const [proposal, setProposal] = useState(md.proposal || '');
   const [columns, setColumns] = useState(Object.entries(md.columns || {}));
   const [xyz, setXYZ] = useState(['x', 'y', 'z'].map((a) => opened.nominal?.[`piezo_${a}`] ?? ''));
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState('');
@@ -27,13 +28,14 @@ export default function SampleEditor({ sample, edit, close }) {
     event.preventDefault();
     const before = md.columns || {};
     const kept = columns.filter(([k]) => k.trim()).map(([k, v]) => [k.trim(), String(before[k]) === v ? before[k] : v]);
-    send({ op: 'edit', name, notes, project, priority: priority === '' ? null : Number(priority), columns: Object.fromEntries(kept) });
+    send({ op: 'edit', name, notes, project, proposal, priority: priority === '' ? null : Number(priority), columns: Object.fromEntries(kept) });
   }
   const change = (i, j, value) => setColumns(columns.map((c, n) => (n === i ? (j ? [c[0], value] : [value, c[1]]) : c)));
   return <form className="sample-editor" aria-label={`Edit ${opened.name}`} onSubmit={save}>
     <label>Name <input value={name} maxLength={128} onChange={(e) => setName(e.target.value)} /></label>
     <label>Details <textarea rows={2} value={notes} maxLength={2000} onChange={(e) => setNotes(e.target.value)} /></label>
     <label>Project <input value={project} maxLength={2000} onChange={(e) => setProject(e.target.value)} /></label>
+    <label>Proposal <input value={proposal} maxLength={20} placeholder="123456" onChange={(e) => setProposal(e.target.value)} /></label>
     <label>Priority <input type="number" min="-1000000" max="1000000" step="1" value={priority} onChange={(e) => setPriority(e.target.value)} /></label>
     {columns.map(([k, v], i) => <div className="sample-column" key={i}>
       <input aria-label={`Name of field ${i + 1}`} value={k} maxLength={128} onChange={(e) => change(i, 0, e.target.value)} />

@@ -1,4 +1,4 @@
-import { sampleMd } from './sampleData';
+import { scanMd } from './sampleData';
 
 function shift([[a, b], [c, d]], degrees, dx, dy) {
   const angle = (degrees * Math.PI) / 180;
@@ -43,7 +43,7 @@ export function scanDraft(mode, center, width, height, nx, ny, detectors, limit,
         item_type: 'plan',
         name: 'count',
         args: [detectors],
-        kwargs: { num: 1, md: { sample_name: sample.name, ...sampleMd(sample) } },
+        kwargs: { num: 1, md: scanMd(sample) },
       },
     };
   }
@@ -65,7 +65,7 @@ export function scanDraft(mode, center, width, height, nx, ny, detectors, limit,
     ? [detectors, 'sample_piezo_y', y0, y1, ny, 'sample_piezo_x', x0, x1, nx]
     : [detectors, 'sample_piezo_x', x0, x1, 'sample_piezo_y', y0, y1];
   const kwargs = grid ? {} : { num: nx };
-  if (sample) kwargs.md = { sample_name: sample.name, ...sampleMd(sample) };
+  if (sample) kwargs.md = scanMd(sample);
   return {
     n,
     x0,

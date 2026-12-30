@@ -46,6 +46,7 @@ def test_protected_acquire_routes_send_named_plans_and_require_review():
     backend = Mock()
     send = backend.controls.submit_named = AsyncMock(return_value={"state": "accepted"})
     service = Acquisition(backend, {"bookmarks": True, "click_move_max_um": 10})
+    service.bookmarks = SampleBook(MemoryRedis())
     camera = Mock()
     camera.preview.side_effect = lambda stack, x, y, w, h: dict(
         stack=stack, x=x, y=y, chi=0.0, dx=1.0, dy=-2.0, units="um"
@@ -79,6 +80,7 @@ def test_sample_batch_checks_cap_and_queue_mode_before_adding():
     backend = Mock()
     backend.read = AsyncMock(return_value={"plan_queue_mode": {"ignore_failures": True}})
     service = Acquisition(backend, {"bookmarks": True, "bookmark_goto_max_um": 5.0})
+    service.bookmarks = SampleBook(MemoryRedis())
     service.add_batch = AsyncMock(return_value={"success": True})
     app.state.acquisition = service
     items = [

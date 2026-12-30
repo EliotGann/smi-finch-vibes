@@ -7,18 +7,32 @@ import math
 import re
 
 ROWS, COLUMNS, BYTES = 5000, 100, 10_000_000
-KNOWN = dict(
-    name=("name", "sample", "samplename", "sampleid", "sampleno", "samplenumber"),
-    holder=("holder", "holdername", "sampleholder", "bar", "plate", "holderid"),
-    notes=("notes", "note", "details", "comment", "comments", "description"),
-    project=("project", "projectname"))
+# Headings that already are the metadata name, give or take capitals and spaces.
+EXACT = dict(name=("samplename",), project=("projectname",), proposal=("proposalid", "datasession"),
+             holder=("holder", "holdername"), notes=("notes", "details"))
+# Likely ones, best first. "*" matches anywhere in the heading; the user confirms each.
+LIKELY = dict(
+    holder=("sampleholder", "holderid", "bar", "plate"),
+    proposal=("proposal", "proposalnumber", "projectid", "*proposal"),
+    project=("project", "*project"),
+    name=("name", "sample", "sampleid", "samplenumber", "sampleno", "*sample"),
+    notes=("note", "comments", "comment", "description"))
 NUMBER = re.compile(r"[-+]?(0|[1-9]\d*)(\.\d+)?([eE][-+]?\d+)?")
 
 
 def guess(headers):
+    """Columns with a known meaning, and those that probably have one."""
     plain = [re.sub(r"[^a-z]", "", h.lower()) for h in headers]
-    found = {role: next((plain.index(w) for w in words if w in plain), None) for role, words in KNOWN.items()}
-    return {role: i for role, i in found.items() if i is not None}
+    roles, likely = {}, {}
+    for found, table in ((roles, EXACT), (likely, LIKELY)):
+        for role, words in table.items():
+            for word in words if role not in roles else ():
+                free = [i for i, h in enumerate(plain) if i not in (*roles.values(), *likely.values())
+                        and (word[1:] in h if word[0] == "*" else word == h)]
+                if free:
+                    found[role] = free[0]
+                    break
+    return roles, likely
 
 
 def cell(value):
@@ -46,7 +60,7 @@ def text_rows(text):
 
 
 def parse(data, sheet=None):
-    """Headers, rows and the columns that look like names, holders, notes and projects."""
+    """Headers, rows and the columns that name samples, projects, proposals, holders and notes."""
     if len(data) > BYTES:
         raise ValueError("That file is larger than 10 MB")
     if data.startswith(b"\xd0\xcf\x11\xe0"):
@@ -91,12 +105,13 @@ def parse(data, sheet=None):
     start = next((i for i, r in enumerate(rows) if width == 1 or sum(v is not None for v in r) > 1), 0)
     rows = rows[start:]
     headers = [str(v) if v is not None else "" for v in rows[0]]
-    if width == 1 and not guess(headers):
-        headers = ["Name"]
+    if width == 1 and not any(guess(headers)):
+        headers = ["sample_name"]
     else:
         rows = rows[1:]
     headers = unique([*headers, *[""] * (width - len(headers))])
-    return dict(headers=headers, rows=[r + [None] * (width - len(r)) for r in rows], roles=guess(headers),
+    roles, likely = guess(headers)
+    return dict(headers=headers, rows=[r + [None] * (width - len(r)) for r in rows], roles=roles, likely=likely,
                 sheets=sheets, sheet=(sheet or sheets[0]) if sheets else None)
 
 
@@ -121,10 +136,20 @@ def value(raw):
     return number if math.isfinite(number) else raw
 
 
+def proposal_id(text, name):
+    """The data session that a proposal number means: 123456, pass-123456 and 123456.0 are the same."""
+    if not text:
+        return None
+    found = re.fullmatch(r"(?:pass-)?(\d{1,10})(?:\.0+)?", text.lower())
+    if not found:
+        raise ValueError(f"“{text[:40]}” for “{name}” is not a proposal number such as 123456")
+    return "pass-" + found[1]
+
+
 def read_rows(headers, rows, roles):
     if "name" not in roles or len(set(roles.values())) != len(roles) or not all(
             0 <= i < len(headers) for i in roles.values()):
-        raise ValueError("Choose a different column for each of name, holder, details and project")
+        raise ValueError("Choose a different column for each of sample, project, proposal, holder and details")
     if any(len(r) != len(headers) for r in rows):
         raise ValueError("The table is uneven. Load it again")
 
@@ -134,6 +159,6 @@ def read_rows(headers, rows, roles):
 
     used = set(roles.values())
     return [dict(name=text(r, "name"), holder=text(r, "holder"), notes=text(r, "notes") or None,
-                 project=text(r, "project") or None,
+                 project=text(r, "project") or None, proposal=proposal_id(text(r, "proposal"), text(r, "name")),
                  columns={h: value(v) for i, (h, v) in enumerate(zip(headers, r)) if i not in used})
             for r in rows if text(r, "name")]
