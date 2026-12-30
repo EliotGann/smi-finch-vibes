@@ -116,6 +116,10 @@ opening a scan opens one.
   down, Alt+arrows, drag and drop, and Remove. Steps that take no data (shutter, heater, exposure) stay put and rows move only among
   neighbouring scans, so a scan never crosses what it depends on. The server uses `queue/item/move/batch` and `queue/item/remove/batch`,
   and refuses when `plan_queue_uid` is no longer the one on the screen.
+- **Progress** (`acquire/progress.py`): Finch follows the worker's console (`console_output_update`, read only). After a
+  `Transient Scan ID` line, the first column of the live table's rows (`| 12 | ...`) counts the images; the queue bar shows
+  “image n of N” only when that count and N (from the queued item) are known. The last console line is on the Queue page. Without
+  a table in the console there is no number.
 - **Filling a bar** (`acquire/fill_bar.py`, `acquire/FillBar.jsx`): from the two placed samples with the highest places **Next sample** moves the
   stage by their spacing, and **Place the rest** works out all the others, at that spacing (editable) or from a numeric spreadsheet column such as
   “Slot on bar”. The piezo or the Huber, whichever differs between the two. Axes are checked against the motors' own limits (`.LLM` and `.HLM`

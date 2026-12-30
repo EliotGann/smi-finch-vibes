@@ -169,6 +169,7 @@ function Controls() {
         'On plan failure': snapshot.ignore_failures == null ? null : snapshot.ignore_failures ? 'Continue' : 'Stop',
       }).map(([label, value]) => <React.Fragment key={label}><dt>{label}</dt><dd>{value ?? '—'}</dd></React.Fragment>)}
     </dl>}
+    {snapshot.running_item && snapshot.progress?.line && <p className="worker-line">Last message while measuring: <code>{snapshot.progress.line}</code></p>}
     {snapshot.errors.queue ? <p>Pending queue unavailable: {snapshot.errors.queue}</p> : <QueueTable state={{ ...snapshot, staff }} request={acquire} />}
   </> : <p>{unavailable}</p>;
   return <>

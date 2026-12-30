@@ -34,6 +34,8 @@ export default function QueueBar({ state, status, navigate }) {
   const more = !state.count ? '' : state.count > 100 ? `${state.count} steps waiting` : waiting.length
     ? `${scans(waiting.length)} waiting${left ? `, ${duration(left)} of exposure` : ''}` : `${state.count} ${state.count === 1 ? 'step' : 'steps'} waiting`;
   const running = state.running_item, name = itemText(running), paused = state.re === 'paused';
+  // Only what the worker's console said about this item: no number without one.
+  const done = state.progress?.uid === running?.uid && state.progress?.count > 0 && state.progress.count <= running.points ? state.progress.count : null;
   const dim = status && (!(status.ring_current > 1) ? 'There is no beam in the ring, so images taken now are empty.'
     : status.shutters?.photon === 'closed' ? 'The photon shutter is closed, so images taken now are empty. It opens on the Camera page.' : '');
   const dark = running?.data && !paused && dim;
@@ -61,7 +63,7 @@ export default function QueueBar({ state, status, navigate }) {
     {!state.connected ? <span>No connection to the queue.</span> : state.worker_open === false ? <span>The queue cannot run now. Ask beamline staff to open the worker.</span>
       : active ? <>
         <strong>{paused ? 'Paused' : 'Running'}</strong> <span className="queue-now" title={name}>{name || 'going to the next step'}</span>
-        <span>{[running?.points > 1 && `${running.points} images`, running?.seconds > 0 && duration(running.seconds), more && `then ${more}`].filter(Boolean).join(' · ')}</span>
+        <span>{[running?.points > 1 && (done != null ? `image ${done} of ${running.points}` : `${running.points} images`), running?.seconds > 0 && duration(running.seconds), more && `then ${more}`].filter(Boolean).join(' · ')}</span>
         {paused ? beamOn && <strong>{beamOn}</strong> : state.pause_pending ? <em>Pausing after this image…</em> : state.stop_pending && <em>The queue stops after this.</em>}
       </> : waits ? <><strong>{state.autostart ? 'Starting' : 'Not running'}</strong> <span className="queue-now">{more}{waiting[0] && ` · next ${itemText(waiting[0])}`}</span>{beamOn && <strong>{beamOn}</strong>}</>
         : <span>Nothing is running or waiting.{beamOn}{last && ` Last: ${itemText(last)}, ${last.outcome === 'completed' ? 'done' : `ended with “${last.outcome}”`}${last.finished ? ` at ${new Date(last.finished * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}${last.scan_ids?.length ? `, scan ${last.scan_ids[0]}` : ''}.`}</span>}

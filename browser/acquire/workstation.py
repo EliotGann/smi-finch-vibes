@@ -14,6 +14,7 @@ from tornado.httpclient import AsyncHTTPClient, HTTPRequest, HTTPClientError
 from .addresses import BOOK
 from .commissioning import Refused, Rejected, idle_blocker
 from .describe import describe
+from .progress import Progress
 from .queue_controls import available
 
 
@@ -51,6 +52,21 @@ class QueueMonitor:
         }
         self.versions = {}
         self.unavailable = {}
+        self.progress, self.console_failed = Progress(), -math.inf
+
+    async def follow_console(self, uid):
+        """The last console line, and the image the table has reached. A console that cannot be read is tried again later."""
+        if time.monotonic() - self.console_failed < 30:
+            return
+        self.progress.item(uid)
+        try:
+            reply = await self.get("console_output_update", {"last_msg_uid": self.progress.cursor})
+            if reply.get("last_msg_uid") and reply["last_msg_uid"] != self.progress.cursor:
+                self.progress.feed("".join(m["msg"] for m in reply.get("console_output_msgs") or []), reply["last_msg_uid"])
+            self.state["progress"] = self.progress.state()
+        except Exception:
+            self.console_failed, self.state["progress"] = time.monotonic(), None
+            self.progress = Progress()
 
     async def read(self, path):
         if path in self.unavailable:
@@ -126,6 +142,7 @@ class QueueMonitor:
                 self.versions[name] = data.get(version)
             except (OSError, HTTPClientError, KeyError, ValueError) as exc:
                 errors[name] = read_error(exc)
+        await self.follow_console(status.get("running_item_uid"))
         state["errors"] = errors
 
 
