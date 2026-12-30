@@ -144,12 +144,13 @@ STATE = {"samples": False}
 
 
 def control_with_samples():
-    """Control with the six samples of a simulated bar; the same Finch window is kept between groups."""
+    """Control with six placed samples on a simulated bar; the same Finch window is kept between groups."""
     act("open", "control")
     act("wait", 2)
     if not STATE["samples"]:
-        act("samples", 6)
+        act("bar", 6, 6)
         STATE["samples"] = True
+        act("reload")
         act("wait", 3)
 
 
@@ -162,26 +163,41 @@ def place(m):
     x, y, w, h = where("img")
     act("click", x + 0.81 * w, y + 0.49 * h)
     act("wait", 1)
-    act("type", "FePS-01")
+    act("type", "Fe-01")
     for _ in range(3):
         act("key", "Tab")
     act("type", "Metal bar")
     m.take("place-2-form", [".add-sample", [x + 0.55 * w, y + 0.3 * h, 0.4 * w, 0.3 * h]], pad=6, widest=700)
     press("Cancel")
-    act("samples", 6)
+    act("bar", 6, 2)
     STATE["samples"] = True
-    act("wait", 4)
-    m.take("place-3-saved", [[x + 0.45 * w, y + 0.3 * h, 0.55 * w, 0.4 * h]], pad=0, widest=700)
+    act("reload")
+    act("wait", 3)
+    press("Add or place samples")
+    act("wait", 2)
+    m.take("place-3-saved", [[x + 0.3 * w, y + 0.2 * h, 0.7 * w, 0.5 * h]], pad=0, widest=700)
+    press("Place all")
+    act("wait", 2)
+    m.take("place-5-all", ["text:Click", ".fill-plan"], pad=8, marks=["text:Place all"], widest=760)
+    press("Place 4 samples")
+    act("wait", 2)
+    press("Show sample list")
+    act("wait", 1)
+    m.take("place-6-confirm", ["#bookmark-panel"], pad=4, marks=["text:Confirm all"], widest=520)
     press("Samples")
     act("wait", 2)
     m.take("place-4-list", ["text:Samples and holders", "table", "text:Add holder"], pad=10)
+    press("Confirm all")
+    act("accept")
+    act("wait", 1)
+    press("Hide sample list", missing_ok=True)
 
 
 def measure(m):
     control_with_samples()
     press("Experiment")
     act("wait", 2)
-    press("Choose all")
+    press("Choose all", missing_ok=True)
     act("wait", 1)
     m.take("measure-1-status", [".control-top"], pad=0, widest=1000)
     m.take("measure-2-samples", ["fieldset:Samples", "fieldset:Measurement", "fieldset:Photon shutter"], pad=8, marks=["text:Choose all"])
@@ -211,6 +227,41 @@ def energy(m):
     m.take("energy-2-options", ["text:Go back", "text:A new spot"], pad=10)
 
 
+def heat(m):
+    control_with_samples()
+    press("Experiment")
+    act("wait", 2)
+    choose("Images at several temp")
+    act("wait", 1)
+    m.take("heat-1-temperatures", ["select:Images at several temp", "text:The first sample at each temperature"], pad=10, marks=["text:Temperatures"])
+    press("Environment")
+    act("wait", 2)
+    m.take("heat-2-heater", ["text:Heating stage", "text:Sets the target"], pad=10, marks=["text:Set now", "text:Turn off"], widest=760)
+    m.take("heat-3-vent", ["text:Sample chamber", "text:Pump now"], pad=10, marks=["text:Vent now"], widest=520)
+
+
+def align(m):
+    control_with_samples()
+    press("Alignment")
+    act("wait", 2)
+    m.take("align-1-scan", ["text:Scan one motor", "text:Scan now"], pad=10, marks=["text:Scan now"], widest=620)
+    press("Scan now")
+    act("wait", 8)
+    m.take("align-2-result", [".peak-view"], pad=6, marks=["text:Edge"], widest=840)
+
+
+def direct(m):
+    control_with_samples()
+    press("Staff tools")
+    act("accept")
+    act("wait", 1)
+    act("directbeam", "on")
+    act("wait", 4)
+    m.take("direct-1-banner", [".direct-beam"], pad=4, widest=1000)
+    act("directbeam", "off")
+    press("Hide staff tools", missing_ok=True)
+
+
 def nobeam(m):
     control_with_samples()
     act("beamdump")
@@ -229,20 +280,32 @@ def nobeam(m):
 
 
 def analysis(m):
+    act("size", 1400, 1900)
     act("open", "analysis")
     act("wait", 4)
+    press("Explore")
+    act("wait", 2)
     m.take("results-1-scans", [".page-rail", "fieldset"], pad=8)
+    x, y, w, h = where("select:All cycles")
+    act("choose", x + w / 2, y + h / 2, "All cycles")
+    act("wait", 2)
+    box = where("input[placeholder^='Sample name']")
+    act("click", box[0] + 40, box[1] + box[3] / 2)
+    act("type", "1146058")
+    act("key", "Enter")
+    act("wait", 5)
     x, y, w, h = where(".scan")
     act("click", x + 20, y + 10)
-    act("wait", 6)
+    act("wait", 8)
     plot = where(".js-plotly-plot")
-    m.take("results-2-explore", ["text:Full screen", [plot[0], plot[1], plot[2], 260]], pad=4, widest=800, hide=["text:#12"])
+    m.take("results-2-explore", [[plot[0] + 170, plot[1] + plot[3] - 760, 480, 640]], pad=0, widest=460, hide=["text:#11"])
     press("Compare I(q)")
     act("wait", 2)
     m.take("results-3-compare", ["text:Select scans in the list", "text:Calculate"], pad=8, widest=800, hide=["text:Not calculated"])
 
 
-GROUPS = [("place", place, ("place",)), ("measure", measure, ("measure", "stop")), ("energy", energy, ("energy",)),
+GROUPS = [("place", place, ("place",)), ("align", align, ("align",)), ("measure", measure, ("measure", "stop")),
+          ("energy", energy, ("energy",)), ("heat", heat, ("heat",)), ("direct", direct, ("direct",)),
           ("nobeam", nobeam, ("nobeam",)), ("results", analysis, ("results",))]
 
 

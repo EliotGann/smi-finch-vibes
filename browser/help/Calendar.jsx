@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ErrorText, request } from '../ui';
+import { HelpLink } from './topic';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -36,11 +37,12 @@ export function Person({ person, prefix = '' }) {
   );
 }
 
-function Now({ schedule }) {
+function Now({ schedule, proposal }) {
   const segments = schedule.days.find((day) => day.date === schedule.today)?.segments || [];
   const at = segments.findIndex((s) => s.now);
   const present = segments[at];
   const who = present?.contact && schedule.contacts[present.contact];
+  const wrong = proposal && /^\d{6}$/.test(present?.proposal || '') && !proposal.includes(present.proposal);
   return (
     <div className="today">
       <h3>Today, {dayName(schedule.today)}</h3>
@@ -49,6 +51,7 @@ function Now({ schedule }) {
       {present && !present.dark && (who ? <Person person={who} prefix="Local contact: " /> : <p>No local contact is named in the schedule for this time.</p>)}
       {present && !present.dark && <p>Scheduled: <strong>{whatText(present)}</strong>{present.setup && ` · ${present.setup}`}
         {present.kind !== 'beamtime' && proposalText(present) && ` · ${KINDS[present.kind].toLowerCase()}`}</p>}
+      {wrong && <p className="proposal-note" role="status">The schedule names proposal {present.proposal} for now, and new data go to {proposal}. If that is not what you want, click the proposal in the status bar.</p>}
       {at >= 0 && segments.slice(at + 1).map((s) => (
         <p key={s.from} className="later">From {s.from}: {s.dark ? `${KINDS[s.kind].toLowerCase()}, no beam` : [whatText(s), s.contact && schedule.contacts[s.contact]?.name].filter(Boolean).join(', ')}</p>
       ))}
@@ -102,11 +105,12 @@ export function Calendar({ schedule }) {
         {whole && Object.entries(weeks).map(([start, days]) => <Week key={start} days={days} schedule={schedule} title={label(start)} />)}
       </details>
       {schedule.note && <small>{schedule.note}</small>}
+      <small>What the codes mean (GU, RA, BDT, OPLS, CDSAXS, hard, tender)<HelpLink id="calendar-codes" title="What the codes of the calendar mean" /></small>
     </div>
   );
 }
 
-export function Contacts({ schedule, error, loading, staff }) {
+export function Contacts({ schedule, error, loading, staff, proposal }) {
   if (error) return <div className="contacts"><p>Ask beamline staff.</p><ErrorText value={error} /></div>;
   if (!schedule) return <div className="contacts"><p>{loading ? 'Looking for the schedule…' : 'Ask beamline staff.'}</p></div>;
   if (schedule.state === 'unavailable') return (
@@ -120,7 +124,7 @@ export function Contacts({ schedule, error, loading, staff }) {
   return (
     <div className="contacts">
       {schedule.standing.map((person) => <Person key={person.name} person={person} />)}
-      {within ? <Now schedule={schedule} /> : (
+      {within ? <Now schedule={schedule} proposal={proposal} /> : (
         <p className="outside">The schedule loaded is for cycle {schedule.cycle}, {shortTime(schedule.first)} to {shortTime(schedule.last)}.
           {schedule.state === 'before' ? ' It has not begun' : ' It is over'}, so no local contact is shown for today. Ask beamline staff.</p>
       )}
