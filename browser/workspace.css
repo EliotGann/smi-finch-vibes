@@ -1124,3 +1124,6 @@ select, textarea { font: inherit; font-size: .92em; }
 .measure .sizes { display: flex; flex-wrap: wrap; gap: .2rem .8rem; }
 .measure .sizes input { width: 5rem; }
 .acquisition .measure .sizes label { flex-wrap: nowrap; white-space: nowrap; }
+
+.selection-tools { display: grid; gap: .3rem; }
+.selection-tools textarea { width: 100%; box-sizing: border-box; }

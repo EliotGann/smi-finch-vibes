@@ -52,6 +52,13 @@ def page(cat, filters, offset, limit):
     return rows
 
 
+def find(cat, numbers):
+    """The runs of these scan numbers, newest first. One question, not one for each number."""
+    from tiled.queries import In
+
+    return page(cat.search(In("scan_id", [int(n) for n in numbers])), [], 0, 100)
+
+
 def cycles_until(day):
     """The current cycle by the calendar, and those before it, for when the facility cannot be asked."""
     year, part = day.year, (day.month - 1) // 4 + 1

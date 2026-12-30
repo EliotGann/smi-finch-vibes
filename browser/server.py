@@ -44,7 +44,7 @@ import derived_logbook
 
 ROOT = Path(__file__).resolve().parent
 PAGESIZE = 25
-UNLOCKED = {"unlock", "session", "cycles", "proposals", "proposal-counts", "projects", "search", "count", "suggest", "matches", "measured"}
+UNLOCKED = {"unlock", "session", "cycles", "proposals", "proposal-counts", "projects", "search", "count", "suggest", "matches", "measured", "find-scans"}
 
 
 class Workstation:
@@ -202,6 +202,7 @@ class Workstation:
             "suggest",
             "matches",
             "measured",
+            "find-scans",
         ):
             return self.catalog_action(action, data)
         if action in ("reduce", "export", "collection-export", "export-preview"):
@@ -500,6 +501,11 @@ class Workstation:
             found = sci.tb.distinct_values(self.cat(), key="sample_id", unified_filters=[("exact", "data_session", sci.key(data["session"]))],
                                            counts=True, size_limit=0, timeout=60)
             return {str(v["value"]): v["count"] for v in found or []}
+        if action == "find-scans":
+            numbers = data.get("numbers")
+            if not isinstance(numbers, list) or not 1 <= len(numbers) <= 64 or not all(type(n) is int for n in numbers):
+                raise ValueError("Give between 1 and 64 scan numbers")
+            return catalog.find(self.cat(), numbers)
         if action == "projects":
             filters = [("exact", "data_session", sci.key(data["session"]))]
             if data.get("cycle"):

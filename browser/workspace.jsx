@@ -18,6 +18,7 @@ import { DerivedLogbook } from './logbook';
 import { findKey, onRequest, onUnlock, shareUnlock, openRun, openWindow, role, setShowing, showSample } from './windows';
 import ReadingLogin from './ReadingLogin';
 import ProposalPicker from './ProposalPicker';
+import SelectionTools from './SelectionTools';
 import IqCompare from './IqCompare';
 import { filterText, known, plainName, QuickFilters, scanLabel, ScanRow, SelectedScans } from './scans';
 import { useStaff } from './staff';
@@ -286,6 +287,7 @@ function Catalog({ known, search, setSearch, uids, select, locked, rev, session 
           Select newest matching scans
         </button>
       </details>
+      <SelectionTools uids={uids} select={select} locked={locked} />
     </fieldset>
   );
   return (

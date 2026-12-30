@@ -7,6 +7,7 @@ const catalogOperations = {
   projects: 'Loading projects',
   suggest: 'Finding field values',
   matches: 'Selecting matching scans',
+  'find-scans': 'Finding scans by number',
   metadata: 'Loading scan metadata',
 };
 const pending = new Map(),
