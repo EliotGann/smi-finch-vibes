@@ -19,6 +19,7 @@ import { findKey, onRequest, onUnlock, shareUnlock, openRun, openWindow, role, s
 import ReadingLogin from './ReadingLogin';
 import ProposalPicker from './ProposalPicker';
 import SelectionTools from './SelectionTools';
+import { learn } from './estimate';
 import IqCompare from './IqCompare';
 import { filterText, known, plainName, QuickFilters, scanLabel, ScanRow, SelectedScans } from './scans';
 import { useStaff } from './staff';
@@ -721,6 +722,8 @@ function Workspace({ lock }) {
           }
           if (next.label === 'Reduction' && next.state === 'complete') {
             const done = Array.isArray(next.result) ? next.result : next.result.done || [];
+            if (done.length && next.elapsed && !next.result.directory && !next.result.skipped?.length && done.every((u) => known.get(u)?.n_steps != null))
+              learn(next.elapsed, done.map((u) => known.get(u)));
             if (next.result.stage && done.length)
               setItems((current) =>
                 [

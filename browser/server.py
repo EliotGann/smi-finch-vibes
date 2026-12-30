@@ -66,6 +66,30 @@ class Workstation:
         self.counts = catalog.Counts(self.count_proposal)
         self.cancel = threading.Event()
         self.job = {"state": "idle"}
+        self.steps = OrderedDict()
+        self.reading = set()
+
+    def read_ahead(self, key, index, n, read):
+        """Stepping through a long scan: while one image is looked at, fetch the next one in the same direction."""
+        last = self.steps.pop(key, None)
+        self.steps[key] = index
+        while len(self.steps) > 64:
+            self.steps.popitem(last=False)
+        step = 0 if last is None else index - last
+        target = index + step
+        if abs(step) != 1 or not 0 <= target < n or (key, target) in self.reading:
+            return
+        self.reading.add((key, target))
+
+        def fetch():
+            try:
+                read(target)
+            except Exception:
+                pass  # the image is asked for again when it is wanted, and the reason shows then
+            finally:
+                self.reading.discard((key, target))
+
+        threading.Thread(target=fetch, daemon=True, name="smi-read-ahead").start()
 
     def cat(self):
         with self.connecting:
@@ -702,7 +726,7 @@ class Workstation:
                 if action == "analysis-axes":
                     return dict(columns=axes.to_dict("list"))
                 return self.backend.frame_curves(
-                    result, axes, max(0, int(data.get("offset", 0))), 32
+                    result, axes, max(0, int(data.get("offset", 0))), 32, max(1, int(data.get("step", 1)))
                 )
             settings = {k: data[k] for k in ("line_cuts", "peak_fits") if k in data}
 
@@ -866,6 +890,8 @@ class Workstation:
             )
             index = n - 1 if data.get("follow") else int(data["index"])
             frame = read(index)
+            if data.get("ahead") and not data.get("live") and n > 8:
+                self.read_ahead((uid, stream, field), index, n, read)
             display = sci.visible_frame(frame, data.get("region"), data.get("cursor"))
             if frame.ndim == 2 and data.get("statistics"):
                 display.update(pixel_summary(frame))

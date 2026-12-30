@@ -120,17 +120,19 @@ class SmiTiledBackend:
             axes["frame"] = stack.frame.values
         return axes.select_dtypes(include="number")
 
-    def frame_curves(self, result, axes, offset, limit):
+    def frame_curves(self, result, axes, offset, limit, step=1):
         stack = getattr(result, "per_frame_iq", None)
         if stack is None or "I" not in stack:
             raise ValueError("This result has no per-frame radial curves")
         total = stack.sizes["frame"]
-        page = stack.isel(frame=slice(offset, offset + limit))
+        indices = list(range(offset, total, step))[:limit]
+        page = stack.isel(frame=indices)
         return dict(
             total=total,
+            indices=indices,
             q=page.q.values,
             intensities=page.I.transpose("frame", "q").values,
-            axes=axes.iloc[offset : offset + limit].to_dict("list"),
+            axes=axes.iloc[indices].to_dict("list"),
         )
 
     def analyze(self, uid, result, settings, cancel, progress):

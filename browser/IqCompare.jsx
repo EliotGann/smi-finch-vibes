@@ -1,18 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { ErrorText, Plot, download, useData } from './ui';
 import { known, measured, scanLabel } from './scans';
+import { seconds, words } from './estimate';
 
 const PARTS = { I: 'SAXS and WAXS joined', saxs_I: 'SAXS only', waxs_I: 'WAXS only' };
 const COLORS = ['#1f77b4', '#d62728', '#2ca02c', '#ff7f0e', '#9467bd', '#17becf', '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22'];
 
-// From scans timed on real data: a fixed part, and a third of a second for each image of each detector.
-function estimate(uids) {
-  const s = uids.reduce((sum, u) => {
-    const row = known.get(u);
-    return sum + 10 + .36 * (Number(row?.n_steps) || 1) * (measured(row?.detectors).includes('+') ? 2 : 1);
-  }, 0);
-  return s < 100 ? `${Math.ceil(s / 10) * 10} s` : `${Math.ceil(s / 60)} min`;
-}
+const estimate = (uids) => words(seconds(uids.map((u) => known.get(u))));
 const kept = () => { try { return JSON.parse(sessionStorage.getItem('smi.iq')) || {}; } catch { return {}; } };
 
 function at(x, y, q) {
@@ -31,24 +25,26 @@ function energyOf(axes = {}) {
 // I(q) of the selected scans in one plot, processed here if needed. The results stay on this computer.
 export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
   const [view, setView] = useState(() => ({ part: 'I', mode: 'all', typed: '', offset: 0, log: true, background: '', scale: '1', ...kept() }));
+  const [from, setFrom] = useState(0), [every, setEvery] = useState(1);
   const { part, mode, typed, offset, log, scale } = view, background = uids.includes(view.background) ? view.background : '';
   const set = (key) => (value) => setView((v) => ({ ...v, [key]: value }));
   const [setPart, setMode, setTyped, setOffset, setLog, setBackground, setScale] = ['part', 'mode', 'typed', 'offset', 'log', 'background', 'scale'].map(set);
   const [saved, setSaved] = useState('');
   useEffect(() => sessionStorage.setItem('smi.iq', JSON.stringify(view)), [view]);
+  useEffect(() => { setFrom(0); setEvery(1); }, [uids[0]]);
   const wanted = typed.split(/[\s,;]+/).map(Number).filter((e) => e >= 1000), several = mode === 'energies', each = mode === 'each' && uids.length === 1;
   // Curves appear as each scan is done, not only when all are.
   const begun = job?.state === 'running' ? job.stages?.filter((s) => s.stage.startsWith('Scan ')).length || 0 : 0;
   const found = useData('overlay', { uids, parts: true, summary_axes: true }, `${rev}:${begun}`);
   // Apart from the rest and a moment later, so that typing is not disturbed.
   const chosen = useData(several && wanted.length ? 'overlay' : null, { uids, parts: true, summary_axes: true, energies: wanted }, rev, 0, 600);
-  const series = useData(each ? 'frame-curves' : null, { uid: uids[0], offset: 0 }, rev);
+  const series = useData(each ? 'frame-curves' : null, { uid: uids[0], offset: from, step: every }, rev);
   const ready = uids.filter((u) => found.result?.[u]), notReady = uids.filter((u) => !found.result?.[u]);
   const noImages = notReady.filter((u) => known.get(u)?.detectors != null && !/SAXS|WAXS/.test(measured(known.get(u).detectors))), missing = notReady.filter((u) => !noImages.includes(u));
   const busy = job?.state === 'running', failures = job?.label === 'Reduction' && job.state !== 'running' ? job.result?.failures || {} : {};
   const energies = each ? series.result?.axes?.energy_ev || series.result?.axes?.energy_energy : null;
   const shown = each
-    ? (series.result?.intensities || []).map((y, i) => ({ id: `image ${i + 1}`, x: series.result.q, y, label: energies ? `${Number(energies[i]).toFixed(1)} eV` : `image ${i + 1}` }))
+    ? (series.result?.intensities || []).map((y, i) => ({ id: `image ${series.result.indices[i] + 1}`, x: series.result.q, y, label: energies ? `${Number(energies[i]).toFixed(1)} eV` : `image ${series.result.indices[i] + 1}` }))
     : several ? ready.flatMap((u, n) => (chosen.result?.[u]?.series || []).map((c, i, all) => ({ ...c, id: `${u} ${i}`,
       label: `${scanLabel(u)}, ${c.energy.toFixed(1)} eV`, ...(ready.length > 1 ? { color: COLORS[n % COLORS.length], fade: 1 - (.7 * i) / Math.max(1, all.length - 1) } : {}) })))
     : ready.filter((u) => u !== background && found.result[u].parts?.[part]).map((u) => {
@@ -88,8 +84,14 @@ export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
     {ready.length > 0 && <div className="actions">
       {ready.some((u) => found.result[u].images > 1) && <label>Show <select value={mode} onChange={(e) => setMode(e.target.value)}>
         <option value="all">one curve for each scan</option>
-        {uids.length === 1 && <option value="each">each image of the scan{found.result[uids[0]]?.images > 32 ? ' (first 32)' : ''}</option>}
+        {uids.length === 1 && <option value="each">each image of the scan</option>}
         <option value="energies">curves at chosen energies</option></select></label>}
+      {each && series.result?.total > 32 && <span className="actions">
+        <label>Every <select value={every} onChange={(e) => { setEvery(+e.target.value); setFrom(0); }}>{[1, 2, 5, 10, 20, 50].map((n) => <option key={n} value={n}>{n === 1 ? 'image' : `${n}th image`}</option>)}</select></label>
+        <button disabled={!from} onClick={() => setFrom(Math.max(0, from - 32 * every))}>Earlier images</button>
+        <button disabled={from + 32 * every >= series.result.total} onClick={() => setFrom(from + 32 * every)}>Later images</button>
+        <small>{series.result.indices.length} of {series.result.total} images: {series.result.indices[0] + 1} to {series.result.indices.at(-1) + 1}. The plot shows 32 curves at a time.</small>
+      </span>}
       {several && <label>Energies (eV) <input type="text" inputMode="decimal" autoFocus placeholder="7100, 7112, 7130" value={typed} onChange={(e) => setTyped(e.target.value)} /></label>}
       {mode === 'all' && <label>Detector <select value={part} onChange={(e) => setPart(e.target.value)}>{Object.entries(PARTS).map(([k, text]) => <option key={k} value={k}>{text}</option>)}</select></label>}
       <label className="check"><input type="checkbox" checked={log} onChange={(e) => setLog(e.target.checked)} /> Log scales</label>

@@ -5,7 +5,9 @@ import { download, ErrorText, Plot, request, Select, Table, Tree, useData } from
 import PeakMaps from './peaks';
 import CompareIQ from './comparison';
 import { columnName, defaultAxes } from './columns';
-import { fieldName, scanLabel } from './scans';
+import { images, perImage, seconds, words } from './estimate';
+import { fieldName, known, scanLabel } from './scans';
+import Visible from './Visible';
 import GeometryOptions from './parameters';
 import TechniqueProcess from './TechniqueProcess';
 import ProcessedMap, { FrameStrip, useFrameData } from './ProcessedMap';
@@ -262,7 +264,14 @@ export function Detector({
   onNavigate,
   cursor,
   onCursor,
+  settle = 0,
 }) {
+  // Stepping fast asks for one image only when it stops, and for the next one in advance.
+  const [asked, setAsked] = useState(index);
+  useEffect(() => {
+    const timer = setTimeout(() => setAsked(index), settle);
+    return () => clearTimeout(timer);
+  }, [index]);
   // Ask for the part on screen, once the view has settled, so that zooming in shows every pixel.
   const [region, setRegion] = useState(null);
   const area = view.x && view.y ? JSON.stringify([Math.floor(view.x[0]), Math.ceil(view.x[1]), Math.floor(view.y[0]), Math.ceil(view.y[1])]) : null;
@@ -272,13 +281,13 @@ export function Detector({
   }, [area]);
   const response = useData(
     field ? 'frame' : null,
-    { uid, stream, field, index, live, follow, statistics: true, ...(region ? { region } : {}), ...(cursor ? { cursor } : {}) },
+    { uid, stream, field, index: settle ? asked : index, live, follow, statistics: true, ...(settle ? { ahead: true } : {}), ...(region ? { region } : {}), ...(cursor ? { cursor } : {}) },
     rev,
     fallback ? 5000 : 0,
   );
   const mask = useData(
     dynamic && field ? 'dynamic-mask' : null,
-    { uid, stream, field, index, ...(region ? { region } : {}) },
+    { uid, stream, field, index: settle ? asked : index, ...(region ? { region } : {}) },
     rev,
   );
   useEffect(() => onMask?.(!mask.loading), [mask.loading]);
@@ -296,7 +305,7 @@ export function Detector({
       return () => reportRange(id, null);
     }
   }, [uid, stream, field, index, result]);
-  if (!result) return <p>{error || (field ? 'Loading frame…' : 'No detector selected.')}</p>;
+  if (!result) return <p>{/not found/i.test(error) ? `${scanLabel(uid)}: this scan has no ${fieldName(field)} images.` : error || (field ? 'Loading frame…' : 'No detector selected.')}</p>;
   if (result.rgb)
     return (
       <Plot
@@ -453,7 +462,7 @@ export function Explore({
   const [tileCount, setTileCount] = useState(8),
     [overlay, setOverlay] = useState(''),
     [expanded, expand] = useState(false);
-  const stage = useRef(null);
+  const stage = useRef(null), [loaded, setLoaded] = useState({});
   useEffect(() => {
     const update = () => expand(document.fullscreenElement === stage.current);
     document.addEventListener('fullscreenchange', update);
@@ -901,6 +910,9 @@ export function Explore({
           <ErrorText value={others.error} />
         </div>
       )}
+      {cells.length > 4 && <p role="status">
+        {cells.length} pictures are chosen and {cells.filter(([uid, i]) => loaded[`${uid}/${i}`]).length} are loaded so far: each one is read when you scroll to it. Choose fewer scans to see them side by side.
+      </p>}
       <div className={'detector-stage ' + (grid || uids.length > 1 ? 'image-grid' : '')}>
         {cells.map(([uid, i]) => (
           <div key={grid ? `${uid}/${i}` : uid}>
@@ -910,7 +922,9 @@ export function Explore({
                 {(uid === uids[0] ? columns[label]?.[i] : others.result?.[uid]?.labels[i]) ?? '—'}
               </b>
             )}
+            <Visible first={uid === cells[0][0] && i === cells[0][1]} onSeen={() => setLoaded((prev) => (prev[`${uid}/${i}`] ? prev : { ...prev, [`${uid}/${i}`]: 1 }))}>
             <Detector
+              settle={grid ? 0 : 150}
               uid={uid}
               stream={stream}
               field={field}
@@ -941,6 +955,7 @@ export function Explore({
                   : undefined
               }
             />
+            </Visible>
           </div>
         ))}
       </div>
@@ -1150,6 +1165,16 @@ export function Process(props) {
       )}
     </>
   );
+}
+
+// Said before the calculation starts, since a large scan takes minutes.
+function ProcessTime({ uids }) {
+  const rows = uids.map((u) => known.get(u)), first = rows.slice(0, 1), all = seconds(rows);
+  return <p role="status">
+    Expected time: about {words(seconds(first))} for the first scan ({images(first)} images){uids.length > 1 && `, about ${words(all)} for all ${uids.length} (${images(rows)} images)`}.
+    {all > 120 && ' This takes a while: you can cancel it, which takes a few seconds.'}
+    {' '}{perImage() === 0.36 ? 'Estimated from earlier scans.' : 'Estimated from the last calculation on this computer.'}
+  </p>;
 }
 
 function StandardProcess({
@@ -1388,6 +1413,7 @@ function StandardProcess({
       </button>{' '}
       <button onClick={() => process(true)}>Batch process {uids.length} selected</button>
       {uids.length > 1 && <button onClick={() => setTile(!tile)}>Compare reduced maps</button>}
+      <ProcessTime uids={uids} />
       {tile && (
         <>
           <ErrorText value={gallery.error} />

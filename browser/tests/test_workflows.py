@@ -486,6 +486,9 @@ def test_backend_and_post_reduction_analysis(workstation, monkeypatch):
     np.testing.assert_allclose(
         frames["intensities"][2], np.asarray(frames["intensities"][0]) * 3
     )
+    every = call("frame-curves", uid=uid, offset=1, step=2)
+    assert every["indices"] == [1] and every["axes"]["frame"] == [1] and every["total"] == 3
+    assert call("frame-curves", uid=uid, step=2)["indices"] == [0, 2]
     cuts = [dict(kind="h", center=0, width=5, name="slice")]
     peaks = [dict(name="ring", q_min=0.91, q_max=1.19)]
     call("analyze", uid=uid, line_cuts=cuts, peak_fits=peaks)
