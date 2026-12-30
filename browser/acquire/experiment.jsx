@@ -43,7 +43,7 @@ export function Experiment({ state, draftSample, openAddItem, bookmarks, acquire
     </nav>
     <div hidden={custom}><Measure state={state} bookmarks={bookmarks} request={acquire} /></div>
     <div hidden={!custom}>
-    <p>Entering a single worker plan? <button onClick={openAddItem}>Open QueueServer → Add Item</button></p>
+    <p>Entering a single worker plan? <button onClick={openAddItem}>Open Queue → Add Item</button></p>
     <fieldset disabled={busy}>
       <legend>Compose acquisition</legend>
       <label>Sample name <input value={sample} onChange={e => { setSample(e.target.value); setBookmark(null); }} /></label>

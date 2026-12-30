@@ -313,7 +313,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             assert js('return document.querySelectorAll(".logbook-scroll tbody tr").length === 105 && document.querySelector(".logbook-scroll").scrollTop > 0')
             click('Control')
             until(lambda: contains('Cameras and sample position'))
-            click('QueueServer')
+            js("[...document.querySelectorAll('.page-rail button')].find(b => b.textContent === 'Queue').click()")
             def in_queue(script):
                 return js('const doc=document.querySelector("iframe")?.contentDocument;' + script)
 
@@ -332,7 +332,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             click('Custom scan')
             until(lambda: contains('Interactive scan builder'))
             assert not contains('Advanced plan editor')
-            click('Open QueueServer → Add Item')
+            click('Open Queue → Add Item')
             until(lambda: in_queue('return doc?.querySelector("[role=tab][aria-selected=true]")?.textContent === "Add Item";'))
             for block, detail in [('Queue', 'Pending queue'), ('History', 'Recent history'), ('Run Engine', 'Running item: none')]:
                 in_queue(f'[...doc.querySelectorAll("aside button")].find(b=>b.textContent==="{block}").click();')
@@ -392,7 +392,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             in_queue('[...doc.querySelectorAll("button")].find(b=>b.textContent==="Confirm close").click();')
             until(lambda: ('POST', '/api/environment/close') in queue_requests)
             until(lambda: in_queue('return doc.body.innerText.includes("Worker environment closed.");'))
-            assert js('return [...document.querySelectorAll(".page-rail button")].map(b => b.textContent)') == ['Camera', 'Samples', 'Environment', 'Experiment', 'QueueServer']
+            assert js('return [...document.querySelectorAll(".page-rail button")].map(b => b.textContent)') == ['Camera', 'Samples', 'Environment', 'Experiment', 'Queue']
             def tile_above_tools(panel):
                 return js('''const tile=document.querySelector(`[aria-controls="${arguments[0]}"]`).getBoundingClientRect();
                     const rail=document.querySelector('.page-rail').getBoundingClientRect();
@@ -761,7 +761,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
                     return axes.every(a=>Math.abs(a.xaxis.range[0]-2)<0.001 && Math.abs(a.yaxis.range[1]-7)<0.001);"""
                 )
             )
-            click('Reduce')
+            click('Process data')
             assert contains('Process')
             # Simulate a pre-workflow Python process serving the rebuilt JS bundle.
             with monkeypatch.context() as old:

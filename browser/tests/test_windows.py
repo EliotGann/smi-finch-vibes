@@ -447,6 +447,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             until(lambda: shows("Shutter open"))
             assert beamline.posted[-1] == "shutter_open_now"
             beamline.running = True
+            until(lambda: shows("Stop now…"))  # the queue bar has seen it
             press("Close shutter")
             until(lambda: shows("After this step, and pause the scan"))
             assert beamline.posted[-1] == "shutter_open_now"
@@ -466,7 +467,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             until(lambda: beamline.sent[-1]["name"] == "linkam_off")
 
             # Users see the queue without the staff tools, and can stop a scan.
-            press("QueueServer")
+            press("Queue")
             tabs = "return [...doc.querySelectorAll('[role=tab]')].map(t => t.textContent).join()"
             until(lambda: in_queue(tabs) == "Queue,RunEngine,History")
             assert not in_queue("return doc.body.innerText.includes('Close worker environment')")
@@ -490,7 +491,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             analysis = next(h for h in handles if h != control)
             firefox("SwitchToWindow", {"handle": analysis})
             until(lambda: shows("SMI Analysis") and shows("Scan results"))
-            assert not shows("Staff tools") and not shows("Pin bookmarks")
+            assert not shows("Staff tools") and not shows("Show sample list")
             firefox("SwitchToWindow", {"handle": control})
             in_queue(f"{opener}.click()")
             firefox("SwitchToWindow", {"handle": analysis})
@@ -510,13 +511,13 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             # Measure the samples on the holder with an arc series.
             firefox("SwitchToWindow", {"handle": control})
             press("Experiment")
-            press("Check all 1 on Bar 1")
-            js("[...document.querySelectorAll('.measure input[type=checkbox]')][0].click()")
+            press("Choose all 1 placed on Bar 1")
+            js("const s=document.querySelector('[aria-label=\"At each sample\"]'); s.value='arc'; s.dispatchEvent(new Event('change',{bubbles:true}))")
             until(lambda: js("return !!document.querySelector('[aria-label=\"Arc angles (°)\"]')"))
             press("Check the plan")
-            until(lambda: shows("1 scan, 2 exposures"))
+            until(lambda: shows("1 scan, 2 images"))
             shot("measure")
-            press("Add to queue")
+            press("Add this scan to the queue")
             until(lambda: shows("Added 1 scan."))
             assert [i["name"] for i in beamline.batch] == ["shopen", "load_sample", "acquire_from_spec", "shclose"]
             assert beamline.batch[2]["args"][0]["axes"][0]["device"] == "waxs"
@@ -532,7 +533,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             firefox("SwitchToWindow", {"handle": analysis})
             press("Show sample in Control")
             firefox("SwitchToWindow", {"handle": control})
-            until(lambda: shows("Selected Film A in Bookmarks."))
+            until(lambda: shows("Selected Film A in the sample list."))
 
             # Unlocking one window unlocks another that is waiting.
             for handle in (control, analysis):

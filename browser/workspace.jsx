@@ -523,7 +523,9 @@ function Metadata({ uids, metadata, rev }) {
   </>;
 }
 
-function SidePanel({ id, label, defaultPinned = false, hidden, summary, children }) {
+const TITLES = { QueueServer: 'Queue', Reduce: 'Process data' };
+
+function SidePanel({ id, title, label, defaultPinned = false, hidden, summary, children }) {
   const preference = `smi.${label}.pinned`;
   const [drawer, setDrawer] = useState(() =>
     (sessionStorage.getItem(preference) ?? (defaultPinned ? 'yes' : 'no')) === 'yes' ? 'pinned' : null,
@@ -585,7 +587,7 @@ function SidePanel({ id, label, defaultPinned = false, hidden, summary, children
           sessionStorage.setItem(preference, drawer === 'pinned' ? 'no' : 'yes');
           setDrawer(drawer === 'pinned' ? null : 'pinned');
         }}>
-        <b>{drawer === 'pinned' ? 'Hide' : 'Show'} {label}</b>
+        <b>{drawer === 'pinned' ? 'Hide' : 'Show'} {title || label}</b>
         {summary}
       </button>
       <div id={id} className="side-panel" hidden={!drawer}>{children}</div>
@@ -911,13 +913,13 @@ function Workspace({ lock }) {
               onClick={() => changePage(lastView.current[name] || views?.[0] || name)}
             >
               <Icon size={18} aria-hidden="true" />
-              {name}
+              {TITLES[name] || name}
             </button>
           ))}
         </nav>
         </div>
         {BEAMLINE_BUILD && control ? <Acquire page={page} navigate={changePage} SidePanel={SidePanel} bookmarkSlot={bookmarkSlot} staff={staff} openRun={openRun} /> : <main>
-          <h2>{sectionName}</h2>
+          <h2>{TITLES[sectionName] || sectionName}</h2>
           {sectionName === 'Explore' ? <Select label="Image view" options={['Single image', 'Grid']}
             value={page === 'Grid' ? 'Grid' : 'Single image'} set={value => changePage(value === 'Grid' ? 'Grid' : 'Explore')} /> :
             section?.[2] && <nav aria-label={`${sectionName} views`}>

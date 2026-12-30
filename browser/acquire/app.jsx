@@ -6,6 +6,7 @@ import { Experiment } from './experiment';
 import BeamMarks from './BeamMarks';
 import Lighting from './Lighting';
 import QuickShot from './QuickShot';
+import { itemText } from './QueueBar';
 import { Environment, Shutter } from './panels';
 import ZoomView from './ZoomView';
 import { Microscope, stageMoved } from './microscope';
@@ -439,7 +440,7 @@ export function Items({ title, items = [] }) {
         <ol>
           {items.map((i) => (
             <li key={i.uid}>
-              <strong>{i.name}</strong> {i.outcome} {i.message}
+              <strong>{itemText(i)}</strong> {i.outcome === 'completed' ? 'done' : i.outcome} {i.scan_ids?.length > 0 && `· scan ${i.scan_ids[0]}`}{i.finished > 0 && ` · ${new Date(i.finished * 1000).toLocaleTimeString()}`} {i.message}
               <small>{i.uid}</small>
             </li>
           ))}
@@ -532,7 +533,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
   useEffect(() => onRequest('control', 'show-sample', id => {
     const sample = catalog.samples?.find(s => s.id === id);
     if (sample) select(sample.id);
-    setReceipt(sample ? `Selected ${sample.name} in Bookmarks.` : 'That sample is not in the present bookmarks.');
+    setReceipt(sample ? `Selected ${sample.name} in the sample list.` : 'That sample is not in the present list.');
   }), [catalog.samples]);
   useEffect(() => {
     function openExperiment(event) {
@@ -547,20 +548,20 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
   const placing = usePlacing(bookmarks);
   return (
     <>
-      {bookmarkSlot && createPortal(<SidePanel id="bookmark-panel" label="bookmarks" summary={<span>{selected?.name || 'Samples'}</span>}>
+      {bookmarkSlot && createPortal(<SidePanel id="bookmark-panel" label="bookmarks" title="sample list" summary={<span>{selected?.name || 'On the stage'}</span>}>
         <div className="acquisition"><Bookmarks request={request} state={state} bookmarks={bookmarks} placing={placing} manage={() => navigate('Samples')}
           experiment={s => { setDraftSample({ ...s }); navigate('Experiment'); }}
           camera={() => navigate('Camera')} notify={setReceipt} /></div>
       </SidePanel>, bookmarkSlot)}
       <main>
-        <h2>{{ Camera: 'Cameras and sample position', Samples: 'Samples and holders', Environment: 'Chamber and heating' }[page] || page}</h2>
+        <h2>{{ Camera: 'Cameras and sample position', Samples: 'Samples and holders', Environment: 'Chamber and heating', QueueServer: 'Queue' }[page] || page}</h2>
         {receipt && <p role="status">{receipt}</p>}
         {page === 'Camera' && state?.command?.plan === 'load_sample' && <p role="status">
           Sample recall: {state.command.state} {state.command.outcome} {state.command.message}
         </p>}
         {page === 'QueueServer' && <iframe ref={queueFrame} onLoad={publishQueueState} title="Live Finch QueueServer controls" src="/qserver" className="qserver-frame" />}
         <div className="acquisition" hidden={page === 'QueueServer'}>
-          {(!['Camera', 'Samples'].includes(page) || !state?.connected || Object.keys(state?.errors || {}).length > 0) && <div className="status" role="status">
+          {(staff || !state?.connected || Object.keys(state?.errors || {}).length > 0) && <div className="status" role="status">
             {state?.connected
               ? `Manager: ${state.manager} · RE: ${state.re || '—'} · Worker: ${state.environment || '—'} · Pending: ${state.count} · Running: ${state.running || 'none'}`
               : error || 'QueueServer disconnected'}

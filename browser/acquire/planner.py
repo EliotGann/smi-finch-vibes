@@ -78,7 +78,7 @@ def parse_axis(row):
         bounds, steps = numbers(grid['boundaries']), numbers(grid['steps'])
         if (not steps or len(bounds) != len(steps) + 1 or
             any(b <= a or step <= 0 for a, b, step in zip(bounds, bounds[1:], steps)) or
-            sum(math.ceil((b-a)/step) for a, b, step in zip(bounds, bounds[1:], steps)) > 10000):
+            sum(math.ceil((b-a)/step) for a, b, step in zip(bounds, bounds[1:], steps)) >= 10000):
             raise ValueError('Use increasing energy boundaries, one positive step per interval and at most 10,000 points.')
         clean['grid'] = dict(boundaries=bounds, steps=steps)
     if kind in ('energy','temperature'):
@@ -117,6 +117,17 @@ def preview(draft: Draft):
     return dict(item=item, events=scan_model.events(axes), warnings=scan_model.order_warnings(axes))
 
 
+class Energies(Axis):
+    """The energies themselves, in the order to visit them."""
+
+    def __init__(self, values):
+        super().__init__('energy', dict(settle=SETTLE, values=list(values)))
+
+    @property
+    def points(self):
+        return self.params['values']
+
+
 class Place(BaseModel):
     id: str = Field(pattern=r'^[a-zA-Z0-9_-]{1,128}$')
     holder_id: str = Field(pattern=r'^[a-zA-Z0-9_-]{1,128}$')
@@ -129,18 +140,28 @@ class Place(BaseModel):
         return dict(sample_id=self.id, holder_id=self.holder_id, **({'sample_metadata': self.metadata} if self.metadata else {}))
 
 
+class Grid(BaseModel):
+    boundaries: list[float] = Field(min_length=2, max_length=12)
+    steps: list[float] = Field(min_length=1, max_length=11)
+
+
 class Measurement(BaseModel):
-    """Single exposures, or a WAXS arc series, of bookmarked samples or of the present position."""
+    """Single exposures, WAXS arc series or energy scans of listed samples or of the present position."""
     samples: list[Place] = Field(max_length=200)
     here: str = Field('', max_length=128)
     q: Literal['both', 'saxs', 'waxs'] = 'both'
     exposure: float = Field(gt=0, le=3600, allow_inf_nan=False)
     arc: list[float] = Field([], max_length=50)
+    energy: Grid | None = None
+    energy_back: bool = True
     open_shutter: bool = False
     close_shutter: bool = False
 
 
-def measure(m: Measurement, reach_um, proposals=None, active=None):
+SETTLE = 2.0  # seconds the worker waits after each change of energy
+
+
+def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=None):
     """Queue items for the whole batch, and the same in words. Each sample's data goes to its own proposal."""
     proposals, first = proposals or {}, active
     if bool(m.samples) == bool(m.here.strip()):
@@ -150,6 +171,11 @@ def measure(m: Measurement, reach_um, proposals=None, active=None):
     numbers(m.arc)
     if not all(map(waxs_center_allowed, m.arc)):
         raise ValueError('The beamstop cannot protect the detector from 10° through 14°. Choose other arc angles.')
+    grid = m.energy and dict(boundaries=m.energy.boundaries, steps=m.energy.steps)
+    sweep = parse_axis(dict(type='energy', params=dict(grid=grid, settle=SETTLE))) if grid else None
+    energies = sweep.points if sweep else []
+    if len(energies) > 500:
+        raise ValueError(f'That is {len(energies)} energies for each sample. Use at most 500')
     items, steps, warnings = [], [], []
     if m.open_shutter:
         items.append(dict(item_type='plan', name='shopen'))
@@ -167,19 +193,30 @@ def measure(m: Measurement, reach_um, proposals=None, active=None):
                 steps.append(f'Switch new data to {own}')
                 active = own
         axes = [Axis('motor', dict(name='arc', device='waxs.arc', values=arc, speed=scan_model.SLOW))] if arc else []
+        if sweep:  # as with the arc: every other scan goes back down, and nothing waits for the return
+            axes.append(Energies(energies[::-1] if i % 2 else energies))
         items.append(scan_model.queue_item(
             name=name, geometry='transmission', q=m.q, exposure=m.exposure, axes=axes, project=place.project if place else '',
-            title='waxs_series' if arc else 'exposure', md=place.md() if place else None))
+            title='energy_scan' if sweep else 'waxs_series' if arc else 'exposure', md=place.md() if place else None))
         at = f' at arc {", ".join(f"{a:g}°" for a in arc)}' if arc else ''
+        if sweep:
+            at += f', at each of {len(energies)} energies from {axes[-1].points[0]:g} to {axes[-1].points[-1]:g} eV'
         steps.append(f'{"Go to " + name if place else name + ", without moving"}: {m.exposure:g} s on {detectors}{at}')
     if active != first:
         warnings.append(f'Afterwards, new data keeps going to {active}, not {first or "the present proposal"}.')
     if m.close_shutter:
         items.append(dict(item_type='plan', name='shclose'))
         steps.append('Close the photon shutter')
+    if sweep and m.energy_back:
+        items.append(dict(item_type='plan', name='mv', args=['energy', energy_now]))
+        steps.append(f'Go back to {energy_now:g} eV')
+    elif sweep:
+        warnings.append(f'Afterwards the energy stays at {energies[0] if len(m.samples) % 2 == 0 and m.samples else energies[-1]:g} eV.')
+    if m.close_shutter:
         warnings.append('If a scan fails, the queue stops there and the shutter stays open.')
     if not m.open_shutter:
         warnings.append('This does not open the photon shutter.')
     runs = len(m.samples) or 1
-    images = runs * max(1, len(m.arc))
-    return dict(items=items, steps=steps, warnings=warnings, runs=runs, images=images, seconds=images * m.exposure)
+    images = runs * max(1, len(m.arc)) * max(1, len(energies))
+    return dict(items=items, steps=steps, warnings=warnings, runs=runs, images=images,
+                seconds=images * (m.exposure + (SETTLE if sweep else 0)))

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { request, usePoll } from './acquire/app';
 import LoginPanel from './acquire/LoginPanel';
+import QueueBar, { itemText } from './acquire/QueueBar';
 import { RunLabels } from './acquire/panels';
 import { followScans } from './windows';
 
@@ -49,7 +50,7 @@ function detectorState(text) {
 
 export default function StatusBar({ navigate, staff }) {
   const [status, error] = usePoll('beamline-status', 2000);
-  const [queue] = usePoll('state', 2000);
+  const [queue] = usePoll('state', 1000);
   const [open, setOpen] = useState('');
   const bar = useRef(null);
   useEffect(() => {
@@ -70,7 +71,7 @@ export default function StatusBar({ navigate, staff }) {
   const activity = !queue?.connected ? 'unknown' : queue.worker_open === false ? 'off'
     : queue.re === 'paused' ? 'paused' : running ? 'running' : 'idle';
   const activityText = { unknown: 'No connection', off: 'Worker closed', paused: 'Paused',
-    running: s.scan?.sample_name || queue?.running || 'Running', idle: 'Idle' }[activity];
+    running: s.scan?.sample_name || itemText(queue?.running_item) || 'Running', idle: 'Idle' }[activity];
   const since = s.scan?.since && (Date.now() - new Date(s.scan.since)) / 60000;
   const items = [
     ['ring', 'Ring and beam', <><Ring on={beam} />{show(s.ring_current, 3, ' mA')}</>,
@@ -101,7 +102,7 @@ export default function StatusBar({ navigate, staff }) {
       <span key={key} className={`status-detector ${detectorState(detectors[key])}`}>{name}</span>)}</>,
       [['SAXS Pilatus 2M', detectors.saxs || 'No answer'], ['WAXS Pilatus 900KW', detectors.waxs || 'No answer']]],
   ];
-  return <div className="status-bar" ref={bar} role="group" aria-label="Beamline status">
+  return <><div className="status-bar" ref={bar} role="group" aria-label="Beamline status">
     {items.map(([key, name, face, rows, actions]) => {
       const known = rows.filter(([, value]) => value != null && value !== '');
       return <div key={key} className="status-item">
@@ -117,5 +118,6 @@ export default function StatusBar({ navigate, staff }) {
     })}
     {s.problem && <span role="alert">{s.problem}</span>}
     {error && <span role="alert">Status unavailable: {error}</span>}
-  </div>;
+  </div>
+  <QueueBar state={queue} status={status} navigate={navigate} /></>;
 }

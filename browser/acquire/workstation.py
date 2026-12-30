@@ -13,6 +13,7 @@ from tornado.httpclient import AsyncHTTPClient, HTTPRequest, HTTPClientError
 
 from .addresses import BOOK
 from .commissioning import Refused, Rejected, idle_blocker
+from .describe import describe
 from .queue_controls import available
 
 
@@ -23,6 +24,9 @@ def summarize(item):
         "name": item.get("name"),
         "outcome": result.get("exit_status"),
         "message": result.get("msg", "")[:2000],
+        "finished": result.get("time_stop"),
+        "scan_ids": (result.get("scan_ids") or [])[-1:],
+        **describe(item),
     }
 
 
@@ -115,6 +119,7 @@ class QueueMonitor:
                     state.update(
                         running=running.get("name"),
                         running_uid=running.get("item_uid"),
+                        running_item=summarize(running) if running.get("item_uid") else None,
                         queue_revision=data.get(version),
                     )
                 self.versions[name] = data.get(version)

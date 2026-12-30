@@ -123,15 +123,18 @@ These tools use the browser's FastAPI process, local password and existing
 `QSERVER_HTTP_SERVER_URI` / `QSERVER_HTTP_SERVER_API_KEY`. No Panel app,
 second port, separate acquisition interpreter or Tiled sign-in is involved.
 
-- **Experiment → Measure samples:** single exposures or a WAXS arc series of the checked bookmarks
-  (`acquire/Measure.jsx`, `planner.measure`), with one run per sample that names it. The batch is added in
+- **Queue bar** (`acquire/QueueBar.jsx`), on every Control page: what runs, what waits and for how long, in plain words
+  (`acquire/describe.py`), with Start, Pause, Stop after this and Stop now. It warns when a scan runs without beam.
+- **Experiment → Measure samples:** one image, images at several WAXS angles, or an energy scan across an absorption
+  edge, of the chosen samples (`acquire/Measure.jsx`, `planner.measure`), with one run per sample that names it. The
+  settings stay for the next holder and can be saved by name, on this computer. Every other energy scan runs backwards. The batch is added in
   one piece. The arc always moves as `waxs`, so the beamstop follows; `waxs.arc` alone would leave it behind.
 - **Experiment → Custom scan:** the guided `acquire_from_spec` builder (`acquire/scan_model.py`) and an approximate
   geometry model (`acquire/q_range.py`). Choose transmission or grazing
   incidence and preview SAXS/WAXS angular, q, and d-spacing coverage. Select changes,
   configure points or energy regions, order nested axes, and review the event count
   and exact queue item. Geometry sliders do not set hardware. For manual plan
-  entry, follow **Open QueueServer → Add Item**. A sample label alone does not
+  entry, follow **Open Queue → Add Item**. A sample label alone does not
   move the stage. Review the actual plan item and confirm
   **Add acquisition to queue**. A returned UID is a queue receipt. The shared
   queue's existing autostart setting determines whether processing starts.

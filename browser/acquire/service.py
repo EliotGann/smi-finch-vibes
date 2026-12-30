@@ -19,7 +19,7 @@ from tornado.httpclient import HTTPClientError
 
 from . import overlays, planner
 from .beamline_status import StatusStore, beamline_status, login_records
-from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, pose_key
+from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, check_setpoint, pose_key
 from .login import Login
 from .proposals import ProposalAccess
 from .queue_controls import QueueControls
@@ -212,6 +212,15 @@ class Acquisition:
             self.cleanup.callback(self.bookmarks.close)
         return self.bookmarks
 
+    def name_samples(self):
+        """Going to a sample carries only its ID. The names are here once the sample list was read."""
+        catalogue = getattr(self.bookmarks, "catalogue", None) or {}
+        names = {s["id"]: s["name"] for s in catalogue.get("samples", [])}
+        state = self.backend.state
+        for item in (*state["queue"], *state["history"], state.get("running_item")):
+            if item and not item.get("sample") and item.get("sample_id") in names:
+                item["sample"] = names[item["sample_id"]]
+
     async def proposal(self):
         return (await self.beamline_state(max_age=5)).get("proposal")
 
@@ -382,6 +391,7 @@ class Acquisition:
                             self.exposure = None
                     self.state_time = time.monotonic()
                 rbv = self.exposure if time.monotonic() - self.exposure_time < 4 else None
+                self.name_samples()
                 return dict(
                     backend.state,
                     capabilities=ctrl.caps,
@@ -463,7 +473,12 @@ class Acquisition:
             raise Refused("Moving to bookmarks was not enabled at launch")
         caps = await self.backend.controls.discover()
         proposals, active = await self.check_proposals([s.id for s in draft.samples]) if draft.samples else ({}, None)
-        plan = await asyncio.to_thread(planner.measure, draft, cap, proposals, active)
+        energy = None
+        if draft.energy:
+            energy = (await self.beamline_state(max_age=0)).get("energy")
+            for value in (min(draft.energy.boundaries), max(draft.energy.boundaries)):
+                check_setpoint("energy", value, energy)
+        plan = await asyncio.to_thread(planner.measure, draft, cap, proposals, active, energy)
         missing = {i["name"] for i in plan["items"]} - set(caps["plans"])
         if missing:
             raise Refused(f"The worker does not offer {', '.join(sorted(missing))}")
@@ -477,7 +492,7 @@ class Acquisition:
             raise Refused("Adding to the queue was not enabled at launch")
         await self.add_batch({"items": items, "pos": "back"})
         runs = plan["runs"]
-        waiting = "They start by themselves." if status.get("queue_autostart_enabled") else "Start the queue on the QueueServer page."
+        waiting = "They start by themselves." if status.get("queue_autostart_enabled") else "Now press Start in the queue bar at the top."
         return dict(message=f"Added {runs} {'scan' if runs == 1 else 'scans'}. {waiting}")
 
     async def post(self, resource, body):

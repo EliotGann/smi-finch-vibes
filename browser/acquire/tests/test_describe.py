@@ -1,0 +1,24 @@
+from acquire.describe import describe
+
+
+def spec(**more):
+    return dict(name="acquire_from_spec", args=[dict(name="FePS-03", detectors=["pil2M"], exposure_s=1.0, **more)])
+
+
+def test_items_in_plain_words():
+    edge = describe(spec(axes=[dict(type="energy", values=[7050, 7112, 7200])], md=dict(sample_id="s3")))
+    assert edge == dict(sample="FePS-03", sample_id="s3", data=True, points=3, seconds=3.0, what="SAXS · energy 7050 to 7200 eV")
+    both = dict(name="acquire_from_spec", args=[dict(name="A", detectors=["pil2M", "pil900KW"], exposure_s=2, axes=[
+        dict(type="motor", device="waxs", values=[0, 20]), dict(type="spatial", x=[0, 1, 2], y=[0, 1])])])
+    assert describe(both)["what"] == "SAXS + WAXS · WAXS arc 0 to 20 °, 3 × 2 spots" and describe(both)["seconds"] == 24
+    assert describe(spec())["what"] == "SAXS · one image"
+    assert describe(dict(name="load_sample", args=["h", "s3", 1.0, 100]))["sample_id"] == "s3"
+    assert describe(dict(name="mv", args=["energy", 7112]))["what"] == "Move energy to 7112"
+    assert describe(dict(name="count", args=[["pil2M"]], kwargs=dict(md=dict(sample_name="snapshot"))))["what"] == "SAXS · count"
+
+
+def test_an_item_from_elsewhere_never_breaks_the_list():
+    for item in (dict(name="acquire_from_spec"), dict(name="mv", args=[]), dict(name="load_sample", args=["h"]), dict(name="x", kwargs=None),
+                 dict(name="acquire_from_spec", args=[dict(axes=[dict(type="time")])]), dict(name=None), {}):
+        found = describe(item)
+        assert found["what"] and not found["data"]

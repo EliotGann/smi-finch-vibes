@@ -95,8 +95,8 @@ KINDS = {
 
 
 def energy_points(grid):
-    """Regions between boundaries, each with its own step; the last boundary itself is not visited."""
-    points = set()
+    """Regions between boundaries, each with its own step, and the last boundary: people type it to measure there."""
+    points = {round(grid["boundaries"][-1], 6)}
     for low, high, step in zip(grid["boundaries"], grid["boundaries"][1:], grid["steps"]):
         count = math.floor((high - low) / step + 1e-9) + 1
         points.update(p for i in range(count) if (p := round(low + i * step, 6)) < high - 1e-9)
