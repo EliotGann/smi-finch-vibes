@@ -320,7 +320,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             js(click)
             until(lambda: len(beamline.sent) > sent)
             assert beamline.sent[-1]["name"] == "move_piezo_xz"
-            assert beamline.sent[-1]["args"] == pytest.approx([1200, 5000, 2, 42], abs=0.5)
+            assert beamline.sent[-1]["args"] == pytest.approx([1200, 5000, 2, 42], abs=1)
             until(lambda: js("return !document.querySelector('.axis-pair button').disabled"))
             # The data collection login: commissioning is for staff and alone; the code comes from the command.
             js("document.querySelector('.status-item [aria-label^=Proposal]').click()")

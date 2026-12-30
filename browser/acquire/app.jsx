@@ -9,6 +9,7 @@ import QuickShot from './QuickShot';
 import { Environment, Shutter } from './panels';
 import ZoomView from './ZoomView';
 import { Microscope, stageMoved } from './microscope';
+import MoveMark, { MoveBar, sameSpot } from './MoveMark';
 import Samples from './Samples';
 import { usePlacing } from './usePlacing';
 import { AxisTargets, BeamlineTargets } from './Positions';
@@ -118,13 +119,13 @@ function AxisPad({ stack, jogs, allowed, send }) {
   );
 }
 
-function TopView({ url, marks = [], point, click, hint }) {
+function TopView({ url, marks = [], point, click, hint, ready }) {
   const [size, setSize] = useState([1, 1]);
   return <ZoomView camera="top" size={size}>
     <img className="camera" src={url} alt="Latest top-down camera frame" draggable={false} title={hint}
       onClick={e => {
         const r = e.currentTarget.getBoundingClientRect(), { naturalWidth: width, naturalHeight: height } = e.currentTarget;
-        if (width) click({ width, height, x: ((e.clientX - r.left) * width) / r.width, y: ((e.clientY - r.top) * height) / r.height });
+        if (width) click({ width, height, scale: r.width / width, x: ((e.clientX - r.left) * width) / r.width, y: ((e.clientY - r.top) * height) / r.height });
       }}
       onLoad={e => {
         const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
@@ -135,9 +136,7 @@ function TopView({ url, marks = [], point, click, hint }) {
         <rect x={x - w / 2} y={y - h / 2} width={w} height={h} />
         {n !== 1 && <path d={`M${x - 12} ${y}h24M${x} ${y - 12}v24`} />}
       </g>)}
-      {point && <g className="move-mark">
-        <line x1={point.center[0]} y1={point.center[1]} x2={point.x} y2={point.y} /><circle cx={point.x} cy={point.y} r="9" />
-      </g>}
+      {point && <MoveMark point={point} size={size} ready={ready} />}
     </svg>
   </ZoomView>;
 }
@@ -146,7 +145,7 @@ function TopTools({ staff, stack, scope, ready, picking, setPicking, step, setSt
   const record = scope?.calibrated?.[stack], calibration = scope?.calibration;
   const unit = stack === 'huber' ? 'mm' : 'µm';
   return <div className="top-tools">
-    <small>{record ? `Click to preview a move in X and Z; click the same place again to go. Calibrated for the ${stack} ${record.made}.`
+    <small>{record ? `Moves X and Z. Calibrated for the ${stack} ${record.made}.`
       : `Look only: not calibrated for the ${stack} yet.`}</small>
     {staff && !calibration?.running && <>
       <label>Largest step ({unit}) <input type="number" min="0" step="any" value={step} onChange={e => setStep(e.target.value)} /></label>
@@ -177,6 +176,7 @@ function Camera({ state, bookmarks, staff, placing }) {
   const [point, setPoint] = useState(null);
   const [receipt, setReceipt] = useState(null);
   const previewVersion = useRef(0);
+  const asked = useRef(null), again = useRef(false); // a second click may come before the answer to the first
   function cancelPreview() {
     previewVersion.current++;
     setReview(null);
@@ -193,9 +193,16 @@ function Camera({ state, bookmarks, staff, placing }) {
     return () => clearTimeout(timer);
   }, [review]);
   const live = state?.mode === 'live monitor';
-  async function preview({ x, y, width, height }) {
-    if (!live || previewBusy || pending) return;
+  async function preview(spot) {
+    if (!live || pending) return;
+    if (previewBusy) {
+      again.current ||= sameSpot(asked.current, spot);
+      return;
+    }
+    const { x, y, width, height } = spot;
     cancelPreview();
+    asked.current = spot;
+    again.current = false;
     const version = previewVersion.current;
     setPreviewBusy(true);
     try {
@@ -209,7 +216,8 @@ function Camera({ state, bookmarks, staff, placing }) {
       setPreviewText(
         `${p.stack} at pixel (${p.x.toFixed(1)}, ${p.y.toFixed(1)}), beam (${p.center.join(', ')}), χ ${p.chi.toFixed(3)}°: Δx ${p.dx.toFixed(4)}, Δ${topLarge ? 'z' : 'y'} ${p.dy.toFixed(4)} ${p.units}${p.move_note ? ' · ' + p.move_note : ''}`,
       );
-      if (p.move_id) setReview(p);
+      if (p.move_id && again.current && canMove) await moveXY(p);
+      else if (p.move_id) setReview(p);
     } catch (err) {
       if (version === previewVersion.current) setPreviewText(err.message);
     } finally {
@@ -230,8 +238,9 @@ function Camera({ state, bookmarks, staff, placing }) {
     !['sending', 'accepted', 'unknown'].includes(command?.state);
   const allowed = (plan, device) =>
     ready && caps?.plans.includes(plan) && caps.movable.includes(device);
-  async function moveXY() {
-    if (!review || !ready || !(topLarge ? topUrl : url) || previewBusy) return;
+  const canMove = ready && Boolean(caps?.plans.includes(`move_${previewStack}_${topLarge ? 'xz' : 'xy'}`));
+  async function moveXY(review) {
+    if (!review || !canMove || !(topLarge ? topUrl : url)) return;
     cancelPreview();
     setPending(true);
     try {
@@ -261,7 +270,7 @@ function Camera({ state, bookmarks, staff, placing }) {
       if (window.confirm(`Calibrate here? The ${previewStack} moves X and Z by up to ±${step} ${unit}, then returns. Check that nothing is in the way.`))
         calibrate({ ...p, stack: previewStack, step: +step });
       else setPicking(false);
-    } else if (review && point && Math.hypot(point.x - p.x, point.y - p.y) <= 2) moveXY();
+    } else if (review && sameSpot(point, p)) moveXY(review);
     else preview(p);
   }
   const exposureBlocker = device =>
@@ -333,8 +342,10 @@ function Camera({ state, bookmarks, staff, placing }) {
       </div>
       <div className="camera-page">
       <div className="camera-main">
+      {topLarge && topScope?.calibrated?.[previewStack] && <MoveBar point={point} vertical="Z" ready={Boolean(review && canMove)} move={() => moveXY(review)} cancel={cancelPreview}
+        problem={point?.move_note} hint="Click a spot in the picture to bring it into the beam." />}
       {topLarge && (topUrl ? <TopView url={topUrl} marks={topScope?.overlays} point={point}
-          click={topClick} hint={previewText} />
+          click={topClick} hint={previewText} ready={Boolean(review && canMove)} />
         : <p>{topError || 'Waiting for a top-down frame…'}</p>)}
       {topLarge && <TopTools {...{ staff, ready, picking, setPicking, step, setStep }} stack={previewStack} scope={topScope}
         stop={() => calibrate({ stop: true })} />}
@@ -353,7 +364,7 @@ function Camera({ state, bookmarks, staff, placing }) {
           {review && caps && !caps.plans.includes(`move_${previewStack}_xy`) && ` · Preview only: worker lacks move_${previewStack}_xy`}
         </span>}
         confirmMove={
-          ready && caps?.plans.includes(`move_${previewStack}_xy`) && !previewBusy && review ? moveXY : null
+          canMove && !previewBusy && review ? () => moveXY(review) : null
         }
       />
       </div>

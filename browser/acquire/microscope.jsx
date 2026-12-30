@@ -4,6 +4,7 @@ import ZoomView from './ZoomView';
 import AddSample from './AddSample';
 import PlacingBar from './PlacingBar';
 import SampleMarks from './SampleMarks';
+import MoveMark, { MoveBar, sameSpot } from './MoveMark';
 import { hasPosition, huberMoved, poseOf } from './sampleData';
 import { project, scanDraft } from './scanGeometry';
 
@@ -216,7 +217,7 @@ export function Microscope({
       return;
     }
     setNotice('');
-    const position = request('click-position?' + new URLSearchParams(p)).then((r) => r.json());
+    const position = request('click-position?' + new URLSearchParams({ x: p.x, y: p.y, width: p.width, height: p.height })).then((r) => r.json());
     position.catch(() => {}); // shown where it is awaited
     if (placing.target) {
       placing.place(position);
@@ -248,6 +249,7 @@ export function Microscope({
     const p = {
       width: img.naturalWidth,
       height: img.naturalHeight,
+      scale: r.width / img.naturalWidth,
       x: ((e.clientX - r.left) * img.naturalWidth) / r.width,
       y: ((e.clientY - r.top) * img.naturalHeight) / r.height,
     };
@@ -262,14 +264,7 @@ export function Microscope({
       if (mark?.length !== 1) setNotice('Choose one beam mark first.');
       else if (window.confirm(`Move the beam mark “${mark[0].name}” here? This changes it for everyone.`)) placeMark([p.x, p.y]);
     } else if (mode === 'Move') {
-      if (
-        point?.move_id &&
-        point.width === p.width &&
-        point.height === p.height &&
-        Math.hypot(point.x - p.x, point.y - p.y) <= 1 &&
-        confirmMove
-      )
-        confirmMove();
+      if (point?.move_id && sameSpot(point, p) && confirmMove) confirmMove();
       else preview(p);
     } else {
       setBusy(true);
@@ -321,6 +316,7 @@ export function Microscope({
         </label>
       </div>
       {state?.bookmarks_enabled && <PlacingBar placing={placing} off={mode === PLACE} holder={onStage?.name} />}
+      {mode === 'Move' && <MoveBar point={point} vertical="Y" ready={Boolean(confirmMove)} move={confirmMove} cancel={cancelMove} problem={point?.move_note} hint="Click a spot in the picture to bring it into the beam." />}
       <div className="microscope-layout">
         <div>
           {url ? (
@@ -329,7 +325,7 @@ export function Microscope({
                 className="camera"
                 src={url}
                  alt="Latest on-axis camera frame"
-                 title={mode === 'Move' ? [previewHint, confirmMove && 'Click the same pixel to move; Esc cancels.'].filter(Boolean).join(' · ') : undefined}
+                 title={mode === 'Move' ? [previewHint, confirmMove && 'Click again to move; Esc cancels.'].filter(Boolean).join(' · ') : undefined}
                 tabIndex={0}
                 draggable={false}
                 onClick={imageClick}
@@ -358,10 +354,7 @@ export function Microscope({
                   chosen={[bookmarks.selected?.id, ...marked.map((m) => m.id)]} draft={adding} />}
                 {aligned && drafts.map((d, i) => <ScanOverlay key={i} scope={scope} draft={d} />)}
                 {mode === 'Move' && point && point.width === w && point.height === h && (
-                  <g className="move-mark">
-                    <line x1={point.center[0]} y1={point.center[1]} x2={point.x} y2={point.y} />
-                    <circle cx={point.x} cy={point.y} r="9" />
-                  </g>
+                  <MoveMark point={point} size={[w, h]} ready={Boolean(confirmMove)} />
                 )}
               </svg>
             </ZoomView>

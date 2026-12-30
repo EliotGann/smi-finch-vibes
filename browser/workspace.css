@@ -692,7 +692,12 @@ main:has(> .qserver-frame:not([hidden])) {
 .scope-frame svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; }
 .scope-frame .beam-mark, .scope-frame .move-mark, .scope-frame .scan-footprint polygon, .scope-frame .sample-mark circle { fill: none; stroke-width: 2px; }
 .scope-frame .beam-mark { stroke: white; }
-.scope-frame .move-mark { stroke: #00addc; }
+.scope-frame .move-mark { stroke: #00addc; font: bold calc(15px * var(--px)) Arial; }
+.scope-frame .move-mark text { stroke: #10232c; stroke-width: 3px; paint-order: stroke; fill: #7fdcf5; }
+.move-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-height: 2.2rem; }
+.primary { background: #105c78; color: white; }
+/* A hurried click must not select a picture or a button as if it were text. */
+.zoom-view, .camera-inset, button, summary { user-select: none; }
 .scope-frame .scan-footprint { stroke: #ff9a38; fill: #ff9a38; }
 .scope-frame .sample-mark { stroke: #b2d33b; font: bold calc(15px * var(--px)) Arial; }
 .scope-frame .sample-mark circle { r: .35em; }
@@ -865,7 +870,7 @@ main:has(> .qserver-frame:not([hidden])) {
 .attenuated { color: #8a5a00; }
 .staff-switch[aria-pressed=true] { background: #e0a100; color: #263b45; border-color: #e0a100; }
 .camera-page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(18rem, 44rem); gap: 1rem; align-items: start; }
-.zoom-view { position: relative; overflow: hidden; width: min(100%, calc((100dvh - 21rem) * 4 / 3)); }
+.zoom-view { position: relative; overflow: hidden; width: min(100%, calc((100dvh - 25rem) * 4 / 3)); }
 .zoom-view.zoomed { touch-action: none; }
 .camera-main .camera { max-height: none; }
 .camera-main .scope-frame .camera { width: 100%; }
@@ -960,7 +965,7 @@ main:has(> .qserver-frame:not([hidden])) {
 .samples-columns > section, .import-samples { display: grid; gap: .5rem; min-width: 0; }
 .samples-columns input[type=search] { width: min(100%, 22rem); margin: 0; }
 .acquisition .check { display: flex; align-items: center; gap: .3rem; }
-.sample-table { overflow: auto; max-height: calc(100dvh - 21rem); min-height: 8rem; background: white; }
+.sample-table { overflow: auto; max-height: calc(100dvh - 25rem); min-height: 8rem; background: white; }
 .sample-table.preview { max-height: 14rem; min-height: 0; }
 .sample-table td { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sample-table th { white-space: nowrap; z-index: 1; }
