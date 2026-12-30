@@ -20,6 +20,7 @@ import {
 import { DerivedLogbook } from './logbook';
 import { findKey, onRequest, onUnlock, shareUnlock, openRun, openWindow, role, setShowing, showSample } from './windows';
 import ReadingLogin from './ReadingLogin';
+import Guard from './Guard';
 import Help from './help/Help';
 import { HelpLink } from './help/topic';
 import ProposalPicker from './ProposalPicker';
@@ -994,6 +995,7 @@ function Workspace({ lock }) {
         </div>
         {BEAMLINE_BUILD && control ? <Acquire page={page} navigate={changePage} SidePanel={SidePanel} bookmarkSlot={bookmarkSlot} staff={staff} openRun={openRun} /> : <main>
           <h2>{TITLES[sectionName] || sectionName}{sectionName === 'Compare I(q)' && <HelpLink id="see-results" title="How to see and compare the results" />}</h2>
+          <Guard name={page}>
           {sectionName === 'Explore' ? <Select label="Image view" options={['One image per scan', 'Grid']}
             value={page === 'Grid' ? 'Grid' : 'One image per scan'} set={value => changePage(value === 'Grid' ? 'Grid' : 'Explore')} /> :
             section?.[2] && <nav aria-label={`${sectionName} views`}>
@@ -1114,6 +1116,7 @@ function Workspace({ lock }) {
               )}
             </>
           )}
+        </Guard>
         </main>}
         {inspect && !control && (
           <aside>
@@ -1198,4 +1201,4 @@ function App() {
     </main>
   );
 }
-createRoot(document.getElementById('root')).render(<App />);
+createRoot(document.getElementById('root')).render(<Guard><App /></Guard>);

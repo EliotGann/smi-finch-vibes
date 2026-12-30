@@ -527,7 +527,7 @@ export default function ScanBuilder({ sample, project, bookmark, queue, canQueue
   const [step, setStep] = usePersisted('smi.custom.step', 0),
     [geometry, setGeometry] = usePersisted('smi.custom.geometry', 'transmission');
   const [settings, setSettings] = usePersisted('smi.custom.settings', initialGeometry),
-    [axes, setAxes] = usePersisted('smi.custom.axes', []);
+    [kept, setAxes] = usePersisted('smi.custom.axes', []);
   const coverage = useCoverage(settings);
   const halfWidth = coverage.snapshot?.result.waxs_half_width;
   const [exposure, setExposure] = usePersisted('smi.custom.exposure', '1'),
@@ -537,6 +537,7 @@ export default function ScanBuilder({ sample, project, bookmark, queue, canQueue
     [angle, setAngle] = usePersisted('smi.custom.angle', '0.1');
   const catalog = useData('planner-catalog', {});
   const meta = catalog.result?.axes;
+  const axes = kept.filter((a) => !meta || meta[a.type]); // a kind that is gone since then is left out
   const draft = {
     name: sample.trim(),
     project,
@@ -613,6 +614,7 @@ export default function ScanBuilder({ sample, project, bookmark, queue, canQueue
         ))}
       </nav>
       {catalog.error && <p role="alert">{catalog.error}</p>}
+      {!meta && step > 1 && <p role="status">Loading the kinds of scan…</p>}
       {step === 0 && (
         <>
           <fieldset>
@@ -695,7 +697,7 @@ export default function ScanBuilder({ sample, project, bookmark, queue, canQueue
           </div>
         </>
       )}
-      {step === 2 && (
+      {meta && step === 2 && (
         <>
           {!axes.length && <p>Single-point acquisition. Choose changes to configure a sweep.</p>}
           {axes.map((a, i) => (
@@ -718,7 +720,7 @@ export default function ScanBuilder({ sample, project, bookmark, queue, canQueue
           )}
         </>
       )}
-      {step === 3 && (
+      {meta && step === 3 && (
         <>
           <h4>Scan nesting · outermost first</h4>
           <label>

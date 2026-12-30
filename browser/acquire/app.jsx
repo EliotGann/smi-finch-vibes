@@ -23,6 +23,7 @@ import { useBack } from './useBack';
 import BackTo from './BackTo';
 import { AxisTargets, BeamlineTargets } from './Positions';
 import { onRequest } from '../windows';
+import Guard from '../Guard';
 import Help from '../help/Help';
 import { HelpLink } from '../help/topic';
 
@@ -638,14 +639,14 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
             ))}
           </div>}
           <div hidden={page !== 'Experiment'}>
-            <Experiment state={state} draftSample={draftSample} openAddItem={() => navigate('QueueServer')} bookmarks={bookmarks} acquire={request} />
+            <Guard name={page}><Experiment state={state} draftSample={draftSample} openAddItem={() => navigate('QueueServer')} bookmarks={bookmarks} acquire={request} /></Guard>
           </div>
           <div hidden={page !== 'Alignment'}>
-            <Alignment state={state} bookmarks={bookmarks} staff={staff} active={page === 'Alignment'} request={request} usePoll={usePoll} />
+            <Guard name={page}><Alignment state={state} bookmarks={bookmarks} staff={staff} active={page === 'Alignment'} request={request} usePoll={usePoll} /></Guard>
           </div>
-          {page === 'Environment' && <Environment state={state} staff={staff} request={request} />}
-          {page === 'Camera' && <Camera state={state} bookmarks={bookmarks} staff={staff} placing={placing} />}
-          {page === 'Samples' && <Samples bookmarks={bookmarks} request={request} enabled={state?.bookmarks_enabled} />}
+          {page === 'Environment' && <Guard name={page}><Environment state={state} staff={staff} request={request} /></Guard>}
+          {page === 'Camera' && <Guard name={page}><Camera state={state} bookmarks={bookmarks} staff={staff} placing={placing} /></Guard>}
+          {page === 'Samples' && <Guard name={page}><Samples bookmarks={bookmarks} request={request} enabled={state?.bookmarks_enabled} /></Guard>}
         </div>
       </main>
     </>

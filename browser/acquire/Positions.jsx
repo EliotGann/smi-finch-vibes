@@ -56,6 +56,10 @@ export function BeamlineTargets({ status, setpoints = [], allowed, move }) {
           window.alert('Energy cannot cross 4 keV from here: the mirrors must change too. Ask beamline staff.');
           return false;
         }
+        if (device === 'attenuation' && target < 1) {
+          window.alert('Attenuation is 1 (no foils) or more.');
+          return false;
+        }
         if (!window.confirm(`Change ${label} to ${target} ${unit} now?\n${note}`)) return false;
         move('setpoint', target, device);
         return true;

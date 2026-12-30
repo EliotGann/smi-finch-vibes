@@ -58,9 +58,12 @@ def propose(samples, spacing=None, slot=None, limits=None):
     pa, pb, last = pose_of(a), pose_of(b), places[b["id"]]
     step = {k: (pb[k] - pa[k]) / (last - places[a["id"]]) for k in AXES if finite(pa.get(k)) and finite(pb.get(k))}
     step.update({k: v for k, v in (spacing or {}).items() if k in AXES and finite(v)})
-    used = [k for k in AXES if step.get(k) and finite(pb.get(k))]
+    used = [k for k in AXES if (step.get(k) or k in (spacing or {})) and k in step and finite(pb.get(k))]
     if not used:
         raise ValueError("The two placed samples are at the same position")
+    if not any(step[k] for k in used):
+        return dict(rows=[], next=None, step={k: 0 for k in used}, units={k: UNITS[k.split("_")[0]] for k in used}, reference=b["id"], by=slot or "order",
+                    limits_known=bool(limits), problem="The spacing is 0, so all samples would be at the same place. Enter the distance from one to the next.")
     rows = []
     for s in samples:
         if pose_of(s):

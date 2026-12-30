@@ -210,8 +210,8 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
     if len(energies) > 500:
         raise ValueError(f'That is {len(energies)} energies for each sample. Use at most 500')
     temps = numbers(m.temperatures)
-    if not all(-200 <= t <= 1000 for t in temps) or len(set(temps)) != len(temps):
-        raise ValueError('Use each temperature once, between -200 and 1000 °C')
+    if not all(-196 <= t <= 600 for t in temps) or len(set(temps)) != len(temps):
+        raise ValueError('Use each temperature once, between -196 and 600 °C')
     path, apart = spread(len(energies), *m.spots) if sweep and m.spots else (None, 0)
     if path and any(at is None for at in ([p.at for p in m.samples] or [home])):
         raise ValueError('The position is not known, so the spots cannot be placed around it')

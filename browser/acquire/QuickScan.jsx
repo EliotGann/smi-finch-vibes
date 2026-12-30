@@ -41,7 +41,7 @@ export default function QuickScan({ scan, set, spot, samples, marked, setMarked,
     await run({ now, scan: { ...asNumbers(scan), exposure: scan.exposure === '' ? null : +scan.exposure, name: name.trim() || (where === 'samples' ? '' : 'snapshot'), spot: where === 'spot' ? spot : null,
       tag: tag ? asPlace(tag) : null,
       samples: where === 'samples' ? chosen.map((s) => ({ ...asPlace(s), at: [poseOf(s).piezo_x, poseOf(s).piezo_y] })) : [] } });
-    setBusy(false);
+    setTimeout(() => setBusy(false), 700); // a double click adds one
   }
   const field = (key, label, unit, more) => <label>{label} <input type="number" step="any" min="0" value={scan[key]} aria-label={`${label}${unit ? ` (${unit})` : ''}`}
     onChange={(e) => set({ [key]: e.target.value })} {...more} />{unit && ` ${unit}`}</label>;

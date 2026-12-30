@@ -146,6 +146,8 @@ class UserControls:
         target = [body.get("temperature"), body.get("rate")]
         if not all(type(v) in (int, float) and math.isfinite(v) for v in target) or target[1] <= 0:
             raise Refused("Enter a temperature and a rate above zero")
+        if not -196 <= target[0] <= 600 or target[1] > 150:
+            raise Refused("Heating stages go from -196 to 600 °C at most, by up to 150 °C a minute")
         if body.get("queue"):
             return await self.report(self._queue([{"item_type": "plan", "name": "linkam_set", "args": target}],
                                                  f"Linkam to {target[0]:g} °C added to the queue"))

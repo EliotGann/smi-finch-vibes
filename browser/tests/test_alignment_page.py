@@ -79,3 +79,12 @@ def test_alignment_page(monkeypatch, tmp_path, firefox):  # noqa: F811
         direct["swaxsstatus:direct_beam"] = dict(active=True)
         until(lambda: shows("The direct beam is on"))
         assert js("return [...document.querySelectorAll('[aria-label=\"What to read\"] option')].filter(o => o.disabled).map(o => o.value)") == ["saxs", "waxs"]
+
+        # What the browser kept must never leave the window blank: first a half finished custom scan, then nonsense.
+        kept = '[{"type":"energy","params":{"settle":2,"flux_reseek":false,"grid":{"boundaries":[7000,7100],"steps":"1"}}}]'
+        for axes, found in ((kept, "Compose acquisition"), ('[{"type":"energy","params":{}}]', "This page has a problem")):
+            js("localStorage.setItem('smi.custom.step', '2'); localStorage.setItem('smi.custom.axes', arguments[0]); setTimeout(() => location.reload())", axes)
+            threading.Event().wait(1)
+            until(lambda: shows("Nothing is running or waiting") or shows("Show the queue"))
+            press("Experiment")
+            until(lambda: shows(found) or js("return [...document.querySelectorAll('legend')].some(l => l.textContent === arguments[0])", found))
