@@ -86,7 +86,10 @@ class QueueControls:
             else "Scan aborted. It is back at the front of the queue, which is stopped"
         )
 
-    async def run(self, action, expected):
+    async def run(self, action, expected, shutter=None):
+        """`shutter`, for a start: "open" opens the photon shutter before the queue, "both" also closes it after."""
+        if shutter not in (None, "open", "both") or (shutter and action != "start"):
+            raise Refused("Unknown shutter choice")
         lock = self.commissioning.lock
         if lock.locked():
             raise Refused("Another workstation operation is in progress")
@@ -132,6 +135,10 @@ class QueueControls:
                 elif action in ENDINGS:
                     await self._end(action, expected)
                 else:
+                    if shutter:
+                        await self.post("queue/item/add", {"item": {"item_type": "plan", "name": "shopen"}, "pos": "front"})
+                    if shutter == "both":
+                        await self.post("queue/item/add", {"item": {"item_type": "plan", "name": "shclose"}, "pos": "back"})
                     await self.post(*REQUESTS[action])
                     self.message = f"{action}: accepted; check manager and RunEngine state"
             except (Refused, Rejected) as exc:

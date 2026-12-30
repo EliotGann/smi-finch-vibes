@@ -6,12 +6,12 @@ import pytest
 from acquire.commissioning import Refused
 from acquire.samples import SampleBook
 from acquire.tests.memory_redis import MemoryRedis
-from acquire.planner import Draft, Measurement, measure, preview
+from acquire.planner import Draft, Measurement, Quick, measure, preview, quick
 from acquire.service import Acquisition
 from test_beamline_controls import IDLE, controls
 
 PLACES = [dict(id=f"s{i}", holder_id="h", updated=1.5, name=f"Film {i}", project="films") for i in range(3)]
-PLANS = ("load_sample", "acquire_from_spec", "shopen", "shclose")
+PLANS = ("load_sample", "acquire_from_spec", "shopen", "shclose", "count", "scan", "rel_scan", "grid_scan", "rel_grid_scan", "mv")
 
 
 def spec(item):
@@ -144,12 +144,43 @@ def test_a_batch_switches_between_proposals_that_were_checked_first():
     acquire.add_batch.assert_not_awaited()
 
 
-def test_scans_drawn_on_the_image_name_the_proposal_too():
+AT = [dict(p, at=[100.0 * i, 50.0]) for i, p in enumerate(PLACES)]
+
+
+def test_quick_scans_around_samples_name_the_proposal_too():
     acquire = switching(s0="pass-2", s1="pass-1")
-    items = [i for n in (0, 1) for i in (dict(name="load_sample", item_type="plan", args=["h", f"s{n}", 1.0, 1e6]),
-                                         dict(name="count", item_type="plan", args=[["pil2M"]]))]
-    asyncio.run(acquire.post("queue-samples", dict(items=items)))
-    assert [i["args"][4] for i in acquire.add_batch.await_args.args[0]["items"][::2]] == ["pass-2", "pass-1"]
+    asyncio.run(acquire.post("quick-scan", dict(scan=dict(kind="line_x", where="samples", samples=AT[:2], width=20, nx=3))))
+    items = acquire.add_batch.await_args.args[0]["items"]
+    assert [i["name"] for i in items] == ["load_sample", "scan"] * 2 and [i["args"][4] for i in items[::2]] == ["pass-2", "pass-1"]
+    assert items[3]["args"] == [["pil2M"], "sample_piezo_x", 90, 110, "sample_piezo_y", 50, 50]
+    assert items[3]["kwargs"]["md"]["sample_id"] == "s1" and items[3]["kwargs"]["num"] == 3
+
+
+def test_quick_scans_return_to_where_they_began():
+    here = quick(Quick(kind="grid", name="a", width=40, height=20, nx=5, ny=3), None)
+    assert here == [dict(item_type="plan", name="rel_grid_scan", kwargs=dict(md=dict(sample_name="a")),
+                         args=[["pil2M"], "sample_piezo_y", -10, 10, 3, "sample_piezo_x", -20, 20, 5])]
+    spot = dict(where="spot", spot=[7, 9], name="b")
+    line = quick(Quick(kind="line_y", nx=4, width=10, **spot), None, home=[1, 2])
+    assert line[0]["args"][1:] == ["sample_piezo_y", 4, 14, "sample_piezo_x", 7, 7] and line[1]["args"] == ["sample_piezo_x", 1, "sample_piezo_y", 2]
+    assert [i["name"] for i in quick(Quick(kind="image", **spot), None, home=[1, 2])] == ["mv", "count", "mv"]
+    assert quick(Quick(kind="image", name="Film 0", tag=PLACES[0]), None)[0]["kwargs"]["md"]["sample_id"] == "s0"
+    for bad in (dict(kind="image"), dict(kind="image", where="spot", name="x"), dict(kind="image", where="samples"), dict(kind="grid", name="x", nx=100, ny=100)):
+        with pytest.raises(ValueError):
+            quick(Quick(**bad), None)
+
+
+def test_a_quick_scan_runs_at_once_only_alone_and_idle():
+    acquire = switching(s="pass-1")
+    sent = acquire.backend.controls.submit_named = AsyncMock(return_value=dict(state="accepted"))
+    asyncio.run(acquire.post("quick-scan", dict(now=True, scan=dict(kind="line_x", name="a"))))
+    assert sent.await_args.args[0] == "rel_scan" and sent.await_args.kwargs["kwargs"]["md"] == dict(sample_name="a")
+    for scan in (dict(kind="image", where="samples", samples=AT[:1]), dict(kind="image", where="spot", spot=[1, 2], name="a")):
+        with pytest.raises(Refused):
+            asyncio.run(acquire.post("quick-scan", dict(now=True, scan=scan)))
+    busy = switching(ready=dict(IDLE, re_state="running", manager_state="executing_queue"), s="pass-1")
+    with pytest.raises(Refused):
+        asyncio.run(busy.post("quick-scan", dict(now=True, scan=dict(kind="image", name="a"))))
 
 
 def test_going_to_a_sample_lets_a_newer_worker_switch():

@@ -220,3 +220,71 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
     images = runs * max(1, len(m.arc)) * max(1, len(energies))
     return dict(items=items, steps=steps, warnings=warnings, runs=runs, images=images,
                 seconds=images * (m.exposure + (SETTLE if sweep else 0)))
+
+
+class Target(Place):
+    at: tuple[float, float]  # saved piezo X and Y
+
+
+class Quick(BaseModel):
+    """One image, line or grid of piezo positions with the present exposure time."""
+    kind: Literal['image', 'line_x', 'line_y', 'grid']
+    q: Literal['both', 'saxs', 'waxs'] = 'saxs'
+    where: Literal['here', 'spot', 'samples'] = 'here'
+    name: str = Field('', max_length=128)
+    spot: tuple[float, float] | None = None
+    samples: list[Target] = Field([], max_length=200)
+    tag: Place | None = None  # the listed sample whose name was given
+    width: float = Field(100, gt=0, le=20000, allow_inf_nan=False)
+    height: float = Field(100, gt=0, le=20000, allow_inf_nan=False)
+    nx: int = Field(5, ge=2, le=1000)
+    ny: int = Field(5, ge=2, le=1000)
+
+
+MAX_QUICK = 1000
+X, Y = 'sample_piezo_x', 'sample_piezo_y'
+
+
+def quick(m: Quick, reach_um, proposals=None, home=None, now=False):
+    """Queue items for quick scans. Around the present position they are relative, and so return there by themselves."""
+    detectors, half = scan_model.DETECTORS[m.q], (m.width / 2, m.height / 2)
+    if m.kind == 'grid' and m.nx * m.ny > MAX_QUICK:
+        raise ValueError(f'That is {m.nx * m.ny} points. Use at most {MAX_QUICK}')
+    if m.where == 'samples' and not m.samples:
+        raise ValueError('Choose at least one sample')
+    if m.where != 'samples' and not m.name.strip():
+        raise ValueError('Enter a name for this measurement')
+    if m.where == 'spot' and (m.spot is None or not all(map(math.isfinite, m.spot))):
+        raise ValueError('Click the centre of the scan in the picture first')
+
+    def scan(at, md):
+        relative = at is None
+        x, y = at or (0, 0)
+        if m.kind == 'image':
+            return dict(item_type='plan', name='count', args=[detectors], kwargs=dict(num=1, md=md))
+        if m.kind == 'grid':
+            return dict(item_type='plan', name='rel_grid_scan' if relative else 'grid_scan', args=[
+                detectors, Y, y - half[1], y + half[1], m.ny, X, x - half[0], x + half[0], m.nx], kwargs=dict(md=md))
+        along, across = (X, Y) if m.kind == 'line_x' else (Y, X)
+        a, b = (x, y) if m.kind == 'line_x' else (y, x)
+        fixed = [] if relative else [across, b, b]
+        return dict(item_type='plan', name='rel_scan' if relative else 'scan',
+                    args=[detectors, along, a - half[0], a + half[0], *fixed], kwargs=dict(num=m.nx, md=md))
+
+    def labels(place):
+        return dict(sample_name=place.name, **place.md(), **({'project_name': place.project} if place.project else {}))
+
+    named = labels(m.tag) if m.tag else dict(sample_name=m.name.strip())
+    if m.where == 'here':
+        return [scan(None, named)]
+    if m.where == 'spot':
+        items = [scan(m.spot, named)]
+        if m.kind == 'image':
+            items.insert(0, dict(item_type='plan', name='mv', args=[X, m.spot[0], Y, m.spot[1]]))
+        return items if now or home is None else [*items, dict(item_type='plan', name='mv', args=[X, home[0], Y, home[1]])]
+    items, proposals = [], proposals or {}
+    for place in m.samples:
+        own = proposals.get(place.id)
+        items.append(dict(item_type='plan', name='load_sample', args=[place.holder_id, place.id, place.updated, reach_um, *([own] if own else [])]))
+        items.append(scan(place.at, labels(place)))
+    return items

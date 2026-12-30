@@ -60,6 +60,11 @@ def words(item):
     if name in SIMPLE:
         return dict(what=SIMPLE[name])
     md = kwargs.get("md") or {}
+    if name in ("scan", "rel_scan", "grid_scan", "rel_grid_scan") and str(args[1]).startswith("sample_piezo_"):
+        axis = str(args[1])[-1].upper()
+        points = args[4] * args[8] if "grid" in name else kwargs["num"]
+        size = f"{args[8]} × {args[4]} spots" if "grid" in name else f"{points} spots along {axis}, {args[3] - args[2]:g} µm"
+        return dict(sample=md.get("sample_name"), sample_id=md.get("sample_id"), data=True, points=points, what=f"{detectors(args[0])} · {size}")
     if args and isinstance(args[0], list):
         return dict(sample=md.get("sample_name"), sample_id=md.get("sample_id"), data=True, what=f"{detectors(args[0])} · {name.replace('_', ' ')}")
     return dict(sample=md.get("sample_name"), what=str(name).replace("_", " "))

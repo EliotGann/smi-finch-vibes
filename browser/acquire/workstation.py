@@ -219,6 +219,7 @@ class TopCamera:
         return dict(
             exposure=exposure if math.isfinite(exposure) else None,
             calibrated=self.calibrations.read(),
+            turn=self.turn(),
             overlays=overlays.read(self.epics_cfg.camera_prefix, (overlays.TOP_PATH, overlays.TOP_BEAM),
                                    self.config.ui.display_max_dim))
 

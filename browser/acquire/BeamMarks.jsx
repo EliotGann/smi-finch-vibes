@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 
 // The marks are the camera's overlays, shared with Phoebus. Nothing is kept in Finch.
-export default function BeamMarks({ top, marks = [], change, notice }) {
+export default function BeamMarks({ top, marks = [], change, notice, staff }) {
   const [picked, setPicked] = useState(4), [step, setStep] = useState('5');
   const shown = marks.filter(m => m.shown);
   const mark = top ? marks.find(m => m.n === picked) : shown.length === 1 ? shown[0] : null;
@@ -16,7 +16,7 @@ export default function BeamMarks({ top, marks = [], change, notice }) {
       onClick={() => (top ? setPicked(m.n) : change({ n: m.n, show: true }))}>{label(m)}</button>)}</div>
     {!marks.length && <small>The camera overlays cannot be read.</small>}
     {!top && marks.length > 0 && !mark && <p role="alert">Choose one beam mark. Clicking to move needs it.</p>}
-    {mark && <details>
+    {mark && staff && <details>
       <summary>Adjust {label(mark)}</summary>
       <label>Step (camera pixels) <input type="number" min="1" value={step} onChange={e => setStep(e.target.value)} /></label>
       <div className="mark-adjust">

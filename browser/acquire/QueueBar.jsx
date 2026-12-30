@@ -11,16 +11,17 @@ export function itemText(item) {
 
 // What runs, what waits, and how to start and stop it, on every page of Control. Always as high, so that nothing jumps.
 export default function QueueBar({ state, status, navigate }) {
-  const [busy, setBusy] = useState(false), [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false), [notice, setNotice] = useState(''), [asking, setAsking] = useState(false);
   if (!state?.queue_enabled) return null;
   const can = (action) => !busy && !state.errors?.queue && state.queue_actions?.includes(action);
-  async function send(action, question) {
+  async function send(action, question, shutter) {
+    setAsking(false);
     if (question && !window.confirm(question)) return;
     setBusy(true);
     setNotice('');
     try {
       const expected = action === 'start' ? state.queue_revision : 'any';
-      await request('queue-action', undefined, 'POST', { action, expected });
+      await request('queue-action', undefined, 'POST', { action, expected, ...(shutter ? { shutter } : {}) });
     } catch (err) {
       setNotice(err.message);
     } finally {
@@ -35,6 +36,9 @@ export default function QueueBar({ state, status, navigate }) {
   const dim = status && (!(status.ring_current > 1) ? 'There is no beam in the ring, so images taken now are empty.'
     : status.shutters?.photon === 'closed' ? 'The photon shutter is closed, so images taken now are empty. It opens on the Camera page.' : '');
   const dark = running?.data && !paused && dim;
+  // The suspenders watch the ring, not the photon shutter, so a queue that does not open it would measure nothing.
+  const first = (state.queue || []).findIndex((i) => i.data);
+  const unlit = first >= 0 && status?.shutters?.photon === 'closed' && !state.queue.slice(0, first).some((i) => i.name === 'shopen');
   const between = !running && ['executing_queue', 'starting_queue'].includes(state.manager);
   const active = running || between, waits = !active && state.count > 0, last = state.history?.find((i) => i.data);
   const beamOn = status?.shutters?.photon === 'open' && ' The photon shutter is open.';
@@ -44,8 +48,8 @@ export default function QueueBar({ state, status, navigate }) {
       {paused ? <button className="primary" disabled={!can('resume')} onClick={() => send('resume', dim && `Continue without beam?\n\n${dim}`)}>Continue</button>
         : active ? state.pause_pending ? <button disabled={!can('pause-immediate')} onClick={() => send('pause-immediate')}>Pause at once</button>
           : <button disabled={!can('pause-deferred')} onClick={() => send('pause-deferred')}>Pause</button>
-          : <button className={waits ? 'primary' : ''} disabled={!can('start')} onClick={() => send('start',
-            `Start the queue now?\n\n${more}${waiting[0] ? `\nFirst: ${itemText(waiting[0])}` : ''}\n\nNew data goes to ${status?.proposal || 'an unknown proposal'}.`)}>Start</button>}
+          : <button className={waits ? 'primary' : ''} disabled={!can('start')} onClick={() => (unlit ? setAsking(true) : send('start',
+            `Start the queue now?\n\n${more}${waiting[0] ? `\nFirst: ${itemText(waiting[0])}` : ''}\n\nNew data goes to ${status?.proposal || 'an unknown proposal'}.`))}>Start</button>}
       {state.stop_pending ? <button disabled={!can('cancel-stop')} onClick={() => send('cancel-stop')}>Carry on instead</button>
         : <button disabled={!can('stop-after')} onClick={() => send('stop-after')}>Stop after this</button>}
       <button className="risky" disabled={!can('stop-plan')} onClick={() => send('stop-plan',
@@ -59,6 +63,14 @@ export default function QueueBar({ state, status, navigate }) {
         {paused ? beamOn && <strong>{beamOn}</strong> : state.pause_pending ? <em>Pausing after this image…</em> : state.stop_pending && <em>The queue stops after this.</em>}
       </> : waits ? <><strong>{state.autostart ? 'Starting' : 'Not running'}</strong> <span className="queue-now">{more}{waiting[0] && ` · next ${itemText(waiting[0])}`}</span>{beamOn && <strong>{beamOn}</strong>}</>
         : <span>Nothing is running or waiting.{beamOn}{last && ` Last: ${itemText(last)}, ${last.outcome === 'completed' ? 'done' : `ended with “${last.outcome}”`}${last.finished ? ` at ${new Date(last.finished * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}${last.scan_ids?.length ? `, scan ${last.scan_ids[0]}` : ''}.`}</span>}
+    {asking && waits && <div className="shutter-question" role="alertdialog" aria-label="The photon shutter is closed">
+      <strong>The photon shutter is closed, and this queue does not open it.</strong>
+      <span>{more}, first {itemText(waiting[0])}. New data goes to {status?.proposal || 'an unknown proposal'}.</span>
+      <button className="primary" disabled={!can('start')} onClick={() => send('start', '', 'both')}>Open it, measure, close it at the end</button>
+      <button disabled={!can('start')} onClick={() => send('start', '', 'open')}>Open it and leave it open</button>
+      <button disabled={!can('start')} onClick={() => send('start')}>Start without beam</button>
+      <button onClick={() => setAsking(false)}>Do not start</button>
+    </div>}
     {(notice || dark) && <span role="alert">{notice || dark}</span>}
   </div>;
 }

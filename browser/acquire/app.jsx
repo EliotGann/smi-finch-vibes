@@ -5,7 +5,12 @@ import { useBookmarks } from './useBookmarks';
 import { Experiment } from './experiment';
 import BeamMarks from './BeamMarks';
 import Lighting from './Lighting';
-import QuickShot from './QuickShot';
+import QuickScan, { asNumbers, FIRST as QUICK } from './QuickScan';
+import SampleMarks from './SampleMarks';
+import PlacingBar from './PlacingBar';
+import { projectTop } from './scanGeometry';
+import { hasPosition, poseOf } from './sampleData';
+import { ImageTool, useSpots } from './spots';
 import { itemText } from './QueueBar';
 import { Environment, Shutter } from './panels';
 import ZoomView from './ZoomView';
@@ -120,13 +125,14 @@ function AxisPad({ stack, jogs, allowed, send }) {
   );
 }
 
-function TopView({ url, marks = [], point, click, hint, ready }) {
+function TopView({ url, marks = [], point, click, hint, ready, children }) {
   const [size, setSize] = useState([1, 1]);
   return <ZoomView camera="top" size={size}>
     <img className="camera" src={url} alt="Latest top-down camera frame" draggable={false} title={hint}
+      onMouseDown={e => e.shiftKey && e.preventDefault()}
       onClick={e => {
         const r = e.currentTarget.getBoundingClientRect(), { naturalWidth: width, naturalHeight: height } = e.currentTarget;
-        if (width) click({ width, height, scale: r.width / width, x: ((e.clientX - r.left) * width) / r.width, y: ((e.clientY - r.top) * height) / r.height });
+        if (width) click(e, { width, height, scale: r.width / width, x: ((e.clientX - r.left) * width) / r.width, y: ((e.clientY - r.top) * height) / r.height });
       }}
       onLoad={e => {
         const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
@@ -137,6 +143,7 @@ function TopView({ url, marks = [], point, click, hint, ready }) {
         <rect x={x - w / 2} y={y - h / 2} width={w} height={h} />
         {n !== 1 && <path d={`M${x - 12} ${y}h24M${x} ${y - 12}v24`} />}
       </g>)}
+      {children?.(size)}
       {point && <MoveMark point={point} size={size} ready={ready} />}
     </svg>
   </ZoomView>;
@@ -176,6 +183,8 @@ function Camera({ state, bookmarks, staff, placing }) {
   const [review, setReview] = useState(null);
   const [point, setPoint] = useState(null);
   const [receipt, setReceipt] = useState(null);
+  const [tool, setTool] = useState('move'), [scan, setScan] = useState(QUICK), [spot, setSpot] = useState(null), [quickNotice, setQuickNotice] = useState('');
+  const spots = useSpots({ request, state, bookmarks, placing, cancelMove: () => cancelPreview() });
   const previewVersion = useRef(0);
   const asked = useRef(null), again = useRef(false); // a second click may come before the answer to the first
   function cancelPreview() {
@@ -265,8 +274,45 @@ function Camera({ state, bookmarks, staff, placing }) {
       setMessage(err.message);
     }
   }
-  function topClick(p) {
-    if (picking) {
+  function changeScan(change) {
+    setScan(now => ({ ...now, ...change }));
+    setQuickNotice('');
+    // The next click in the picture is the centre as soon as that is what is asked for.
+    if ('where' in change) {
+      setSpot(null);
+      setTool(change.where === 'spot' ? 'scan' : tool === 'scan' ? 'move' : tool);
+      if (change.where === 'spot') setTopLarge(false);
+    }
+  }
+  async function pickCenter(p) {
+    try {
+      setSpot((await (await request('scan-center?' + new URLSearchParams({ x: p.x, y: p.y, width: p.width, height: p.height, stack: 'piezo' }))).json()).xy);
+      setQuickNotice('');
+    } catch (err) {
+      setQuickNotice(err.message);
+    }
+  }
+  async function runQuick(body) {
+    setQuickNotice(body.now ? '' : 'Adding…');
+    try {
+      const reply = await (await request('quick-scan', undefined, 'POST', body)).json();
+      if (body.now) setReceipt(reply);
+      else setQuickNotice(reply.message);
+    } catch (err) {
+      setQuickNotice(err.message);
+    }
+  }
+  const onStage = (bookmarks.samples || []).filter(s => s.holder_id === bookmarks.mounted);
+  const scanCenters = here => (scan.where === 'here' ? [here] : scan.where === 'spot' ? [spot]
+    : onStage.filter(s => hasPosition(s) && bookmarks.marked.some(m => m.id === s.id)).map(s => [poseOf(s).piezo_x, poseOf(s).piezo_y]));
+  const now = { ...scope?.pose, ...framePose }, topBeam = topScope?.overlays?.find(m => m.n === 4)?.center;
+  const topAt = pose => projectTop(topScope, topBeam, now, pose);
+  const topBlind = !topScope?.calibrated?.piezo ? 'Samples show here once staff calibrated this camera for the piezo.'
+    : topBeam && Number.isFinite(now.piezo_x) && !topAt({ piezo_x: 0, piezo_z: 0 }) ? 'Samples are not shown: the Huber turned (phi) since this camera was calibrated.' : '';
+  function topClick(e, p) {
+    if (!picking && (e.shiftKey || e.ctrlKey || tool === 'add')) {
+      if (e.detail < 2) spots.save(p, { x: e.clientX, y: e.clientY }, 'top');
+    } else if (picking) {
       const unit = previewStack === 'huber' ? 'mm' : 'µm';
       if (window.confirm(`Calibrate here? The ${previewStack} moves X and Z by up to ±${step} ${unit}, then returns. Check that nothing is in the way.`))
         calibrate({ ...p, stack: previewStack, step: +step });
@@ -341,22 +387,30 @@ function Camera({ state, bookmarks, staff, placing }) {
         : <Lighting key="on-axis" camera="On-axis" readback={state?.exposure_rbv} blocker={exposureBlocker(caps?.exposure)}
             send={value => send('exposure', value)} />}
       </div>
+      {spots.form}
+      {spots.notice && <p role="alert">{spots.notice}</p>}
       <div className="camera-page">
       <div className="camera-main">
+      {topLarge && <ImageTool tool={tool === 'scan' ? 'move' : tool} setTool={t => { cancelPreview(); setTool(t); }} />}
+      {topLarge && state?.bookmarks_enabled && <PlacingBar placing={placing} holder={bookmarks.holders?.find(h => h.id === bookmarks.mounted)?.name} direct={tool === 'add'} />}
       {topLarge && topScope?.calibrated?.[previewStack] && <MoveBar point={point} vertical="Z" ready={Boolean(review && canMove)} move={() => moveXY(review)} cancel={cancelPreview}
         problem={point?.move_note} hint="Click a spot in the picture to bring it into the beam." />}
       {topLarge && (topUrl ? <TopView url={topUrl} marks={topScope?.overlays} point={point}
-          click={topClick} hint={previewText} ready={Boolean(review && canMove)} />
+          click={topClick} hint={previewText} ready={Boolean(review && canMove)}>
+          {size => <SampleMarks samples={onStage} at={topAt} now={now} axis="y" size={size} target={placing.target?.id} mounted={bookmarks.mounted}
+            chosen={[bookmarks.selected?.id, ...bookmarks.marked.map(m => m.id)]} draft={spots.adding && (spots.adding.camera === 'top' || spots.adding.pose) ? spots.adding : null} />}
+        </TopView>
         : <p>{topError || 'Waiting for a top-down frame…'}</p>)}
       {topLarge && <TopTools {...{ staff, ready, picking, setPicking, step, setStep }} stack={previewStack} scope={topScope}
         stop={() => calibrate({ stop: true })} />}
+      {topLarge && (topBlind || onStage.some(hasPosition)) && <small>{topBlind || 'An arrow at a sample: it is above or below the present Y. A new sample gets the present Y.'}</small>}
       {topLarge && <small role="status">{message || previewText || (command && `${command.plan} ${command.value}: ${command.state} ${command.outcome || ''} ${command.message || ''}`)}</small>}
       <div hidden={topLarge}>
       <Microscope
         bookmarks={bookmarks}
-        {...{ state, scope, framePose, scopeError, request, url, error, point, preview, placing }}
+        {...{ state, scope, framePose, scopeError, url, error, point, preview, placing, spots, tool, setTool, scanCenters, pickCenter }}
+        scan={asNumbers(scan)}
         cancelMove={cancelPreview}
-        placeMark={center => changeMark({ n: scope.overlays.find(m => m.shown).n, center })}
         previewHint={previewText}
         motionStatus={<span role="status" title={command?.uid || undefined}>
           {message || (command && `${command.plan} ${command.device || ''} ${command.value}: ${command.state} ${command.outcome || ''} ${command.message || ''}`)}
@@ -378,10 +432,11 @@ function Camera({ state, bookmarks, staff, placing }) {
             : <span>{(topLarge ? error : topError) || 'Waiting for a frame…'}</span>}
           <span>{topLarge ? 'On-axis' : 'Top-down'} · click to enlarge</span>
         </button>
-        <QuickShot caps={caps} ready={ready} command={command} sample={bookmarks.selected}
-          take={body => post('shot', body)} />
+        <QuickScan scan={scan} set={changeScan} spot={spot} samples={onStage} marked={bookmarks.marked} setMarked={bookmarks.setMarked} caps={caps} ready={ready}
+          connected={state?.connected} closed={beamline?.shutters?.photon === 'closed'} command={command} notice={quickNotice} run={runQuick}
+          takeCameras={() => post('shot', { detectors: 'cameras' })} />
         <BeamMarks key={topLarge ? 'top' : 'on-axis'} top={topLarge} marks={(topLarge ? topScope : scope)?.overlays}
-          change={changeMark} notice={markNotice} />
+          change={changeMark} notice={markNotice} staff={staff} />
         <AxisPad stack={previewStack} jogs={caps?.jogs} allowed={allowed} send={send} />
         <AxisTargets stack={previewStack} jogs={caps?.jogs} pose={scope?.pose}
           allowed={allowed} move={send} />
@@ -432,7 +487,7 @@ export function Capabilities({ caps }) {
   );
 }
 
-export function Items({ title, items = [] }) {
+export function Items({ title, items = [], ids }) {
   return (
     <section>
       <h2>{title}</h2>
@@ -441,7 +496,7 @@ export function Items({ title, items = [] }) {
           {items.map((i) => (
             <li key={i.uid}>
               <strong>{itemText(i)}</strong> {i.outcome === 'completed' ? 'done' : i.outcome} {i.scan_ids?.length > 0 && `· scan ${i.scan_ids[0]}`}{i.finished > 0 && ` · ${new Date(i.finished * 1000).toLocaleTimeString()}`} {i.message}
-              <small>{i.uid}</small>
+              {ids && <small>{i.uid}</small>}
             </li>
           ))}
         </ol>

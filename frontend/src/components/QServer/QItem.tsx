@@ -3,6 +3,13 @@ import { getPlanColor } from './utils/qItemColorData';
 import { BaseQueueItem, QueueItem, HistoryItem, RunningQueueItem } from '@/api/qServer';
 import { ParameterInput } from './types/types';
 
+// The sample a plan measures, from its recipe or its metadata.
+function sampleOf(item: BaseQueueItem | QueueItem | HistoryItem | RunningQueueItem): string | undefined {
+    const { args, kwargs } = item as { args?: unknown[]; kwargs?: { md?: { sample_name?: unknown } } };
+    const name = (args?.[0] as { name?: unknown } | undefined)?.name ?? kwargs?.md?.sample_name;
+    return typeof name === 'string' ? name : undefined;
+}
+
 type QItemProps = {
     item: BaseQueueItem | QueueItem | HistoryItem | RunningQueueItem | null;
     label?: string;
@@ -75,6 +82,7 @@ export default function QItem({
                         </span>
 
                         <div className="text-xs ml-2 flex-grow overflow-hidden">
+                            {sampleOf(item) && <p className="font-semibold">{sampleOf(item)}</p>}
                             {historyItem?.kwargs?.md ? (
                                 <>
                                     {Object.entries(historyItem.kwargs.md).map(([key, value]) => {
@@ -133,6 +141,7 @@ export default function QItem({
                             {currentItem.name}
                         </p>
                         <div className="text-xs ml-2 flex-grow overflow-hidden">
+                            {sampleOf(item) && <p className="font-semibold">{sampleOf(item)}</p>}
                             {currentItem?.kwargs?.md ? (
                                 <>
                                     {Object.entries(currentItem.kwargs.md).map(([key, value]) => {

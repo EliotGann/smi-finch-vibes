@@ -1,0 +1,78 @@
+import React, { useState } from 'react';
+import { openRun } from '../windows';
+import { details, hasPosition, poseOf } from './sampleData';
+
+const KINDS = { image: 'One image', line_x: 'Line in X', line_y: 'Line in Y', grid: 'Grid' };
+export const FIRST = { kind: 'image', q: 'both', where: 'here', name: '', width: '100', height: '100', nx: '5', ny: '5' };
+
+// The scan as numbers, for the picture and the server.
+export const asNumbers = (s) => ({ ...s, width: +s.width, height: +s.height, nx: +s.nx, ny: +s.ny });
+
+function Outcome({ command }) {
+  if (!['count', 'camera_snapshot', 'scan', 'rel_scan', 'grid_scan', 'rel_grid_scan'].includes(command?.plan)) return null;
+  const text = command.state === 'finished' ? (command.outcome === 'completed' ? 'Done.' : `Did not work: ${command.message || command.outcome}`)
+    : ['accepted', 'sending'].includes(command.state) ? 'Measuring…' : `${command.state} ${command.message || ''}`;
+  return <p role="status">{text} {command.run_uids?.map((uid) => <button key={uid} onClick={() => openRun(uid)}>Open in Analysis</button>)}</p>;
+}
+
+// Images, lines and grids around the present position, a clicked spot or listed samples. An image here is the same run
+// as the %snaps, %snapw and %snapsw console commands.
+export default function QuickScan({ scan, set, spot, samples, marked, setMarked, caps, ready, connected, closed, command, takeCameras, run, notice }) {
+  const [busy, setBusy] = useState(false);
+  const { kind, q, where, name } = scan, line = kind.startsWith('line');
+  const placed = samples.filter(hasPosition), chosen = placed.filter((s) => marked.some((m) => m.id === s.id));
+  const points = kind === 'grid' ? scan.nx * scan.ny : kind === 'image' ? 1 : +scan.nx;
+  const has = (plan) => caps?.plans.includes(plan);
+  const wrong = !connected ? 'Waiting for the queue connection.' : where !== 'samples' && !name.trim() && kind !== 'image' ? 'Give the scan a name.'
+    : where === 'samples' && !chosen.length ? 'Choose samples.' : where === 'spot' && !spot ? 'Click the centre in the picture.'
+      : kind !== 'image' && !(+scan.width > 0 && Number.isInteger(+scan.nx) && scan.nx >= 2) ? 'Enter a length above 0 and at least 2 points.'
+        : kind === 'grid' && !(+scan.height > 0 && Number.isInteger(+scan.ny) && scan.ny >= 2) ? 'Enter a height above 0 and at least 2 points.'
+          : points > 1000 ? `${points} points are too many. Use at most 1000.` : '';
+  const canNow = where === 'here' || (where === 'spot' && kind !== 'image');
+  const asPlace = (s) => ({ id: s.id, holder_id: s.holder_id, updated: s.updated, name: s.name, project: s.md?.project_name || '', metadata: details(s) });
+  const tag = where === 'samples' ? null : samples.find((s) => s.name === name.trim());
+  async function send(now) {
+    if (now && closed && !window.confirm('The photon shutter is closed, so the detectors see no beam. Measure anyway?')) return;
+    setBusy(true);
+    await run({ now, scan: { ...asNumbers(scan), name: name.trim() || (where === 'samples' ? '' : 'snapshot'), spot: where === 'spot' ? spot : null,
+      tag: tag ? asPlace(tag) : null,
+      samples: where === 'samples' ? chosen.map((s) => ({ ...asPlace(s), at: [poseOf(s).piezo_x, poseOf(s).piezo_y] })) : [] } });
+    setBusy(false);
+  }
+  const field = (key, label, unit, more) => <label>{label} <input type="number" step="any" min="0" value={scan[key]} aria-label={`${label}${unit ? ` (${unit})` : ''}`}
+    onChange={(e) => set({ [key]: e.target.value })} {...more} />{unit && ` ${unit}`}</label>;
+  return <section className="quick-scan" aria-label="Quick scan">
+    <h3>Quick scan</h3>
+    <div className="choices" role="group" aria-label="Kind of scan">{Object.entries(KINDS).map(([k, text]) =>
+      <button key={k} type="button" aria-pressed={kind === k} onClick={() => set({ kind: k })}>{text}</button>)}</div>
+    <label>Where <select aria-label="Where to scan" value={where} onChange={(e) => set({ where: e.target.value })}>
+      <option value="here">{kind === 'image' ? 'here, where the stage is' : 'around here, then back'}</option>
+      <option value="spot">{kind === 'image' ? 'at a spot I click' : 'around a spot I click'}</option>
+      <option value="samples">{kind === 'image' ? 'at samples' : 'around samples'}</option></select></label>
+    {where === 'spot' && <small>{spot ? 'Centre chosen. Click again to change it.' : 'Now click the centre in the picture.'}</small>}
+    {where === 'samples' && <>
+      <div className="quick-samples">{placed.map((s) => <label key={s.id}><input type="checkbox" checked={chosen.includes(s)}
+        onChange={(e) => setMarked(e.target.checked ? [...marked, s] : marked.filter((m) => m.id !== s.id))} /> {s.name}</label>)}
+        {!placed.length && <small>No sample of the holder on the stage has a position yet.</small>}</div>
+      {placed.length > 1 && <button type="button" onClick={() => setMarked(chosen.length === placed.length ? [] : placed)}>{chosen.length === placed.length ? 'Choose none' : `Choose all ${placed.length}`}</button>}
+    </>}
+    {where !== 'samples' && <label>Name <input aria-label="Name of the quick scan" value={name} maxLength={128} placeholder={kind === 'image' ? 'snapshot' : ''} onChange={(e) => set({ name: e.target.value })} list="quick-names" />
+      <datalist id="quick-names">{samples.map((s) => <option key={s.id} value={s.name} />)}</datalist></label>}
+    {tag && <small>Recorded as the listed sample {tag.name}.</small>}
+    {line && <div className="sizes">{field('width', 'Length', 'µm')}{field('nx', 'Points', '', { step: 1, min: 2 })}</div>}
+    {kind === 'grid' && <><div className="sizes">{field('width', 'Width X', 'µm')}{field('nx', 'Points X', '', { step: 1, min: 2 })}</div>
+      <div className="sizes">{field('height', 'Height Y', 'µm')}{field('ny', 'Points Y', '', { step: 1, min: 2 })}</div></>}
+    <div className="choices" role="group" aria-label="Detectors">{[['saxs', 'SAXS'], ['waxs', 'WAXS'], ['both', 'Both']].map(([k, text]) =>
+      <button key={k} type="button" aria-pressed={q === k} onClick={() => set({ q: k })}>{text}</button>)}</div>
+    <div className="actions">
+      {canNow && <button type="button" className="primary" disabled={busy || !ready || !!wrong || !has(kind === 'image' ? 'count' : where === 'here' ? (kind === 'grid' ? 'rel_grid_scan' : 'rel_scan') : kind === 'grid' ? 'grid_scan' : 'scan')}
+        onClick={() => send(true)}>Measure now</button>}
+      <button type="button" className={canNow ? '' : 'primary'} disabled={busy || !!wrong} onClick={() => send(false)}>Add to the queue{where === 'samples' && chosen.length > 1 ? ` (${chosen.length} scans)` : ''}</button>
+      <button type="button" disabled={!ready || !has('camera_snapshot')} title="Saves both camera pictures as a run" onClick={takeCameras}>Save camera pictures</button>
+    </div>
+    {wrong && <small role="status">{wrong}</small>}
+    <small>{points > 1 && `${points} images. `}Uses the present exposure time and does not open the shutter.{where === 'spot' && kind !== 'image' && ' “Measure now” leaves the stage at the last point.'}</small>
+    {notice && <p role="status">{notice}</p>}
+    <Outcome command={command} />
+  </section>;
+}

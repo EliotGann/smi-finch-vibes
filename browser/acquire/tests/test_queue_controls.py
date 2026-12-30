@@ -139,3 +139,27 @@ def test_stop_works_on_whatever_runs_now():
     status.update(manager_state="idle", re_state="idle", running_item_uid=None, items_in_queue=1)
     with pytest.raises(Refused):  # starting still needs the queue that was shown
         asyncio.run(go("start", "any"))
+
+
+def test_starting_can_open_and_close_the_shutter():
+    from types import SimpleNamespace
+    from acquire.queue_controls import QueueControls
+
+    status = dict(worker_environment_exists=True, manager_state="idle", re_state="idle", worker_environment_state="idle", items_in_queue=1, plan_queue_uid="q")
+    sent = []
+
+    async def post(path, body):
+        sent.append((path, (body.get("item") or {}).get("name"), body.get("pos")))
+
+    async def go(shutter, action="start"):
+        sent.clear()
+        await QueueControls(AsyncMock(return_value=status), post, SimpleNamespace(lock=asyncio.Lock(), pending=None)).run(action, "q", shutter)
+        return sent
+
+    start = ("queue/start", None, None)
+    assert asyncio.run(go(None)) == [start]
+    assert asyncio.run(go("open")) == [("queue/item/add", "shopen", "front"), start]
+    assert asyncio.run(go("both")) == [("queue/item/add", "shopen", "front"), ("queue/item/add", "shclose", "back"), start]
+    for bad in (("maybe", "start"), ("open", "resume")):
+        with pytest.raises(Refused):
+            asyncio.run(go(*bad))

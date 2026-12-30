@@ -317,7 +317,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             def in_queue(script):
                 return js('const doc=document.querySelector("iframe")?.contentDocument;' + script)
 
-            until(lambda: in_queue('return [...doc?.querySelectorAll("[role=tab]") || []].map(b=>b.textContent).join()') == 'Queue,RunEngine,History')
+            until(lambda: in_queue('return doc?.querySelector("[role=tablist]")?.offsetHeight === 0 && doc.body.innerText.includes("Messages while measuring");'))  # one panel, no tabs
             assert in_queue('return ![...doc.querySelectorAll("button")].some(b=>b.textContent==="Close worker environment");')
             js('document.querySelector(".staff-switch").click()')
             firefox('AcceptAlert', {})
@@ -327,14 +327,14 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
                 return frame.getBoundingClientRect().bottom <= innerHeight+1 &&
                     main.getBoundingClientRect().bottom <= frame.clientHeight+1 &&
                     main.getBoundingClientRect().right <= frame.clientWidth+1;''')
-            assert in_queue('return [...doc.querySelectorAll("[role=tab]")].map(b=>b.textContent)') == ['Add Item', 'Queue', 'RunEngine', 'History', 'Settings']
+            assert in_queue('return [...doc.querySelectorAll("[role=tab]")].map(b=>b.textContent)') == ['Add Item', 'RunEngine', 'Settings']
             in_queue('doc.querySelector(".queue-intro a").click()')
             click('Custom scan')
             until(lambda: contains('Interactive scan builder'))
             assert not contains('Advanced plan editor')
             click('Open Queue → Add Item')
             until(lambda: in_queue('return doc?.querySelector("[role=tab][aria-selected=true]")?.textContent === "Add Item";'))
-            for block, detail in [('Queue', 'Pending queue'), ('History', 'Recent history'), ('Run Engine', 'Running item: none')]:
+            for block, detail in [('Queue', 'Waiting'), ('History', 'Waiting'), ('Run Engine', 'Running item: none')]:
                 in_queue(f'[...doc.querySelectorAll("aside button")].find(b=>b.textContent==="{block}").click();')
                 until(lambda: in_queue(f'return doc.querySelector("[role=tabpanel]:not([hidden])").innerText.includes("{detail}");'))
             assert in_queue('return doc.body.innerText.includes("Monitoring only.");')
@@ -465,7 +465,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             assert recipe['axes'][1]['values'] == pytest.approx([0, 22.974792, 45.949584, 65])
             environment_open = True
             click('Camera')
-            until(lambda: contains('Queue: Ready') and contains('12.5×') and contains('Film XY'))
+            until(lambda: contains('Move to a spot') and contains('12.5×') and contains('Film XY'))
             until(lambda: js('return !!document.querySelector(".scope-frame img")?.naturalWidth'))
             def tap(offset=2):
                 js('''const img=document.querySelector('.scope-frame img'), r=img.getBoundingClientRect();
@@ -477,6 +477,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             tap(5)
             until(lambda: js('return document.querySelector(".move-mark circle")?.getAttribute("cx")') not in (None, first_x))
             assert not immediate_items
+            until(lambda: js('return document.querySelector(".move-bar .primary")?.disabled === false'))
             tap(5)
             until(lambda: immediate_items and immediate_items[-1]['name']=='move_piezo_xy')
             until(lambda: contains('finished completed'))
@@ -509,16 +510,14 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             until(lambda: immediate_items[-1]['name'] == 'move_huber_xy')
             assert immediate_items[-1]['args'][:2] == [1., 2.]
             until(lambda: contains('move_huber_xy') and js('return !document.querySelector(".axis-pair button").disabled'))
-            def confirm_queue(prefix):
-                selector='[...document.querySelectorAll(".microscope button")].find(b=>b.textContent.startsWith(arguments[0]))'
-                until(lambda:js(f'return {selector}?.disabled===false',prefix))
-                js(f'{selector}.click()',prefix)
-                assert 'shared queue' in firefox('GetAlertText', {})['value']
-                firefox('AcceptAlert', {})
-            for mode,plan in [('Line X','scan'),('Grid','grid_scan'),('Sample points','count')]:
-                js('const s=document.querySelector(".microscope select");s.value=arguments[0];s.dispatchEvent(new Event("change",{bubbles:true}));',mode)
-                until(lambda: js('return !!document.querySelector(".scan-footprint polygon")'))
-                confirm_queue('Queue '+{'Grid':'grid','Line X':'line','Sample points':'sample counts'}[mode])
+            # Quick scans around the listed sample, drawn on the picture, go to the queue with a visit to it first.
+            where = '''const s=document.querySelector('[aria-label="Where to scan"]');s.value=arguments[0];s.dispatchEvent(new Event("change",{bubbles:true}));'''
+            js(where, 'samples')
+            for kind,plan in [('Line in X','scan'),('Grid','grid_scan'),('One image','count')]:
+                click(kind)
+                if kind != 'One image':
+                    until(lambda: js('return !!document.querySelector(".scan-footprint polygon")'))
+                click('Add to the queue')
                 until(lambda:queued_items[-1]['name']==plan)
                 assert queued_items[-2]['name']=='load_sample' and queued_items[-1]['kwargs']['md']=={'sample_name':'Film XY','sample_id':'s','holder_id':'h','sample_metadata':{'notes':'annealed film'}}
             click('Experiment')

@@ -304,7 +304,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
                 setTimeout(() => img.dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1,
                     clientX: r.left + r.width / 2, clientY: r.top + r.height / 2})));"""
             assert not js("return [...document.querySelectorAll('button')].some(b => b.textContent.startsWith('Calibrate'))")
-            press("Staff tools", "Show staff tools")
+            press("Staff tools", "really beamline staff")
             press("Calibrate piezo")
             until(lambda: shows("Click a corner"))
             js(click)
@@ -387,9 +387,12 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             until(lambda: js(centre) == "480")
             press("Mark 2")
             until(lambda: js(centre) == "330")
+            assert not js("return !!document.querySelector('[aria-label=\"Beam mark right\"]')")  # staff change marks
+            press("Staff tools", "really beamline staff")
             press("Beam mark right")
             until(lambda: js(centre) == "335")
             assert beamline.pvs["side:Over1:2:PositionX_RBV"] == 305
+            press("Hide staff tools")
 
             # Zoomed in, a click still means the pixel under the pointer, and a drag is not a click.
             for _ in range(4):
@@ -447,6 +450,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             assert beamline.posted[-1] == "shutter_open_now"
             beamline.running = True
             until(lambda: js("return !!document.querySelector('.queue-bar.running')"))  # the queue bar has seen it
+            threading.Event().wait(1.5)  # and the page, which asks on its own
             press("Close shutter")
             until(lambda: shows("After this step, and pause the scan"))
             assert beamline.posted[-1] == "shutter_open_now"
@@ -467,13 +471,10 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
 
             # Users see the queue without the staff tools, and can stop a scan.
             press("Queue")
-            tabs = "return [...doc.querySelectorAll('[role=tab]')].map(t => t.textContent).join()"
-            until(lambda: in_queue(tabs) == "Queue,RunEngine,History")
+            until(lambda: in_queue("return doc.body?.innerText.includes('Messages while measuring')"))
             assert not in_queue("return doc.body.innerText.includes('Close worker environment')")
             beamline.running = True
-            in_queue("[...doc.querySelectorAll('[role=tab]')][1].click()")
-            stop = "[...doc.querySelectorAll('button')].find(b => b.textContent === 'Stop scan, keep data')"
-            until(lambda: in_queue(f"return {stop} && !{stop}.disabled"))
+            until(lambda: js("return [...document.querySelectorAll('.queue-bar button')].some(b => b.textContent === 'Stop now…' && !b.disabled)"))
             shot("scan-running")
             beamline.running = False
 
@@ -524,7 +525,8 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
 
             # A quick shot, recorded as the chosen sample, opens from where it was taken.
             firefox("SwitchToWindow", {"handle": control})
-            press("Quick shot Both")
+            press("Both")
+            press("Measure now")
             until(lambda: beamline.sent[-1]["name"] == "count")
             assert beamline.sent[-1]["args"] == [["pil2M", "pil900KW"]]
             assert beamline.sent[-1]["kwargs"] == {"num": 1, "md": {"sample_name": "snapshot"}}

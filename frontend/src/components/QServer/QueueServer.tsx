@@ -29,9 +29,9 @@ export type QueueServerProps = {
     onOpenRun?: (uid: string) => void;
     detailTabs?: {
         addItemIntro: React.ReactNode;
-        queue: React.ReactElement;
+        queue?: React.ReactElement;
         runEngine: React.ReactElement;
-        history: React.ReactElement;
+        history?: React.ReactElement;
         settingsFooter?: React.ReactNode;
     };
 };
@@ -51,7 +51,8 @@ export default function QueueServer({
     const [isItemDeleteButtonVisible, setIsItemDeleteButtonVisible] = useState(true);
     const [copiedPlan, setCopiedPlan] = useState<CopiedPlan | null>(null);
     const [selectedTab, setActiveTab] = useState(0);
-    const activeTab = hiddenPanels.includes(panelNames[selectedTab]) ? 1 : selectedTab;
+    // A panel that is not offered gives way to the run engine's, which also lists the queue.
+    const activeTab = hiddenPanels.includes(panelNames[selectedTab]) ? (detailTabs ? 2 : 1) : selectedTab;
     const [isSidepanelExpanded, setIsSidepanelExpanded] = useState(false);
     const [minimizeAllWidgets, setMinimizeAllWidgets] = useState(false);
 
@@ -213,7 +214,7 @@ export default function QueueServer({
                         isGlobalMetadataChecked={isGlobalMetadataChecked}
                         globalMetadata={globalMetadata}
                     />
-                    {detailTabs?.queue}
+                    {detailTabs && (detailTabs.queue ?? <div />)}
                     {detailTabs?.runEngine ?? consoleWidget ?? (
                         <QSConsole
                             title="Console Output"
@@ -223,7 +224,7 @@ export default function QueueServer({
                             processConsoleMessage={processConsoleMessage}
                         />
                     )}
-                    {detailTabs?.history}
+                    {detailTabs && (detailTabs.history ?? <div />)}
                     <SettingsContainer
                         footer={detailTabs?.settingsFooter}
                         title="Settings"

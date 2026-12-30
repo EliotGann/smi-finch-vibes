@@ -21,7 +21,7 @@ export default function MainPanel({
             .filter((i) => !tabs.hidden?.includes(tabs.labels?.[i] ?? ''));
         return (
             <div className="queue-tabs">
-                <div role="tablist" aria-label="QueueServer panels">
+                <div role="tablist" aria-label="QueueServer panels" hidden={shown.length < 2}>
                     {panels.map((panel, i) => shown.includes(i) && (
                         <button key={i} id={`${id}-tab-${i}`} role="tab"
                             aria-controls={`${id}-panel-${i}`} aria-selected={tabs.active === i}

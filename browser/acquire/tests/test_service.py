@@ -73,34 +73,3 @@ def test_protected_acquire_routes_send_named_plans_and_require_review():
         )
         assert client.post("/api/acquire/click-move", json=move, headers=headers).status_code == 409
         assert send.await_count == 2
-
-
-def test_sample_batch_checks_cap_and_queue_mode_before_adding():
-    app = application("offline")
-    backend = Mock()
-    backend.read = AsyncMock(return_value={"plan_queue_mode": {"ignore_failures": True}})
-    service = Acquisition(backend, {"bookmarks": True, "bookmark_goto_max_um": 5.0})
-    service.bookmarks = SampleBook(MemoryRedis())
-    service.add_batch = AsyncMock(return_value={"success": True})
-    app.state.acquisition = service
-    items = [
-        dict(name="load_sample", item_type="plan", args=["h", "s", 1.0, 5.0]),
-        dict(name="count", item_type="plan", args=[["pil2M"]], kwargs={"num": 1}),
-    ]
-    with TestClient(app) as client:
-
-        def submit():
-            return client.post(
-                "/api/acquire/queue-samples",
-                headers={"Authorization": "Bearer offline"},
-                json={"items": items},
-            )
-
-        assert submit().status_code == 409
-        backend.read.return_value = {"plan_queue_mode": {"ignore_failures": False}}
-        items[0]["args"][3] = 100.0
-        assert submit().status_code == 409
-        service.add_batch.assert_not_awaited()
-        items[0]["args"][3] = 5.0
-        assert submit().status_code == 200
-        service.add_batch.assert_awaited_once_with({"items": items, "pos": "back"})

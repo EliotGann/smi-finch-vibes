@@ -161,19 +161,19 @@ function Controls() {
   const known = typeof enabled === 'boolean';
   const unavailable = snapshotError || snapshot?.errors.status || 'Waiting for QueueServer status…';
   const queueDetails = snapshot?.connected ? <>
-    <h2>Queue status</h2>
-    <dl className="queue-status-grid">
+    {staff && <dl className="queue-status-grid">
       {Object.entries({ Manager: snapshot.manager, Worker: snapshot.environment,
         RunEngine: snapshot.re, Pending: snapshot.count, Autostart: known ? (enabled ? 'On' : 'Off') : null,
         'Stop after current': snapshot.stop_pending == null ? null : snapshot.stop_pending ? 'Requested' : 'No',
         'On plan failure': snapshot.ignore_failures == null ? null : snapshot.ignore_failures ? 'Continue' : 'Stop',
       }).map(([label, value]) => <React.Fragment key={label}><dt>{label}</dt><dd>{value ?? '—'}</dd></React.Fragment>)}
-    </dl>
-    {snapshot.errors.queue ? <p>Pending queue unavailable: {snapshot.errors.queue}</p> : <Items title="Pending queue" items={snapshot.queue} />}
+    </dl>}
+    {snapshot.errors.queue ? <p>Pending queue unavailable: {snapshot.errors.queue}</p> : <Items title="Waiting" items={snapshot.queue} ids={staff} />}
   </> : <p>{unavailable}</p>;
   return <>
     <header className="queue-toolbar">
-      <p>Live: {workstation_target} · Manager: {manager_state} · Worker: {worker_environment_state}</p>
+      {staff ? <p>Live: {workstation_target} · Manager: {manager_state} · Worker: {worker_environment_state}</p>
+        : <p>Click a finished scan on the left for its details, or to open it in Analysis.</p>}
       {!staff && exists === false && <p role="alert">The worker is closed, so nothing can run. Ask beamline staff to open it.</p>}
       {staff && <><button type="button" role="switch" aria-label="Queue autostart" aria-checked={enabled === true}
         disabled={!known || autostart.isPending || status.data.lock?.environment}
@@ -197,7 +197,7 @@ function Controls() {
       {notice && <p role="status">{notice}</p>}
     </header>
     <QueueServer className="queue-layout" autoOpenEnvironment={false}
-      hiddenPanels={staff ? [] : ['Add Item', 'Settings']}
+      hiddenPanels={staff ? ['Queue', 'History'] : ['Add Item', 'Queue', 'History', 'Settings']}
       onOpenRun={window.parent === window ? undefined
         : uid => window.parent.postMessage({ type: 'finch:open-run', uid }, window.location.origin)}
       detailTabs={{
@@ -207,13 +207,11 @@ function Controls() {
           event.preventDefault();
           window.parent.postMessage('finch:open-experiment', window.location.origin);
         }}>Open the Experiment scan builder</a></p>,
-      queue: <div className="queue-details">{queueDetails}</div>,
       runEngine: <div className="engine-console">
-        <div className="queue-details">{snapshot?.connected ? <QueuePanel state={snapshot} staff={staff} /> : <p>{unavailable}</p>}</div>
-        <h2>Console output</h2><ConsoleTail />
+        {staff && <div className="queue-details">{snapshot?.connected ? <QueuePanel state={snapshot} staff={staff} /> : <p>{unavailable}</p>}</div>}
+        <div className="queue-details">{queueDetails}</div>
+        <h2>Messages while measuring</h2><ConsoleTail />
       </div>,
-      history: <div className="queue-details">{!snapshot?.connected ? <p>{unavailable}</p> : snapshot.errors.history
-        ? <p>Recent history unavailable: {snapshot.errors.history}</p> : <Items title="Recent history" items={snapshot.history} />}</div>,
       settingsFooter: <div className="queue-details"><Capabilities caps={snapshot?.capabilities} /></div>,
     }} />
   </>;

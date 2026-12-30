@@ -106,7 +106,15 @@ opening a scan opens one.
 - **Proposals of the login** are listed above it. Click one for its PI, team, type, SAFs, cycles and data folder from
   the facility API; **Use** makes it the active one (`proposal_swap`). The API does not
   say whether a SAF is posted, so Finch only reminds people to check with staff.
-- **Quick shot** runs the same `count` as `%snaps`, `%snapw` and `%snapsw`, at once, and links to the run.
+- **Quick scan** (`acquire/QuickScan.jsx`, `planner.quick`): one image, a line or a grid with the present exposure, around
+  the present position, a clicked spot or chosen samples, drawn in the picture. At once when it is alone and nothing
+  runs, or through the queue. Around the present position it is relative, so the stage returns. An image here is the
+  same run as `%snaps`, `%snapw` and `%snapsw`.
+- **Samples on both cameras** (`acquire/SampleMarks.jsx`): the on-axis camera shows X and Y, the one from above X and Z, once
+  calibrated for the piezo. An arrow says that the sample is above or below the present position in the third axis.
+  Either camera moves to a clicked spot or saves it as a sample; the third axis is then the present one.
+- **Starting a queue with the photon shutter closed** asks first, since the suspenders do not watch it, and can add
+  opening it before and closing it after.
 - **Lighting** belongs to the large camera. The top-down one needs the worker device `oav2_acquire_time`.
 - The **top-down camera** shows the beam path (ROI1) and beam centre (ROI4). Clicks move X and Z once it
   is calibrated: with **Staff tools** on, choose a stack, press **Calibrate**, and click a corner or

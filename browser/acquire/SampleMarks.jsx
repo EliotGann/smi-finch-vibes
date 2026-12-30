@@ -1,20 +1,34 @@
 import React from 'react';
 import { hasPosition, poseOf } from './sampleData';
-import { project } from './scanGeometry';
+import { depth } from './scanGeometry';
 
-// Drawn at the stage position of the frame on screen, so each mark stays on its sample as the image moves.
-export default function SampleMarks({ samples, scope, size: [w, h], target, chosen, mounted, draft }) {
+const NEAR = 20; // µm: closer than this is in the plane of the beam
+export const far = (um) => (Math.abs(um) >= 1000 ? `${(Math.abs(um) / 1000).toFixed(1)} mm` : `${Math.abs(um).toFixed(0)} µm`);
+
+// Up when the stage has to go up in that axis to bring the sample to the beam. Longer for farther, from 20 µm to 10 mm.
+function Arrow({ um }) {
+  if (um == null || Math.abs(um) < NEAR) return null;
+  const length = 8 + 7 * Math.min(2.7, Math.log10(Math.abs(um) / NEAR)), up = um > 0 ? -1 : 1;
+  const px = (n) => `calc(${n}px * var(--px))`;
+  return <g className="depth" style={{ transform: `translate(${px(-14)}, 0px)` }}>
+    <g style={{ transform: 'scale(var(--px))' }}><path d={`M0 ${(-up * length) / 2}V${(up * length) / 2}m-4 ${-up * 5}l4 ${up * 5}l4 ${-up * 5}`} /></g>
+  </g>;
+}
+
+// Drawn at the stage position of the frame on screen, so each mark stays on its sample as the image moves. `at` turns a
+// stage position into pixels of this camera; `axis` is the one it cannot show: Z on axis, Y from above.
+export default function SampleMarks({ samples, at, now, axis, size: [w, h], target, chosen, mounted, draft }) {
   const near = ([x, y]) => x > -w * 0.1 && x < w * 1.1 && y > -h * 0.1 && y < h * 1.1;
-  const at = (pose) => project(scope, [pose.piezo_x, pose.piezo_y], [pose.stage_x, pose.stage_y]);
   return <>
     {samples.filter(hasPosition).map((s) => {
       const pose = poseOf(s), p = at(pose);
       if (!p || !near(p)) return null;
-      const picked = chosen.includes(s.id), dz = pose.piezo_z - scope.pose.piezo_z;
+      const picked = chosen.includes(s.id), um = depth(now, pose, axis);
       return <g key={s.id} transform={`translate(${p})`}
         className={`sample-mark ${picked ? 'picked' : ''} ${s.id === target ? 'target' : ''} ${s.holder_id === mounted ? '' : 'away'}`}>
         <circle className="spot" />
-        <text dx=".7em" dy=".35em">{s.name}{picked && Math.abs(dz) > 1 ? ` · ΔZ ${dz.toFixed(0)} µm` : ''}</text>
+        <Arrow um={um} />
+        <text dx=".7em" dy=".35em">{s.name}{picked && um != null && Math.abs(um) >= NEAR ? ` · ${axis.toUpperCase()} ${um > 0 ? '+' : '−'}${far(um)}` : ''}</text>
       </g>;
     })}
     {draft && (() => {

@@ -19,7 +19,7 @@ from tornado.httpclient import HTTPClientError
 
 from . import overlays, planner
 from .beamline_status import StatusStore, beamline_status, login_records
-from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, check_setpoint, pose_key
+from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, check_setpoint, idle_blocker, pose_key
 from .login import Login
 from .proposals import ProposalAccess
 from .queue_controls import QueueControls
@@ -313,16 +313,19 @@ class Acquisition:
         return await asyncio.to_thread(book.edit, body, proposal)
 
     async def pose_at(self, params):
-        """The stage positions that put a clicked spot at the beam, or the present ones without a click."""
-        camera = self.get_camera()
+        """The stage positions that put a clicked spot at the beam, or the present ones without a click.
+
+        The on-axis picture gives X and Y, the one from above X and Z. The third is where the stage is now.
+        """
+        camera, top = self.get_camera(), params.get("camera") == "top"
         before = await asyncio.to_thread(read_pose, camera)
-        shift = [0, 0]
+        shift = dict.fromkeys(("piezo_x", "piezo_y", "piezo_z"), 0)
         if "x" in params:
-            click = await asyncio.to_thread(camera.preview, "piezo", float(params["x"]), float(params["y"]),
+            click = await asyncio.to_thread((self.get_top() if top else camera).preview, "piezo", float(params["x"]), float(params["y"]),
                                             int(params["width"]), int(params["height"]))
             if click["units"] not in ("µm", "μm", "um"):
                 raise ValueError("Saving samples requires the piezo calibration in micrometres")
-            shift = [click["dx"], click["dy"]]
+            shift.update({"piezo_x": click["dx"], "piezo_z" if top else "piezo_y": click["dy"]})
         else:
             await asyncio.sleep(0.05)
         pose = await asyncio.to_thread(read_pose, camera)
@@ -332,8 +335,7 @@ class Acquisition:
             raise ValueError("The stage is still moving. Click again when it stops")
         fields = ("piezo_x", "piezo_y", "piezo_z", "piezo_th", "piezo_chi",
                   *("stage_" + axis for axis in ("x", "y", "z", "theta", "chi", "phi")))
-        pose = {k: pose.get(k) for k in fields}
-        return dict(pose, piezo_x=pose["piezo_x"] + shift[0], piezo_y=pose["piezo_y"] + shift[1])
+        return {k: pose.get(k) if k not in shift else pose[k] + shift[k] for k in fields}
 
     async def get(self, resource, params):
         backend, ctrl = self.backend, self.backend.controls
@@ -500,52 +502,51 @@ class Acquisition:
         waiting = "They start by themselves." if status.get("queue_autostart_enabled") else "Now press Start in the queue bar at the top."
         return dict(message=f"Added {runs} {'scan' if runs == 1 else 'scans'}. {waiting}")
 
+    async def quick_scan(self, body):
+        """Run one quick scan at once when nothing else runs, or add quick scans to the queue."""
+        draft, now, ctrl = planner.Quick.model_validate(body["scan"]), body.get("now") is True, self.backend.controls
+        cap, proposals, home = self.options.get("bookmark_goto_max_um"), {}, None
+        if draft.where == "samples":
+            if now:
+                raise Refused("Scans of listed samples go through the queue")
+            if not (self.options.get("bookmarks") and cap):
+                raise Refused("Going to samples was not enabled at launch")
+            proposals, _ = await self.check_proposals([s.id for s in draft.samples])
+        elif draft.where == "spot" and not now:
+            home = await asyncio.to_thread(self.get_camera().read_xy)
+        if draft.tag:  # its data would go to the active proposal
+            await self.check_proposals([draft.tag.id], switching=False)
+        items = planner.quick(draft, cap, proposals, home, now)
+        missing = {i["name"] for i in items} - set((await ctrl.discover())["plans"])
+        if missing:
+            raise Refused(f"The worker does not offer {', '.join(sorted(missing))}")
+        if now:
+            if len(items) != 1:
+                raise Refused("An image at another spot goes through the queue")
+            blocker = idle_blocker(await self.backend.read("status"))
+            if blocker:
+                raise Refused(blocker)
+            return dict(await ctrl.submit_named(items[0]["name"], items[0]["args"], kwargs=items[0]["kwargs"], value=draft.name or draft.kind))
+        status = await self.backend.read("status")
+        if len(items) > 1 and (status.get("plan_queue_mode") or {}).get("ignore_failures") is not False:
+            raise Refused("The queue must stop when a scan fails. Ask staff to change its mode")
+        if self.add_batch is None:
+            raise Refused("Adding to the queue was not enabled at launch")
+        await self.add_batch({"items": items, "pos": "back"})
+        n = max(1, len(draft.samples))
+        waiting = "It starts by itself." if status.get("queue_autostart_enabled") else "Now press Start in the queue bar at the top."
+        return dict(message=f"Added {n} quick {'scan' if n == 1 else 'scans'}. {waiting}")
+
     async def post(self, resource, body):
         backend, ctrl = self.backend, self.backend.controls
         if resource == "measure":
             return await self.measure(body)
-        if resource == "queue-samples":
-            cap = self.options.get("bookmark_goto_max_um")
-            if not self.options.get("bookmarks") or not cap or self.add_batch is None:
-                raise Refused("Bounded bookmark recall is not enabled.")
-            items = body.get("items")
-            if (
-                not isinstance(items, list)
-                or not 2 <= len(items) <= 2 * 200
-                or len(items) % 2
-            ):
-                raise Refused("Expected one recall and measurement for each selected sample.")
-            for recall, measurement in zip(items[::2], items[1::2]):
-                if (
-                    not isinstance(recall, dict)
-                    or set(recall) != {"name", "args", "item_type"}
-                    or recall["item_type"] != "plan"
-                    or recall["name"] != "load_sample"
-                    or not isinstance(recall["args"], list)
-                    or len(recall["args"]) != 4
-                    or recall["args"][3] != cap
-                ):
-                    raise Refused("Recall must use the configured per-axis travel limit.")
-                holder, sample, updated, _ = recall["args"]
-                Recall(holder_id=holder, sample_id=sample, updated=updated)
-                if (
-                    not isinstance(measurement, dict)
-                    or measurement.get("item_type") != "plan"
-                    or measurement.get("name") not in ("scan", "grid_scan", "count")
-                ):
-                    raise Refused("Expected a line scan, grid scan or count after recall.")
-            proposals, _ = await self.check_proposals([recall["args"][1] for recall in items[::2]])
-            for recall in items[::2]:
-                if recall["args"][1] in proposals:
-                    recall["args"].append(proposals[recall["args"][1]])
-            status = await backend.read("status")
-            if (status.get("plan_queue_mode") or {}).get("ignore_failures") is not False:
-                raise Refused("Sample scans require a queue that stops on failed recall.")
-            return await self.add_batch({"items": items, "pos": "back"})
+        if resource == "quick-scan":
+            return await self.quick_scan(body)
         if resource == "login":
             return await self.change_login(body)
         if resource == "queue-action" and backend.queue_controls:
-            return {"message": await backend.queue_controls.run(body["action"], body["expected"])}
+            return {"message": await backend.queue_controls.run(body["action"], body["expected"], body.get("shutter"))}
         if resource == "click-move" and self.review:
             if set(body) - {"camera"} != {"move_id"}:
                 raise ValueError("Submit only the current preview ID")

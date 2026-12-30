@@ -14,6 +14,8 @@ def test_items_in_plain_words():
     assert describe(spec())["what"] == "SAXS · one image"
     assert describe(dict(name="load_sample", args=["h", "s3", 1.0, 100]))["sample_id"] == "s3"
     assert describe(dict(name="mv", args=["energy", 7112]))["what"] == "Move energy to 7112"
+    assert describe(dict(name="rel_grid_scan", args=[["pil2M"], "sample_piezo_y", -5, 5, 3, "sample_piezo_x", -5, 5, 4]))["what"] == "SAXS · 4 × 3 spots"
+    assert describe(dict(name="scan", args=[["pil2M"], "sample_piezo_x", 0, 100, "sample_piezo_y", 1, 1], kwargs=dict(num=6)))["what"] == "SAXS · 6 spots along X, 100 µm"
     assert describe(dict(name="count", args=[["pil2M"]], kwargs=dict(md=dict(sample_name="snapshot"))))["what"] == "SAXS · count"
 
 

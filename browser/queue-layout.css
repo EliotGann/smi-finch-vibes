@@ -88,3 +88,5 @@ body { margin: 0; }
   .queue-tabs form > div:not(.absolute) { width: 100%; height: auto; flex-shrink: 0; }
   .queue-tabs form > div > ul { max-height: 14rem; }
 }
+
+.queue-tabs [role='tablist'][hidden] { display: none; }

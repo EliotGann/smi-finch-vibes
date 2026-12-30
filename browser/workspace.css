@@ -921,10 +921,9 @@ main:has(> .qserver-frame:not([hidden])) {
 .zoom-view svg * { vector-effect: non-scaling-stroke; }
 .zoom-tools { display: flex; align-items: center; gap: .5rem; padding: .3rem 0; }
 .zoom-tools output { min-width: 3.5rem; text-align: center; }
-.quick-shot { padding: .5rem; }
-.quick-shot h3 { margin: 0 0 .3rem; font-size: 1rem; color: #105c78; }
-.quick-shot > div { display: flex; gap: .4rem; }
-.quick-shot label { display: flex; align-items: center; }
+.quick-scan { padding: .5rem; }
+.quick-scan h3 { margin: 0 0 .3rem; font-size: 1rem; color: #105c78; }
+.quick-scan label { display: flex; align-items: center; }
 .shutter-control { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding-bottom: .4rem; }
 .shutter-control > strong { padding: .3rem .6rem; border-left: .55rem solid #858889; }
 .shutter-control > strong.open { border-color: #318344; }
@@ -1108,3 +1107,17 @@ select, textarea { font: inherit; font-size: .92em; }
 .catalog .scan:hover:not([aria-pressed=true]) .failed { color: #a3341c; }
 .queue-buttons { display: grid; grid-template-columns: 8.5rem 9.5rem 7rem 9.5rem; gap: .4rem; }
 .queue-buttons button { padding-inline: .2rem; white-space: nowrap; }
+
+.image-tool { display: inline-flex; }
+.image-tool button, .choices button { border-radius: 0; margin-left: -1px; }
+.choices { display: flex; flex-wrap: wrap; }
+.acquisition .quick-scan { display: grid; gap: .45rem; justify-items: start; }
+.acquisition .quick-scan label { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.quick-scan input[type=number] { width: 5rem; }
+.quick-scan .sizes { display: flex; flex-wrap: wrap; gap: .2rem .8rem; }
+.quick-samples { width: 100%; max-height: 9rem; overflow: auto; background: white; border: 1px solid #c0c0c0; padding: .2rem .4rem; box-sizing: border-box; }
+.scope-frame .sample-mark .depth path { fill: none; stroke: #ffd84d; stroke-width: 2.5px; vector-effect: none; }
+.camera-side .axis-pad { width: auto; max-height: none; }
+
+.shutter-question { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; padding: .5rem; background: white; border: 2px solid #e0a100; }
+.shutter-question strong, .shutter-question span { flex-basis: 100%; }

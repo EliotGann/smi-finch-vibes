@@ -14,7 +14,7 @@ export function useStaff() {
   }, [staff, until]);
   function toggle() {
     if (!staff && !window.confirm(
-      `Show staff tools? They can close the worker and run any plan. They hide again after ${MINUTES} minutes.`,
+      `Are you really beamline staff?\n\nStaff tools unlock options that can be dangerous when used incorrectly, or cost you a long delay of your beam time.\n\nThey hide again after ${MINUTES} minutes.`,
     )) return;
     const next = staff ? 0 : Date.now() + MINUTES * 60000;
     sessionStorage.setItem(KEY, next);
