@@ -3,7 +3,7 @@ import { HolderOptions, putOnStage } from './Bookmarks';
 import ImportSamples from './ImportSamples';
 import { useData } from '../ui';
 import SampleEditor from './SampleEditor';
-import { hasPosition, version } from './sampleData';
+import { hasPosition, version, poseOf } from './sampleData';
 import { swapPositions } from './swap';
 
 const LOOSE = 'loose', ALL = 'all', NEW = 'new', STEP = 200;
@@ -47,7 +47,20 @@ function HolderCard({ holder, samples, mounted, count, open, toggle, put, act, b
 }
 
 // The list of all samples on the left, the holders they go on to the right.
-export default function Samples({ bookmarks, request, enabled, measure }) {
+// What usually comes next, so that nobody has to know the order of the pages.
+function NextStep({ bookmarks, holders, measure, camera, act }) {
+  const { samples = [], mounted, marked, setMarked } = bookmarks, bar = holders.find((h) => h.id === mounted);
+  const list = samples.filter((s) => s.holder_id === mounted), placed = list.filter(hasPosition), unsure = placed.filter((s) => s.md.to_confirm);
+  const filled = holders.filter((h) => h.sample_ids.length);
+  if (!samples.length || (!bar && !filled.length)) return null;
+  if (!bar) return <p className="next-step"><b>Next:</b> which one is on the stage?{filled.slice(0, 4).map((h) => <button key={h.id} className="primary" onClick={() => act(() => putOnStage(bookmarks, h))}>{h.name}</button>)}</p>;
+  if (!list.length) return <p className="next-step"><b>Next:</b> {bar.name} is on the stage and has no samples yet. Choose samples below and put them on it.</p>;
+  if (placed.length < list.length) return <p className="next-step"><b>Next:</b> {list.length - placed.length} of {list.length} on {bar.name} have no position.<button className="primary" onClick={() => camera('place')}>Place them on the camera</button></p>;
+  if (unsure.length) return <p className="next-step"><b>Next:</b> nobody has seen {unsure.length === 1 ? 'one position' : `${unsure.length} positions`} on {bar.name} yet.<button className="primary" onClick={() => camera('check')}>Check on the camera</button><button onClick={() => measure(placed)}>Measure without looking…</button></p>;
+  return <p className="next-step"><b>Next:</b> all {list.length} on {bar.name} are placed.<button className="primary" onClick={() => measure(placed)}>Measure them…</button></p>;
+}
+
+export default function Samples({ bookmarks, request, enabled, measure, camera }) {
   const { samples = [], holders = [], mounted, proposal, edit } = bookmarks;
   const [everyone, setEveryone] = useState(false), [show, setShow] = useState(ALL), [filter, setFilter] = useState('');
   const [picked, setPicked] = useState(() => new Set()), [limit, setLimit] = useState(STEP);
@@ -119,6 +132,7 @@ export default function Samples({ bookmarks, request, enabled, measure }) {
       done={(message, others) => { if (others) setEveryone(true); setImporting(false); setNotice(message); setShow(ALL); }} />}
     {(problem || bookmarks.error) && <p role="alert">{problem || bookmarks.error}</p>}
     <output role="status">{notice}</output>
+    {enabled && !importing && <NextStep {...{ bookmarks, measure, camera, act }} holders={ownHolders} />}
     <div className="samples-columns">
       <section aria-label="All samples">
         <div className="actions">
@@ -157,7 +171,7 @@ export default function Samples({ bookmarks, request, enabled, measure }) {
           <tbody>{rows.slice(0, limit).map((s, i) => <tr key={s.id} aria-selected={picked.has(s.id)} draggable={enabled && picked.has(s.id)}
             onMouseDown={(e) => e.shiftKey && e.preventDefault()} onClick={(e) => pick(e, s, i)}>
             <td><input type="checkbox" aria-label={`Choose ${s.name}`} checked={picked.has(s.id)} onChange={() => {}} /> <b>{s.name}</b></td>
-            <td>{s.holder || '—'}</td><td>{hasPosition(s) ? (s.md.to_confirm ? 'To be confirmed' : 'Saved') : '—'}</td><td>{!scans ? '?' : scans[s.id] ? `${scans[s.id]} ${scans[s.id] === 1 ? 'scan' : 'scans'}` : '—'}</td>{hasProject && <td>{s.md.project_name}</td>}{everyone && <td>{s.md.proposal || '—'}</td>}{hasNotes && <td>{s.md.notes}</td>}
+            <td>{s.holder || '—'}</td><td title={hasPosition(s) ? 'Fine stage X, Y in µm' : ''}>{hasPosition(s) ? <>{s.md.to_confirm ? 'To be confirmed' : 'Saved'} <small>{poseOf(s).piezo_x.toFixed(0)}, {poseOf(s).piezo_y.toFixed(0)}</small></> : '—'}</td><td>{bookmarks.fates?.[s.id] ? bookmarks.fates[s.id].word : !scans ? '?' : scans[s.id] ? `${scans[s.id]} ${scans[s.id] === 1 ? 'scan' : 'scans'}` : '—'}</td>{hasProject && <td>{s.md.project_name}</td>}{everyone && <td>{s.md.proposal || '—'}</td>}{hasNotes && <td>{s.md.notes}</td>}
             {columns.map((c) => <td key={c}>{s.md.columns?.[c] === undefined ? '' : String(s.md.columns[c])}</td>)}
             <td><button disabled={!enabled} aria-label={`Edit ${s.name}`} onClick={(e) => { e.stopPropagation(); setEditing(s.id); }}>Edit</button></td>
           </tr>)}</tbody>

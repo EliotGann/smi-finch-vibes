@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import SampleEditor from './SampleEditor';
 import SampleRuns from './SampleRuns';
-import BarTools from './BarTools';
+import ShiftBar from './BarTools';
 import { FillBar } from './FillBar';
 import { swapPositions } from './swap';
 import { elsewhere, hasPosition, huberMoved, poseOf, version } from './sampleData';
 
-function recallBlocker(state, sample, mounted) {
+export function recallBlocker(state, sample, mounted) {
   if (!state?.bookmarks_enabled || !state.bookmark_goto_max_um)
     return 'Start Finch with --bookmarks to go to samples.';
   if (!state.connected || !state.idle || ['sending', 'accepted', 'unknown'].includes(state.command?.state))
@@ -94,8 +94,7 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
     {!samples && !bookmarks.error && <small role="status">Loading samples…</small>}
     {samples && <small role="status">{list.length - placing.left} of {list.length} placed</small>}
     <FillBar fill={placing.fill} edit={bookmarks.edit} holder={holder?.name} />
-    {holder && enabled && list.length > 0 && <BarTools list={list} holder={holder.name} edit={bookmarks.edit} request={request} camera={camera} placing={placing}
-      ready={list.some(hasPosition) && !recallBlocker(state, list.find(hasPosition), mounted)} why={list.some(hasPosition) ? recallBlocker(state, list.find(hasPosition), mounted) : ''} />}
+    {holder && enabled && <ShiftBar list={list} holder={holder.name} edit={bookmarks.edit} />}
     {list.length > 12 && <input type="search" aria-label="Find a sample on this holder" placeholder="Find…" value={filter} onChange={(e) => setFilter(e.target.value)} />}
     {samples && holder && !list.length && <small>No samples on {holder.name} yet. Shift+click the camera image to add one, or put listed samples on it under Samples and holders.</small>}
     <ol className="bookmark-list" aria-label="Samples on the stage">{listed.map((s) => {

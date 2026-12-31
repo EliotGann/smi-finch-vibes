@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { usePassing } from './usePassing';
 import { createPortal } from 'react-dom';
 import Alignment from './Alignment';
-import Bookmarks, { HolderOptions, putOnStage } from './Bookmarks';
+import { CheckPositions } from './BarTools';
+import Bookmarks, { recallBlocker, HolderOptions, putOnStage } from './Bookmarks';
 import { useBookmarks } from './useBookmarks';
 import { Experiment } from './experiment';
 import BeamMarks from './BeamMarks';
@@ -189,7 +190,7 @@ function TopTools({ staff, stack, scope, ready, picking, setPicking, step, setSt
   </div>;
 }
 
-function Camera({ state, bookmarks, staff, placing }) {
+function Camera({ state, bookmarks, staff, placing, wish }) {
   const [topLarge, setTopLarge] = useState(false);
   const [topUrl, topError] = usePoll('top-frame', topLarge ? 300 : 1000, true);
   const [topScope] = usePoll('top-status', topLarge ? 1500 : 5000);
@@ -206,7 +207,8 @@ function Camera({ state, bookmarks, staff, placing }) {
   const [review, setReview] = useState(null);
   const [point, setPoint] = useState(null);
   const [receipt, setReceipt] = useState(null);
-  const [tool, setTool] = useState('move'), [scan, setScan] = useState(QUICK), [spot, setSpot] = useState(null), [quickNotice, setQuickNotice] = usePassing();
+  const [tool, setTool] = useState(wish?.what === 'place' ? 'add' : 'move'), [scan, setScan] = useState(QUICK), [spot, setSpot] = useState(null), [quickNotice, setQuickNotice] = usePassing();
+  useEffect(() => { if (wish?.what === 'place') setTool('add'); }, [wish]);
   const spots = useSpots({ request, state, bookmarks, placing, cancelMove: () => cancelPreview() });
   const previewVersion = useRef(0);
   const asked = useRef(null), again = useRef(false); // a second click may come before the answer to the first
@@ -608,6 +610,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
   useEffect(() => sessionStorage.setItem('smi.marked', JSON.stringify(marked.map(m => m.id))), [marked]);
   const selected = catalog.samples?.find(s => s.id === selectedId) || null;
   const [measuring, setMeasuring] = useState(0); // how often samples were sent here to be measured
+  const [wish, setWish] = useState(null); // what the Camera page should open with
   const [draftSample, setDraftSample] = useState(null), [receipt, setReceipt] = useState('');
   const queueFrame = useRef(null);
   function publishQueueState() {
@@ -644,9 +647,8 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
       <main>
         <h2>{{ Camera: 'Cameras and sample position', Samples: 'Samples and holders', Environment: 'Chamber and heating', QueueServer: 'Queue', 'Control help': 'Help' }[page] || page}{HELP_FOR[page] && <HelpLink {...HELP_FOR[page]} />}</h2>
         {receipt && <p role="status">{receipt}</p>}
-        {page === 'Camera' && state?.command?.plan === 'load_sample' && <p role="status">
-          Sample recall: {state.command.state} {state.command.outcome} {state.command.message}
-        </p>}
+        {page === 'Camera' && state?.command?.plan === 'load_sample' && state.command.outcome !== 'completed' && <p role="status">
+          {['sending', 'accepted'].includes(state.command.state) ? 'Going to the sample…' : `The stage did not go to the sample: ${state.command.message || state.command.outcome || state.command.state}`}</p>}
         {page === 'QueueServer' && <iframe ref={queueFrame} onLoad={publishQueueState} title="Live Finch QueueServer controls" src="/qserver" className="qserver-frame" />}
         {page === 'Control help' && <Help staff={staff} proposal={helpStatus?.proposal} />}
         <div className="acquisition" hidden={page === 'QueueServer' || page === 'Control help'}>
@@ -665,8 +667,12 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
             <Guard name={page}><Alignment state={state} bookmarks={bookmarks} staff={staff} active={page === 'Alignment'} request={request} usePoll={usePoll} /></Guard>
           </div>
           {page === 'Environment' && <Guard name={page}><Environment state={state} staff={staff} request={request} /></Guard>}
-          {page === 'Camera' && <Guard name={page}><Camera state={state} bookmarks={bookmarks} staff={staff} placing={placing} /></Guard>}
-          {page === 'Samples' && <Guard name={page}><Samples bookmarks={bookmarks} request={request} enabled={state?.bookmarks_enabled} measure={(chosen) => { bookmarks.setMarked(chosen); setMeasuring((n) => n + 1); navigate('Experiment'); }} /></Guard>}
+          {page === 'Camera' && <Guard name={page}><>
+            {state?.bookmarks_enabled && <CheckPositions list={placing.list} edit={bookmarks.edit} request={request} why={placing.list.some(hasPosition) ? recallBlocker(state, placing.list.find(hasPosition), bookmarks.mounted) : ''}
+              place={(id) => { placing.choose(id); setWish({ what: 'place' }); }} />}
+            <Camera state={state} bookmarks={bookmarks} staff={staff} placing={placing} wish={wish} /></></Guard>}
+          {page === 'Samples' && <Guard name={page}><Samples bookmarks={bookmarks} request={request} enabled={state?.bookmarks_enabled} measure={(chosen) => { bookmarks.setMarked(chosen); setMeasuring((n) => n + 1); navigate('Experiment'); }}
+            camera={(what) => { if (what === 'place') { placing.resume(); setWish({ what }); } navigate('Camera'); }} /></Guard>}
         </div>
       </main>
     </>

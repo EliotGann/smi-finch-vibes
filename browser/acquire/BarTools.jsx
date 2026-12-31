@@ -1,13 +1,9 @@
 import React, { useState } from 'react';
 import { hasPosition, version } from './sampleData';
 
-// For positions that nobody has seen, from a list or worked out: go through them one by one, and move them all when the bar sits differently.
-export default function BarTools({ list, holder, edit, request, ready, why, camera, placing }) {
-  const [at, setAt] = useState(null), [shift, setShift] = useState(null), [busy, setBusy] = useState(false), [notice, setNotice] = useState('');
-  const placed = list.filter(hasPosition), open = placed.filter((s) => s.md.to_confirm);
-  const now = at && (open.find((s) => s.id === at) || null), next = open.find((s) => s.id !== at);
-  if (!placed.length) return null;
-  async function run(task) {
+function useRun() {
+  const [busy, setBusy] = useState(false), [notice, setNotice] = useState('');
+  return [busy, notice, setNotice, async (task) => {
     setBusy(true);
     setNotice('');
     try {
@@ -17,9 +13,15 @@ export default function BarTools({ list, holder, edit, request, ready, why, came
     } finally {
       setBusy(false);
     }
-  }
+  }];
+}
+
+// Positions that nobody has seen, from a list or worked out: the stage goes through them one by one.
+export function CheckPositions({ list, edit, request, why, place }) {
+  const [at, setAt] = useState(null), [busy, notice, , run] = useRun();
+  const open = list.filter((s) => hasPosition(s) && s.md.to_confirm), now = open.find((s) => s.id === at) || null, next = open.find((s) => s.id !== at);
+  if (!open.length) return null;
   const go = async (s) => {
-    camera();
     await request('bookmark', undefined, 'POST', { op: 'goto', holder_id: s.holder_id, ...version(s) });
     setAt(s.id);
   };
@@ -28,20 +30,31 @@ export default function BarTools({ list, holder, edit, request, ready, why, came
     if (next) await go(next);
     else setAt(null);
   });
+  return <div className="check-positions" role="group" aria-label="Check positions">
+    {now ? <>
+      <span>Is <b>{now.name}</b> in the beam? ({open.length} left)</span>
+      <button className="primary" disabled={busy || Boolean(why)} title={why} onClick={right}>{next ? 'Yes, go to the next' : 'Yes, that was the last'}</button>
+      <button disabled={busy} title="Then click its right place in the picture" onClick={() => place(now.id)}>No, place it again</button>
+      <button onClick={() => setAt(null)}>Stop</button>
+    </> : <>
+      <span>Nobody has seen {open.length === 1 ? `the position of ${open[0].name}` : `${open.length} of these positions`} yet.</span>
+      <button disabled={busy || Boolean(why)} title={why || 'Moves the stage to each one in turn, so that you can look at it'} onClick={() => run(() => go(open[0]))}>Go through {open.length === 1 ? 'it' : 'them'}</button>
+    </>}
+    {notice && <small role="alert">{notice}</small>}
+  </div>;
+}
+
+// When the whole bar sits differently from the list.
+export default function ShiftBar({ list, holder, edit }) {
+  const [shift, setShift] = useState(null), [busy, notice, setNotice, run] = useRun(), placed = list.filter(hasPosition);
+  if (!placed.length) return null;
   const apply = () => run(async () => {
     const by = Object.fromEntries([['piezo_x', +shift.x], ['piezo_y', +shift.y]].filter(([, v]) => v));
     await edit({ op: 'shift', samples: placed.map(version), by });
     setShift(null);
     setNotice(`${placed.length} positions shifted. Look at the first and the last on the camera.`);
   });
-  return <section className="bar-tools" aria-label="Positions of the bar">
-    {open.length > 0 && (now ? <div className="check-positions">
-      <span>Is <b>{now.name}</b> in the beam? ({open.length} left)</span>
-      <button className="primary" disabled={busy || !ready} title={why} onClick={right}>{next ? 'Yes, go to the next' : 'Yes, that was the last'}</button>
-      <button disabled={busy} title="Click its right place in the picture" onClick={() => { camera(); placing.choose(now.id); }}>No, place it again</button>
-      <button onClick={() => setAt(null)}>Stop</button>
-    </div> : <button disabled={busy || !ready} title={why || 'Moves the stage to each position in turn, so that you can look at it on the camera'} onClick={() => run(() => go(open[0]))}>
-      Check {open.length === 1 ? 'the position' : `the ${open.length} positions`} on the camera…</button>)}
+  return <section className="bar-tools" aria-label="Shift the bar">
     {shift ? <div className="shift-all sizes">
       <span>Shift all {placed.length} positions of {holder} by</span>
       {['x', 'y'].map((a) => <label key={a}><input type="number" step="any" aria-label={`Shift in ${a.toUpperCase()} (µm)`} value={shift[a]} onChange={(e) => setShift({ ...shift, [a]: e.target.value })} /> µm in {a.toUpperCase()}</label>)}
