@@ -395,3 +395,68 @@ def test_a_film_that_was_left_out_is_aligned_again_when_repeated():
     acquire.bookmarks.whereabouts = lambda i: dict(here, aligned=dict(ok=True))
     asyncio.run(acquire.post("queue-repeat", dict(uid="old")))
     assert acquire.add_batch.await_args.args[0]["items"][0]["name"] == "load_sample"
+
+
+def films(n=3, **more):
+    from acquire.planner import Alignment, Measurement
+    places = [dict(id=f"s{i}", holder_id="h", updated=1.0 + i, name=f"Film {i}", at=[1000.0 * i, 50.0]) for i in range(n)]
+    return Measurement(samples=places, exposure=1, incidence=[0.1, 0.2], **{"align": Alignment(), **more})
+
+
+def names_of(plan):
+    return [i["name"] for i in plan["items"]]
+
+
+def test_films_are_aligned_one_after_the_other_and_then_measured():
+    from acquire.planner import Alignment, follow, measure
+    plan = measure(films(), 6e4, {"s1": "pass-2"}, "pass-1", batch=True)
+    assert names_of(plan) == ["align_samples", *["load_sample", "acquire_from_spec"] * 3]
+    assert plan["items"][0]["args"] == ["h", [["s0", 1.0, ""], ["s1", 2.0, "pass-2"], ["s2", 3.0, ""]], 6e4, "alignment_gisaxs", 0.15, True, True]
+    assert plan["seconds"] == 3 * 90 + 6 and any("Align 3 samples" in s for s in plan["steps"])
+    for alone in (measure(films(), 6e4), measure(films(align=Alignment(together=False)), 6e4, batch=True), measure(films(1), 6e4, batch=True)):
+        assert "align_samples" not in names_of(alone) and names_of(alone)[0] == "align_sample"
+    some = measure(films(align=Alignment(when="missing")), 6e4, aligned={"s0"}, batch=True)["items"][0]
+    assert [f[0] for f in some["args"][1]] == ["s1", "s2"]
+    # heated first, and again at every temperature if asked; nothing waits twice
+    for when, times in (("temperature", 2), ("once", 1)):
+        hot = measure(films(align=Alignment(when=when), temperatures=[30, 60], soak=120, heater="lakeshore", heater_off=True), 6e4, batch=True)
+        batches = [i["args"][7:] for i in hot["items"] if i["name"] == "align_samples"]
+        assert batches == [[30, 120, "lakeshore"], [60, 120, "lakeshore"]][:times] and names_of(hot)[-1] == "lakeshore_off"
+        warm = [i["args"][0]["axes"][0] for i in hot["items"] if i["name"] == "acquire_from_spec"]
+        assert {a["heater"] for a in warm} == {"lakeshore"} and [a["soak"] for a in warm] == [0, 0, 0, 0 if times == 2 else 120, 0, 0]
+    fresh, first, _ = follow(plan["items"], {"s1": ("h", 9.0, (0, 0))})
+    assert first == 0 and fresh[0]["args"][1][1] == ["s1", 9.0, "pass-2"]
+
+
+def test_an_exposure_for_each_angle_follows_its_angle():
+    from acquire.describe import describe
+    from acquire.planner import measure
+    plan = measure(films(2, align=None, arc=[0, 20], exposures=[0.5, 5]), 6e4)
+    arcs = [i["args"][0]["axes"][0] for i in plan["items"] if i["name"] == "acquire_from_spec"]
+    assert [(a["values"], a["exposures"]) for a in arcs] == [([0, 20], [0.5, 5]), ([20, 0], [5, 0.5])]
+    assert plan["seconds"] == 2 * 2 * 5.5
+    assert describe(next(i for i in plan["items"] if i["name"] == "acquire_from_spec"))["seconds"] == 11
+    late = measure(films(2, align=None, arc=[0, 20], exposures=[0.5, 5], arc_last=True), 6e4)
+    assert [i["args"][0]["exposure_s"] for i in late["items"] if i["name"] == "acquire_from_spec"] == [0.5, 0.5, 5, 5]
+    with pytest.raises(ValueError, match="one exposure"):
+        measure(films(2, exposures=[1], exposures_of="incidence"), 6e4)
+
+
+def test_waiting_for_go_comes_right_before_the_scan():
+    from acquire.describe import describe
+    from acquire.planner import measure
+    assert names_of(measure(films(2, align=None, wait="each", wait_for="Start the pump"), 6e4)) == ["load_sample", "wait_for_go", "acquire_from_spec"] * 2
+    plan = measure(films(2, align=None, wait="start", wait_for="Start the pump"), 6e4)
+    assert names_of(plan).count("wait_for_go") == 1
+    assert describe(plan["items"][1])["waits"] and describe(plan["items"][1])["what"] == "Wait for Go: Start the pump"
+
+
+def test_file_names_of_ones_own():
+    from acquire.planner import example_name, measure
+    parts = [dict(part="text", label="run2"), dict(part="incidence", digits=1), dict(part="energy", digits=0)]
+    spec = next(i for i in measure(films(1, align=None, name_parts=parts), 6e4)["items"] if i["name"] == "acquire_from_spec")["args"][0]
+    assert spec["name_tokens"] == ["run2", dict(part="incidence", digits=1), dict(part="energy", digits=0)]
+    assert example_name(spec, 16100.4) == "Film 0_run2_ai0.1_16100eV"
+    assert example_name(dict(spec, name_tokens=[]), 16100) == "Film 0_n00001"
+    with pytest.raises(ValueError, match="cannot show the phi"):
+        measure(films(1, align=None, name_parts=[dict(part="phi")]), 6e4)

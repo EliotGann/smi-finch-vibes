@@ -49,7 +49,32 @@ export const STARTS = {
 export const FIRST = { on: [], q: 'both', exposure: '1', arc: '0, 20', arcLast: false, saxsFrom: '15', pictures: false, temps: '30, 60, 90', soak: '120', heaterOff: true, creepX: '0', creepY: '0', edge: 'Fe K', regions: regionsAt(EDGES['Fe K']), shift: '0', count: 80,
   back: true, order: 'alternate', repeat: false, incidence: '0.1, 0.2', align: 'once', routine: 'alignment_gisaxs', alignAngle: '0.15', goOn: true, phiFrom: '-60', phiTo: '60', phiStep: '1',
   phiRef: true, phiZero: '0', mapX: '200', mapNx: '3', mapY: '0', mapNy: '1', mapStart: 'middle', times: '20', every: '10', spots: false, spotImages: '1', spotsX: '200', spotsY: '200',
-  moveX: '0', moveY: '0', beside: false, besideX: '0', besideY: '1000', suffix: '', condition: '', open: true, close: true };
+  moveX: '0', moveY: '0', beside: false, besideX: '0', besideY: '1000', suffix: '', condition: '', open: true, close: true,
+  heater: 'linkam', together: true, wait: 'no', waitFor: '', eachOf: 'no', eachTimes: '0.5, 5', ownName: false, nameParts: [] };
+
+// What a file name can show: what it is called, letters in front, digits, unit. As smi-plans writes them.
+export const NAME_PARTS = {
+  energy: ['energy', '', 2, 'eV'], arc: ['WAXS angle', 'wa', 1, ''], distance: ['detector distance', 'sdd', 1, 'mm'], temperature: ['temperature', '', 1, 'C'], phi: ['rotation', 'phi', 2, ''],
+  incidence: ['incidence angle', 'ai', 3, ''], x: ['place in X', 'x', 0, ''], y: ['place in Y', 'y', 0, ''], number: ['image number', 'n', null, ''], time: ['elapsed time', 't', 1, 's'],
+  exposure: ['exposure time', '', null, 's'], text: ['text', 'text', null, ''] };
+
+// The parts that this measurement records.
+export function partsFor(s) {
+  const has = (k) => s.on.includes(k);
+  return ['energy', 'arc', 'distance', ...['temperature', 'phi', 'incidence'].filter(has), ...(has('positions') ? [...(+s.mapX > 0 && +s.mapNx > 1 ? ['x'] : []), ...(+s.mapY > 0 && +s.mapNy > 1 && !has('incidence') ? ['y'] : [])] : []),
+    ...(has('time') || (s.spots && !has('positions') && +s.spotImages > 1) ? ['number', 'time'] : []), 'exposure', 'text'];
+}
+
+export const USUAL_NAME = (s) => partsFor(s).filter((k) => k !== 'text' && (k !== 'exposure' || s.eachOf !== 'no')).map((part) => ({ part }));
+
+export function exampleName(s, sample = 'sample') {
+  const first = { energy: s.on.includes('energy') ? +s.regions.from : 16100, arc: s.on.includes('arc') ? numbers(s.arc)[0] : 20, distance: 5000, temperature: temperatures(s.temps, 0).values[0], phi: +s.phiFrom,
+    incidence: numbers(s.incidence)[0], x: 0, y: 0, number: 0, time: 0, exposure: s.eachOf !== 'no' && s.on.includes(s.eachOf) ? numbers(s.eachTimes)[0] : +s.exposure };
+  return [sample + s.suffix.trim(), ...s.nameParts.map((p) => { const [, label, digits, unit] = NAME_PARTS[p.part], v = first[p.part];
+    if (p.part === 'text') return p.label ?? label;
+    const shown = p.part === 'number' ? '00000' : p.part === 'exposure' ? String(v) : Number(v).toFixed(p.digits ?? digits);
+    return (p.label ?? label) + (p.part === 'arc' && p.digits === undefined ? shown.padStart(4, '0') : shown) + unit; })].filter(Boolean).join('_');
+}
 
 const OLD = { arc: ['arc'], energy: ['energy'], temperature: ['temperature'] };
 // Settings kept by an earlier version had one kind instead of a list of changes.
@@ -64,10 +89,13 @@ export function wire(s) {
   const has = (k) => s.on.includes(k), spread = s.spots && !has('positions');
   return {
     arc: has('arc') && s.q !== 'saxs' ? numbers(s.arc) : [], arc_last: s.arcLast, saxs_from: s.saxsFrom === '' ? 15 : +s.saxsFrom, pictures: s.pictures, suffix: s.suffix.trim(), condition: s.condition.trim(),
-    ...(has('temperature') ? { temperatures: temperatures(s.temps, s.soak).values, soak: Number(s.soak), soaks: temperatures(s.temps, s.soak).waits, heater_off: s.heaterOff, creep: has('positions') ? [+s.creepX || 0, has('incidence') ? 0 : +s.creepY || 0] : [0, 0] } : {}),
+    ...(has('temperature') ? { temperatures: temperatures(s.temps, s.soak).values, soak: Number(s.soak), soaks: temperatures(s.temps, s.soak).waits, heater: s.heater, heater_off: s.heaterOff, creep: has('positions') ? [+s.creepX || 0, has('incidence') ? 0 : +s.creepY || 0] : [0, 0] } : {}),
+    ...(s.wait !== 'no' ? { wait: s.wait, wait_for: s.waitFor.trim() } : {}),
+    ...(s.eachOf !== 'no' && has(s.eachOf) ? { exposures: numbers(s.eachTimes), exposures_of: s.eachOf } : {}),
+    ...(s.ownName ? { name_parts: s.nameParts.map((p) => (p.part === 'text' ? { ...p, label: p.label ?? 'text' } : p)) } : {}),
     ...(has('phi') ? { rotation: { start: +s.phiFrom, stop: +s.phiTo, step: +s.phiStep, reference: s.phiRef ? +s.phiZero : null } } : {}),
     ...(has('energy') ? { energy: { boundaries: boundaries(s), steps: s.regions.rows.map((r) => +r.step) }, energy_back: s.back, energy_order: s.order, energy_repeat: s.repeat } : {}),
-    ...(has('incidence') ? { incidence: numbers(s.incidence), align: s.align === 'no' ? null : { routine: s.routine, angle: +s.alignAngle, when: s.align, go_on: s.goOn } } : {}),
+    ...(has('incidence') ? { incidence: numbers(s.incidence), align: s.align === 'no' ? null : { routine: s.routine, angle: +s.alignAngle, when: s.align, go_on: s.goOn, together: s.together } } : {}),
     ...(has('positions') ? { pattern: { width: +s.mapX, height: has('incidence') ? 0 : +s.mapY, nx: +s.mapNx, ny: has('incidence') ? 1 : +s.mapNy, start: s.mapStart } } : {}),
     ...(has('time') ? { series: { count: +s.times, every: +s.every } } : spread && +s.spotImages > 1 ? { series: { count: Math.round(+s.spotImages), every: 0 } } : {}),
     spots: spread ? [+s.spotsX, has('incidence') ? 0 : +s.spotsY] : null, offset: [+s.moveX || 0, has('incidence') ? 0 : +s.moveY || 0],
@@ -91,6 +119,10 @@ export function problemOf(s) {
   if (has('incidence') && !all(s.incidence)) return 'Enter the incidence angles in degrees, such as 0.1, 0.2.';
   if (has('incidence') && s.align !== 'no' && !(+s.alignAngle >= 0.02 && +s.alignAngle <= 2)) return 'Enter an angle between 0.02° and 2° for the alignment.';
   if (has('positions') && !((+s.mapNx > 1 && +s.mapX > 0) || (!has('incidence') && +s.mapNy > 1 && +s.mapY > 0))) return 'Enter at least 2 positions and a size above 0 µm.';
+  if (s.eachOf !== 'no' && has(s.eachOf) && !(all(s.eachTimes, (t) => t > 0) && numbers(s.eachTimes).length === numbers(s[s.eachOf]).length)) return `Enter one exposure time for each ${s.eachOf === 'arc' ? 'WAXS' : 'incidence'} angle, under Advanced.`;
+  const lost = s.ownName && s.nameParts.find((p) => !partsFor(s).includes(p.part));
+  if (lost) return `Your file name has the ${NAME_PARTS[lost.part][0]}, which this measurement does not have. Remove it under Advanced.`;
+  if (s.ownName && s.nameParts.some((p) => !/^[A-Za-z0-9_.+-]*$/.test(p.label ?? ''))) return 'Use letters, digits, - _ + and . in your file name.';
   if (has('time') && !(+s.times >= 2 && Number.isInteger(+s.times))) return 'Enter how many images to take over time, at least 2.';
   if (s.spots && !has('positions') && !(+s.spotsX >= 0 && +s.spotsY >= 0 && Math.max(+s.spotsX, has('incidence') ? 0 : +s.spotsY) > 0)) return 'Enter the area for the new spots.';
   if (s.beside && has('incidence') && !+s.besideX) return 'For films the background can only be beside the sample in X, because Y is the height.';

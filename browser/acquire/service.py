@@ -133,8 +133,8 @@ class Acquisition:
                 self.beamline = await asyncio.to_thread(beamline_status, self.store)
                 self.beamline_time = time.monotonic()
                 self.lights.see(self.beamline.get("timestamp") or time.time(), None if self.beamline.get("ring_current") is None else 500 if self.beamline.get("waits_for_beam") else self.beamline["ring_current"], (self.beamline.get("shutters") or {}).get("photon"))
-                linkam = self.beamline.get("linkam") or {}
-                self.trend.append((time.time(), linkam.get("temperature"), linkam.get("setpoint")))
+                heaters = [self.beamline.get(k) or {} for k in ("linkam", "lakeshore")]
+                self.trend.append((time.time(), *(h.get(k) for h in heaters for k in ("temperature", "setpoint"))))
             return self.beamline
 
     def camera_settings(self):
@@ -371,7 +371,9 @@ class Acquisition:
     async def get(self, resource, params):
         backend, ctrl = self.backend, self.backend.controls
         if resource == "linkam-trend":
-            return list(self.trend)
+            return [p[:3] for p in self.trend]
+        if resource == "lakeshore-trend":
+            return [(p[0], *p[3:]) for p in self.trend]
         if resource in ("alignment-setup", "alignment-result"):
             return await alignment.read(self, resource)
         if resource == "login-choices":
@@ -546,7 +548,7 @@ class Acquisition:
         for item in items:
             if item.get("name") in ("queue_stop", "exchange_holder"):
                 return ""
-            if item.get("name") in ("load_sample", "align_sample"):
+            if item.get("name") in ("load_sample", "align_sample", "align_samples"):
                 holder = item["holder_id"]
                 if holder == holders["mounted"]:
                     return ""
@@ -563,7 +565,7 @@ class Acquisition:
         if self.bookmarks is None or self.add_batch is None or not self.backend.queue_controls:
             return 0
         waiting = (await self.backend.get("queue/get"))["items"]
-        if not any(i.get("name") in ("load_sample", "align_sample") for i in waiting):
+        if not any(i.get("name") in ("load_sample", "align_sample", "align_samples") for i in waiting):
             return 0
         now = await asyncio.to_thread(self.samples().present)
         fresh, first, scans = planner.follow(waiting, now)
@@ -586,7 +588,7 @@ class Acquisition:
             for item in reversed(waiting):
                 if item.get("name") == "shclose":
                     place = {"before_uid": item["item_uid"]}
-                if item.get("name") not in ("mv", "linkam_off", "move_stages"):
+                if item.get("name") not in ("mv", "linkam_off", "lakeshore_off", "move_stages"):
                     break
         await self.add_batch({"items": items, **place})
 
@@ -625,8 +627,10 @@ class Acquisition:
         aligned = await asyncio.to_thread(self.samples().aligned) if draft.incidence and draft.samples else set()
         if draft.incidence and not draft.align:
             asks_angle = [s.name for s in draft.samples if s.id not in aligned]
-        if draft.temperatures and not isinstance((now.get("linkam") or {}).get("temperature"), (int, float)):
-            raise Refused("The heating stage (Linkam) reports no temperature, so it is not connected")
+        if draft.temperatures and not isinstance((now.get(draft.heater) or {}).get("temperature"), (int, float)):
+            raise Refused(f"The heating stage ({draft.heater.capitalize()}) reports no temperature, so it is not connected")
+        if (draft.exposures or draft.name_parts is not None) and not caps.get("exposures"):
+            raise Refused("File names of your own and an exposure for each angle need a newer smi-plans in the worker. Ask beamline staff")
         try:
             limits = await asyncio.to_thread(read_limits, self.get_camera())
         except Exception:
@@ -639,7 +643,7 @@ class Acquisition:
         holders = await asyncio.to_thread(self.samples().bars) if draft.samples else dict(mounted=None, names={})
         plan = await asyncio.to_thread(partial(
             planner.measure_bars, draft, cap, proposals, active, mounted=holders["mounted"], bars=holders["names"],
-            exchange="exchange_holder" in caps["plans"], energy_now=energy, home=home, aligned=aligned, phi_now=phi, limits=limits, used=used))
+            exchange="exchange_holder" in caps["plans"], energy_now=energy, home=home, aligned=aligned, phi_now=phi, limits=limits, used=used, batch="align_samples" in caps["plans"]))
         missing = {i["name"] for i in plan["items"] if i["item_type"] == "plan"} - set(caps["plans"])
         if missing:
             raise Refused(f"The worker does not offer {', '.join(sorted(missing))}")
@@ -875,7 +879,7 @@ class Acquisition:
                 return await self.controls.direct_beam(body)
             finally:
                 self.beamline_time = -math.inf
-        if self.controls and resource in ("shutter", "chamber", "linkam", "project", "proposal"):
+        if self.controls and resource in ("shutter", "chamber", "linkam", "lakeshore", "go", "project", "proposal"):
             return await getattr(self.controls, resource)(body)
         if resource == "calibrate":
             if body.get("stop"):

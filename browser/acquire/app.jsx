@@ -3,6 +3,7 @@ import { usePassing } from './usePassing';
 import { createPortal } from 'react-dom';
 import Alignment from './Alignment';
 import { CheckPositions } from './BarTools';
+import Go from './Go';
 import Problems from './Problems';
 import Bookmarks, { recallBlocker, HolderOptions, putOnStage } from './Bookmarks';
 import { useBookmarks } from './useBookmarks';
@@ -633,7 +634,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
     return () => window.removeEventListener('message', openExperiment);
   }, [navigate, openRun]);
   const [helpStatus] = usePoll(page === 'Control help' ? 'beamline-status' : null, 10000);
-  const waits = new Set([...(state?.queue || []), state?.running_item].map((i) => i?.sample_id).filter(Boolean));
+  const waits = new Set([...(state?.queue || []), state?.running_item].flatMap((i) => [i?.sample_id, ...(i?.sample_ids || [])]).filter(Boolean));
   const queued = (catalog.samples || []).filter((s) => s.holder_id === catalog.mounted && waits.has(s.id)).length;
   const bookmarks = { ...catalog, selected, select, marked, setMarked, queued, fates: fatesOf(state) };
   const fill = useFillBar({ request, samples: catalog.samples, mounted: catalog.mounted, enabled: state?.bookmarks_enabled, accept: catalog.accept, notify: setReceipt });
@@ -647,6 +648,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
       </SidePanel>, bookmarkSlot)}
       <main>
         <h2>{{ Camera: 'Cameras and sample position', Samples: 'Samples and holders', Environment: 'Chamber and heating', QueueServer: 'Queue', 'Control help': 'Help' }[page] || page}{HELP_FOR[page] && <HelpLink {...HELP_FOR[page]} />}</h2>
+        <Go item={state?.running_item} request={request} />
         {receipt && <p role="status">{receipt}</p>}
         {page === 'Camera' && state?.command?.plan === 'load_sample' && state.command.outcome !== 'completed' && !['sending', 'accepted'].includes(state.command.state) && <p role="status">
           {`The stage did not go to the sample: ${state.command.message || state.command.outcome || state.command.state}`}</p>}

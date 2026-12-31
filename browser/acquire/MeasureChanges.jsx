@@ -26,7 +26,9 @@ function Regions({ value, change }) {
 }
 
 const EDITORS = {
-  temperature: ({ s, set }) => <>
+  temperature: ({ s, set, caps }) => <>
+    {(caps?.stages?.length > 1 || (caps?.stages?.length && !caps.stages.includes(s.heater))) && <label>Heating stage <select aria-label="Heating stage" value={s.heater} onChange={(e) => set({ heater: e.target.value })}>
+      {['linkam', 'lakeshore'].map((k) => <option key={k} value={k} disabled={!caps.stages.includes(k)}>{k === 'linkam' ? 'Linkam' : 'Lakeshore'}{caps.stages.includes(k) ? '' : ' (not connected)'}</option>)}</select></label>}
     <List {...{ s, set }} k="temps" label="Temperatures (°C)" unit=" °C" read={(text) => temperatures(text, s.soak).values} />
     <label>Once it is there within 1 °C, wait <Number_ {...{ s, set }} k="soak" label="Wait at each temperature (s)" min="0" /> s</label>
     <label>Afterwards <select aria-label="The heater afterwards" value={s.heaterOff ? 'off' : 'stay'} onChange={(e) => set({ heaterOff: e.target.value === 'off' })}><option value="off">turn the heater off</option><option value="stay">stay at the last temperature</option></select></label>
@@ -63,6 +65,7 @@ const EDITORS = {
         <option value="alignment_gisaxs">full (about 90 s)</option><option value="quickalign_gisaxs">quick, when it is nearly right already</option>
         <option value="alignement_gisaxs_doblestack">full, for the double-stack holder</option><option value="alignement_gisaxs_hex">full, with the coarse stage</option></select></label>
       <label title="The angle of the reflection used to align, a little above the critical angle">Reflection at <Number_ {...{ s, set }} k="alignAngle" label="Angle for the alignment (°)" min="0.02" max="2" />°</label>
+      {caps?.together && <label className="choice" title="Saves moving the beamstop and the attenuators back and forth for every sample. Untick it if the samples drift or dry"><input type="checkbox" checked={s.together} onChange={(e) => set({ together: e.target.checked })} /> Align all samples first, then measure them</label>}
       <label>If a sample cannot be aligned <select aria-label="If a sample cannot be aligned" value={s.goOn ? 'on' : 'stop'} onChange={(e) => set({ goOn: e.target.value === 'on' })}>
         <option value="on">leave it out, mark it, go on</option><option value="stop">stop the queue</option></select></label></details>}</>,
   positions: ({ s, set }) => <>

@@ -12,7 +12,7 @@ SCAN = dict(manager_state="executing_queue", re_state="running", worker_environm
             worker_environment_exists=True, running_item_uid="scan")
 IDLE = dict(manager_state="idle", re_state="idle", worker_environment_state="idle",
             worker_environment_exists=True, running_item_uid=None)
-PLANS = ("start_pump", "start_vent", "linkam_set", "linkam_off", "camera_snapshot")
+PLANS = ("start_pump", "start_vent", "linkam_set", "linkam_off", "lakeshore_set", "lakeshore_off", "camera_snapshot")
 
 
 class Worker:
@@ -226,3 +226,18 @@ def test_without_redis_nothing_starts_and_leaving_staff_tools_still_closes():
         run(app.post("queue-action", {"action": "start", "expected": "q"}))
     run(app.post("direct-beam", {"action": "leave"}))
     assert app.controls.direct_beam.await_args.args[0] == {"action": "close"}
+
+
+def test_lakeshore_and_go():
+    worker = Worker()
+    ui = rig(worker)
+    for body in ({}, dict(temperature=700), dict(temperature="60")):
+        with pytest.raises(Refused):
+            run(ui.lakeshore(body))
+    run(ui.lakeshore(dict(temperature=80)))
+    assert worker.log[-1] == ("lakeshore_set", [80])
+    ui = rig(worker)
+    run(ui.lakeshore(dict(off=True)))
+    assert worker.log[-1] == ("lakeshore_off", [])
+    run(ui.go({}))
+    assert "go_now" in str(worker.log[-1])

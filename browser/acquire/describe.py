@@ -9,7 +9,7 @@ AXES = {**{f"sample_piezo_{a}": (a.upper(), "µm") for a in "xyz"}, "sample_piez
 MOVES = {"waxs": "WAXS arc", "energy": "energy", "attenuation": "attenuation", "oav_acquire_time": "camera exposure",
          "oav2_acquire_time": "camera exposure"}
 SIMPLE = {"shopen": "Open the shutter", "shclose": "Close the shutter", "start_pump": "Pump the chamber", "start_vent": "Vent the chamber",
-          "linkam_off": "Turn the heater off", "camera_snapshot": "Camera pictures", "queue_stop": "The queue stops here",
+          "linkam_off": "Turn the heater off", "lakeshore_off": "Turn the heater off", "camera_snapshot": "Camera pictures", "queue_stop": "The queue stops here",
           "move_piezo_xy": "Move the sample", "move_piezo_xz": "Move the sample", "move_huber_xy": "Move the stage", "move_huber_xz": "Move the stage"}
 
 
@@ -58,13 +58,19 @@ def words(item):
             visits *= n
             wait = axis.get("settle") or axis.get("soak") or axis.get("period") or max(0, (axis.get("every") or 0) - float(spec.get("exposure_s") or 0))
             waits += visits * float(wait)
+        timed = next((a["exposures"] for a in spec.get("axes") or [] if a.get("exposures")), None)
+        exposure = sum(timed) / len(timed) if timed else float(spec.get("exposure_s") or 0)
         text = ", ".join([*(w for w, _ in found if w), *(["each image at a new spot"] if spec.get("spots") and points > 1 else [])])
         return dict(sample=spec.get("name"), sample_id=(spec.get("md") or {}).get("sample_id"), data=True, points=points, grazing=spec.get("geometry") == "reflection",
-                    what=f"{detectors(spec.get('detectors') or [])} · {text or 'one image'}", seconds=points * float(spec.get("exposure_s") or 0) + waits, **({"again": True} if spec.get("scan_name") == "energy_scan_back" else {}))
+                    what=f"{detectors(spec.get('detectors') or [])} · {text or 'one image'}", seconds=points * exposure + waits, **({"again": True} if spec.get("scan_name") == "energy_scan_back" else {}))
     if name == "load_sample":
         return dict(sample_id=args[1], holder_id=args[0], what="Go to the sample", goes=True)
     if name == "align_sample":
         return dict(sample_id=args[1], holder_id=args[0], what=f"Align the surface at {args[5]:g}°", goes=True, seconds=90)
+    if name == "align_samples":
+        return dict(sample_ids=[f[0] for f in args[1]], holder_id=args[0], what=f"Align {len(args[1])} samples at {args[4]:g}°", goes=True, seconds=90 * len(args[1]))
+    if name == "wait_for_go":
+        return dict(what="Wait for Go" + (f": {args[0]}" if args and args[0] else ""), waits=True)
     if name == "exchange_holder":
         return dict(what="Change the bar")
     if name == "move_stages":
@@ -74,6 +80,8 @@ def words(item):
         return dict(goes=device.startswith("sample_piezo_") and name == "mv", what=f"Move {MOVES.get(device, device.removeprefix('sample_').replace('_', ' '))} {'by' if name == 'mvr' else 'to'} {value:g}")
     if name == "det_exposure_time":
         return dict(what=f"Detector exposure {args[0]:g} s")
+    if name == "lakeshore_set":
+        return dict(what=f"Heater to {args[0]:g} °C")
     if name == "linkam_set":
         return dict(what=f"Heater to {args[0]:g} °C at {args[1]:g} °C/min")
     if name in SIMPLE:

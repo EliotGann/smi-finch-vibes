@@ -4,7 +4,7 @@ import json
 from time import time
 
 from . import readbacks
-from .addresses import BOOK, LINKAM, STATUS
+from .addresses import BOOK, LAKESHORE, LINKAM, STATUS
 from .readbacks import attenuation, foils, number, photon_energy
 from .shared_redis import redis_client
 
@@ -76,6 +76,7 @@ def chamber_state(pressure, published):
 def beamline_status(store):
     raw = readbacks.read_many({**{name: BOOK.get(name) for name in STATUS}, **foils()})
     linkam = readbacks.read_numbers({name: BOOK.get(f"linkam_{name}") for name in LINKAM})
+    lakeshore = readbacks.read_numbers({name: BOOK.get(f"lakeshore_{name}") for name in LAKESHORE})
     chamber, busy, down = store.read(3, "swaxsstatus:chamber", "swaxsstatus:re_busy", "swaxsstatus:beam_down")
     # The RunEngine's own metadata, which every new run carries.
     proposal, project, about, cycle = login_records(store, "data_session", "project_name", "proposal", "cycle")
@@ -104,6 +105,9 @@ def beamline_status(store):
         ),
         direct_beam=direct_beam(store),
         linkam=dict(linkam, heating=linkam["heating"] == 1),
+        # Without a sensor it reports absolute zero.
+        lakeshore=dict(temperature=t if (t := lakeshore["temperature"]) is not None and -270 < t < 1000 else None,
+                       setpoint=None if lakeshore["setpoint"] is None else round(lakeshore["setpoint"] - 273.15, 2), heating=bool(lakeshore["range"])),
         detectors=dict(saxs=raw["saxs_detector"], waxs=raw["waxs_detector"]),
         scan={k: busy.get(k) for k in ("plan", "scan_id", "sample_name", "since")} if busy else None,
         proposal=proposal,

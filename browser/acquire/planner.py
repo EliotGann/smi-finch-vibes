@@ -234,6 +234,17 @@ class Alignment(BaseModel):
     angle: float = Field(0.15, ge=0.02, le=2)
     when: Literal['once', 'missing', 'temperature'] = 'once'  # missing: only samples without a good alignment
     go_on: bool = True
+    together: bool = True  # all films of a round one after the other, before anything is measured
+
+
+class Part(BaseModel):
+    """One piece of a file name of one's own: something recorded, or a fixed text."""
+    part: Literal['energy', 'arc', 'distance', 'temperature', 'phi', 'incidence', 'x', 'y', 'number', 'time', 'exposure', 'text']
+    label: str | None = Field(None, max_length=20, pattern=r'^[A-Za-z0-9_.+-]*$')
+    digits: int | None = Field(None, ge=0, le=5)
+
+    def wire(self):
+        return self.label or '' if self.part == 'text' else self.model_dump(exclude_none=True)
 
 
 class Measurement(BaseModel):
@@ -242,8 +253,13 @@ class Measurement(BaseModel):
     here: str = Field('', max_length=128)
     suffix: str = Field('', max_length=60, pattern=r'^[A-Za-z0-9_.+-]*$')  # added to every name
     condition: str = Field('', max_length=200)  # kept with the data
+    name_parts: list[Part] | None = Field(None, max_length=20)  # instead of the usual file name
+    wait: Literal['no', 'start', 'each'] = 'no'  # for somebody to press Go
+    wait_for: str = Field('', max_length=200)
     q: Literal['both', 'saxs', 'waxs'] = 'both'
     exposure: float = Field(gt=0, le=3600, allow_inf_nan=False)
+    exposures: list[Annotated[float, Field(gt=0, le=3600, allow_inf_nan=False)]] = Field([], max_length=100)  # one for each value of `exposures_of`
+    exposures_of: Literal['arc', 'incidence'] = 'arc'
     arc: list[float] = Field([], max_length=50)
     saxs_from: float = Field(15, ge=-20, le=90)  # degrees of the arc below which SAXS is left out, where every angle is a round of its own
     pictures: bool = False  # a camera picture of each sample when it is first visited
@@ -260,6 +276,7 @@ class Measurement(BaseModel):
     spots: tuple[Micrometres, Micrometres] | None = None  # width and height over which every image gets its own spot
     background: tuple[Finite, Finite] | None = None  # the same again this far beside each sample, µm
     temperatures: list[float] = Field([], max_length=200)  # °C; all samples at one before the next
+    heater: Literal['linkam', 'lakeshore'] = 'linkam'
     heater_off: bool = False  # after the last temperature
     soaks: list[Annotated[float, Field(ge=0, le=86400)]] | None = Field(None, max_length=200)  # one for each temperature, instead of `soak`
     offset: tuple[Finite, Finite] = (0, 0)  # µm by which this measurement is beside every saved position
@@ -329,7 +346,13 @@ def follow(items, samples):
     for i, item in enumerate(items):
         new = copy.deepcopy({k: item[k] for k in ('item_type', 'name', 'args', 'kwargs', 'meta') if k in item})
         args = new.get('args') or []
-        if new.get('name') in ('load_sample', 'align_sample') and len(args) > 2:
+        if new.get('name') == 'align_samples' and len(args) > 1:
+            for film in args[1]:
+                holder, version, _ = samples.get(film[0], (None, None, None))
+                if holder == args[0] and version != film[1]:
+                    film[1] = version
+                    first = i if first is None else first
+        elif new.get('name') in ('load_sample', 'align_sample') and len(args) > 2:
             holder, version, _ = samples.get(args[1], (None, None, None))
             if holder == args[0] and version != args[2]:
                 args[2] = version
@@ -402,27 +425,51 @@ def untouched(spots, used, gap, m):
     return best, distance(best)
 
 
-def example_name(spec, energy):
-    """How the first image will be called, as smi-plans and the beamline build it, without the detector distance."""
-    first, shown = {a.get('name') if a['type'] == 'motor' else a['type']: a for a in spec['axes']}, []
-    value = lambda kind: first[kind]['values'][0]
-    if 'energy' in first or energy is not None:
-        shown.append(f"{value('energy') if 'energy' in first else energy:.2f}eV")
-    if 'arc' in first:
-        shown.append(f"wa{value('arc'):04.1f}")
-    shown += [text for kind, text in (('temperature', '{:.1f}C'), ('phi', 'phi{:.2f}'), ('incidence', 'ai{:.3f}')) if kind in first
-              for text in [text.format(value(kind))]]
+def example_name(spec, energy, distance=None):
+    """How the first image will be called, as smi-plans and the beamline build it, without an unknown detector distance."""
+    first = {a.get('name') if a['type'] == 'motor' else a['type']: a for a in spec['axes']}
+    found = {k: first[k]['values'][0] for k in ('energy', 'arc', 'temperature', 'phi', 'incidence') if k in first}
+    found = {**({'energy': energy} if energy is not None else {}), **({'distance': distance} if distance else {}), **found}
+    timed = next((a['exposures'][0] for a in spec['axes'] if a.get('exposures')), None)
+    found['exposure'] = spec.get('exposure_s') if timed is None else timed
     if 'spatial' in first:
-        shown += [f'{k}{first["spatial"][k][0] - first["spatial"]["center"][i]:.0f}' for i, k in enumerate('xy') if first['spatial'].get(k)]
+        found.update({k: first['spatial'][k][0] - first['spatial']['center'][i] for i, k in enumerate('xy') if first['spatial'].get(k)})
     if 'time' in first:
-        shown.append('n00000_t0.0s')
-    return '_'.join([spec['name'], *shown])
+        found.update(number=0, time=0)
+    usual = spec.get('name_tokens') is None
+    parts = [dict(part=k) for k in ('energy', 'arc', *(['distance'] if distance else []), 'temperature', 'phi', 'incidence', 'x', 'y', 'number', 'time')
+             if k in found and (k != 'arc' or 'arc' in first)] + ([dict(part='exposure')] if timed is not None else []) if usual else spec['name_tokens']
+    shown = []
+    for part in parts:
+        if isinstance(part, str):
+            shown.append(part)
+        elif part['part'] in found or part['part'] in ('energy', 'arc', 'distance'):
+            label, how, unit = NAMING[part['part']]
+            how = f".{part['digits']}f" if part.get('digits') is not None else how
+            value = found.get(part['part'])
+            shown.append(part.get('label', label) + ('…' if value is None else f'{value:{how}}') + unit)
+        else:
+            raise ValueError(f"The file name cannot show the {part['part']}, because this scan does not have it")
+    if not usual:
+        varied = {'time' if a['type'] == 'time' else a.get('name') if a['type'] == 'motor' else a['type'] for a in spec['axes']
+                  if len(a.get('values') or []) > 1 or a['type'] == 'time' or any(len(a.get(k) or []) > 1 for k in 'xy')}
+        named = {p['part'] for p in parts if isinstance(p, dict)}
+        named |= {'time'} if 'number' in named else set()
+        place = next((a for a in spec['axes'] if a['type'] == 'spatial'), {})
+        named |= {'spatial'} if all(k in named for k in 'xy' if len(place.get(k) or []) > 1) else set()
+        if varied - named:
+            shown.append('n00001')
+    return '_'.join(t for t in [spec['name'], *shown] if t)
 
 
-def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=None, home=None, aligned=(), phi_now=None, limits=None, used=None):
+# As smi-plans writes them: label, digits, unit.
+NAMING = dict(energy=('', '.2f', 'eV'), arc=('wa', '04.1f', ''), distance=('sdd', '.1f', 'mm'), temperature=('', '.1f', 'C'), phi=('phi', '.2f', ''),
+              incidence=('ai', '.3f', ''), x=('x', '.0f', ''), y=('y', '.0f', ''), number=('n', '05.0f', ''), time=('t', '.1f', 's'), exposure=('', 'g', 's'))
+
+def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=None, home=None, aligned=(), phi_now=None, limits=None, used=None, batch=False):
     """Queue items for the whole batch, and the same in words. Each sample's data goes to its own proposal.
 
-    `aligned` are the samples that have a good alignment already.
+    `aligned` are the samples that have a good alignment already. With `batch` the worker can align several in one go.
     """
     proposals, first = proposals or {}, active
     if bool(m.samples) == bool(m.here.strip()):
@@ -452,6 +499,11 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
     if film and ((m.spots and m.spots[1]) or m.creep[1] or m.offset[1] or (m.background and m.background[1]) or any(p.offset[1] for p in m.samples)
                  or any(p.height and p.ny > 1 for p in (m.pattern, *(s.pattern for s in m.samples)) if p)):
         raise ValueError('At grazing incidence the height of the surface is Y, so spots, positions and offsets can only go along X')
+    timed = dict(zip(m.arc if m.exposures_of == 'arc' else m.incidence, m.exposures))
+    if m.exposures and len(m.exposures) != len(m.arc if m.exposures_of == 'arc' else m.incidence):
+        raise ValueError(f'Give one exposure time for each {"WAXS" if m.exposures_of == "arc" else "incidence"} angle')
+    if m.exposures and m.pattern and m.series:
+        raise ValueError('An exposure for each angle does not go with several positions and a time series together')
     placed = m.pattern or m.spots or m.background or any(m.offset) or any(any(p.offset) for p in m.samples)
     if placed and any(at is None for at in ([p.at for p in m.samples] or [home])):
         raise ValueError('The position is not known, so the spots cannot be placed around it')
@@ -480,6 +532,10 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
     if m.open_shutter:
         items.append(dict(item_type='plan', name='shopen'))
         steps.append('Open the photon shutter')
+
+    def wait():
+        items.append(dict(item_type='plan', name='wait_for_go', args=[m.wait_for.strip()]))
+        steps.append('Wait until somebody presses Go' + (f': {m.wait_for.strip()}' if m.wait_for.strip() else ''))
     detectors = dict(both='SAXS and WAXS', saxs='SAXS', waxs='WAXS')[m.q]
     seconds, images, last = 0, 0, None
 
@@ -499,8 +555,24 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
         arc = [at_arc] if late else m.arc[::-1] if i % 2 else m.arc
         mine = own_settings(m, place)
         shadowed = late and m.q == 'both' and at_arc < m.saxs_from  # the WAXS detector would be in front of the other
+        heated = False
         turn = share[place and place.id] = share.get(place and place.id, -1) + 1
         exposure = place and place.exposure or m.exposure
+        each_time = timed if not (place and place.exposure) else {}  # a time of its own counts for all its images
+        if late and m.exposures_of == 'arc' and each_time:
+            exposure, each_time = each_time[at_arc], {}
+        if leads and m.align and m.align.together and batch and (temperature is None or not i or m.align.when == 'temperature'):
+            films = [p for p in m.samples if not (m.align.when == 'missing' and p.id in aligned)
+                     and (p.id, warm if m.align.when == 'temperature' else 0) not in tried]
+            if len(films) > 1:
+                hot = (temperature, soaks[warm], *([m.heater] if m.heater != 'linkam' else [])) if temperature is not None else ()
+                items.append(dict(item_type='plan', name='align_samples', args=[
+                    films[0].holder_id, [[p.id, p.updated, proposals.get(p.id) or ''] for p in films], reach_um, m.align.routine, m.align.angle, m.align.go_on, not m.arc, *hot]))
+                steps.append((f'Heat to {temperature:g} °C and wait {soaks[warm]:g} s once it is there. ' if hot else '') + f'Align {len(films)} samples, one after the other')
+                tried.update((p.id, warm if m.align.when == 'temperature' else 0) for p in films)
+                seconds += ALIGNING * len(films)
+                active = proposals.get(films[-1].id) or active
+                heated = bool(hot)
         # As with the arc, every other energy scan goes back down, and nothing waits for the return.
         down = bool(i % 2) and m.energy_order == 'alternate' and not m.energy_repeat
         passes = [(back, shift) for shift in ((0, 0), m.background) if shift is not None
@@ -514,13 +586,15 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
             if place and (not n or m.incidence):
                 # At a new temperature the alignment waits for it, since the film moves with the heat.
                 heats = aligns and temperature is not None and leads
-                visit(place, aligns, (temperature, soaks[warm]) if heats else ())
+                visit(place, aligns, (temperature, soaks[warm], *([m.heater] if m.heater != 'linkam' else [])) if heats else ())
                 if aligns:
                     tried.add(attempt)
                     seconds += ALIGNING
             if m.pictures and place and not n and place.id not in seen:
                 seen.add(place.id)
                 items.append(dict(item_type='plan', name='camera_snapshot', kwargs=dict(label='snapshot', md=dict(place.md(), sample_name=name))))
+            if not n and (m.wait == 'each' or (m.wait == 'start' and not i)):
+                wait()
             center = place.at if place else home
             if placed:
                 beside_by = tuple(a + b for a, b in zip(m.offset, place.offset if place else (0, 0)))
@@ -535,7 +609,7 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
                 center = (center[0] + moved[place.id][0], center[1] + moved[place.id][1])
             axes, now = axes_of(mine, energies[::-1] if back else energies, arc, center if placed else None, shift, exposure)
             if temperature is not None:  # on every scan, so that a changed order of the queue cannot measure at another one
-                axes.insert(0, Axis('temperature', dict(values=[temperature], soak=soaks[warm] if leads and not n and not heats else 0, heater='linkam')))
+                axes.insert(0, Axis('temperature', dict(values=[temperature], soak=soaks[warm] if leads and not n and not heats and not heated else 0, heater=m.heater)))
             context = dict(piezo_x='piezo.x', **({} if film else {'piezo_y': 'piezo.y'})) if placed else {}
             if m.incidence and m.align and m.align.routine.endswith('hex'):
                 context['th_axis'] = 'stage.th'
@@ -545,6 +619,11 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
                 name=name + ('_bkg' if beside else ''), q='waxs' if shadowed else m.q, geometry='reflection' if m.incidence else 'transmission', exposure=exposure,
                 axes=axes, project=place.project if place else '', title=title,
                 md=dict(place.md() if place else {}, **({'background': True} if beside else {}), **({'condition': m.condition} if m.condition else {})) or None, context=context or None)
+            if m.name_parts is not None:
+                item['args'][0]['name_tokens'] = [p.wire() for p in m.name_parts]
+            if each_time:
+                changing = next(a for a in item['args'][0]['axes'] if (a.get('name') if a['type'] == 'motor' else a['type']) == m.exposures_of)
+                changing['exposures'] = [each_time[v] for v in changing['values']]
             if m.align:
                 item['args'][0]['if_aligned'] = True  # without a good alignment the angle is unknown, and the worker leaves the sample out
             if offsets:
@@ -561,17 +640,18 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
             items.append(item)
             count = math.prod(a.count for a in axes)
             images += count
-            seconds += (count * (max(exposure, m.series.every) if m.series else exposure)
+            mean = sum(each_time.values()) / len(each_time) if each_time else exposure
+            seconds += (count * (max(mean, m.series.every) if m.series else mean)
                         + (count // (trial[-1].count if m.series else 1) if energies else 0) * SETTLE)
             last = (energies[0] if back else energies[-1]) if energies else None
-            heat = f'Heat to {temperature:g} °C and wait {soaks[warm]:g} s once it is there. ' if temperature is not None and leads and not n else ''
+            heat = f'Heat to {temperature:g} °C and wait {soaks[warm]:g} s once it is there. ' if temperature is not None and leads and not n and not heated else ''
             where = ('Again, backwards' if again and not beside else f'{shift[0]:+g} µm in X and {shift[1]:+g} µm in Y beside {name}, as background' if beside else ('Align ' if aligns else 'Go to ') + name if place
                      else name + (', around the present position' if placed else ', without moving'))
             if arc and not late and i % 2 and len(arc) > 1:
                 now[0] += ' (the other way round)'
             if placed and place and any(beside_by):
                 where += f', {beside_by[0]:+g} µm in X and {beside_by[1]:+g} µm in Y beside'
-            steps.append(f'{heat}{where}: {exposure:g} s on {"WAXS" if shadowed else detectors}' + (f' at {"; ".join(now)}' if now else ''))
+            steps.append(f'{heat}{where}: {", ".join(f"{t:g}" for t in each_time.values()) or f"{exposure:g}"} s on {"WAXS" if shadowed else detectors}' + (f' at {"; ".join(now)}' if now else ''))
         if placed and not place:
             items.append(go_to(home))
             steps.append('Move back to where the stage is now')
@@ -592,6 +672,12 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
         notes.append(f'{special} of {len(m.samples)} samples have settings of their own from the list.')
     if any(m.offset):
         notes.append(f'Everything is measured {m.offset[0]:g} µm in X and {m.offset[1]:g} µm in Y beside the saved positions.')
+    if m.exposures:
+        notes.append('The exposure time is recorded with every image. Compare images of different times per second.')
+    if m.wait != 'no':
+        notes.append('While it waits, Finch shows a Go button at the top. The scan starts about 2 s after it is pressed.')
+    if m.name_parts is not None:
+        notes.append('These are file names of your own. Images they would not tell apart are numbered. Staff know the usual names better.')
     if m.incidence and not m.align:
         notes.append('Incidence angles count from the angle saved or aligned with each sample.')
     if m.align:
@@ -618,7 +704,7 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
         warnings.append('This does not open the photon shutter.')
     if temps:
         if m.heater_off:
-            items.append(dict(item_type='plan', name='linkam_off'))
+            items.append(dict(item_type='plan', name=f'{m.heater}_off'))
             steps.append('Turn the heater off')
         notes.append(('' if m.heater_off else f'The heater stays at {temps[-1]:g} °C afterwards. ') + 'The time it takes to heat and cool is not counted. The measured temperature is recorded with every image.')
         if max(temps) > HOT:

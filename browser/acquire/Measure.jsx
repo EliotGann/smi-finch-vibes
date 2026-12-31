@@ -3,6 +3,7 @@ import { usePassing } from './usePassing';
 import { duration } from './QueueBar';
 import { usePoll } from './app';
 import { FIRST, STARTS, imagesOf, problemOf, startOf, upgraded, wire } from './changes';
+import MeasureAdvanced from './MeasureAdvanced';
 import MeasureChanges from './MeasureChanges';
 import { details, fatesOf, hasPosition, poseOf } from './sampleData';
 
@@ -64,7 +65,7 @@ export default function Measure({ state, bookmarks, request }) {
   const [settings, set, saved, setSaved] = useSettings();
   const { q, exposure, on, open, close } = settings;
   const [here, setHere] = useState(false), [name, setName] = useState('');
-  const [status] = usePoll('beamline-status', 5000), heater = Number.isFinite(status?.linkam?.temperature);
+  const [status] = usePoll('beamline-status', 5000), stages = ['linkam', 'lakeshore'].filter((k) => Number.isFinite(status?.[k]?.temperature)), heater = stages.length > 0;
   const [plan, setPlan] = useState(null), [notice, setNotice] = usePassing(), [busy, setBusy] = useState(false);
   const chosen = marked.map(m => samples.find(s => s.id === m.id)).filter(Boolean);
   const onHolder = samples.filter(s => s.holder_id === mounted && hasPosition(s));
@@ -83,7 +84,8 @@ export default function Measure({ state, bookmarks, request }) {
       ...(hasPosition(s) ? { at: [poseOf(s).piezo_x, poseOf(s).piezo_y] } : {}) })),
     here: here ? name : '', q, exposure: Number(exposure), open_shutter: open, close_shutter: close, ...wire(settings) };
   const fresh = state?.capabilities?.fresh_spots, counts = imagesOf(settings);
-  const caps = { align: state?.capabilities?.aligns };
+  const plans = state?.capabilities?.plans || [];
+  const caps = { align: state?.capabilities?.aligns, together: plans.includes('align_samples'), wait: plans.includes('wait_for_go'), exposures: state?.capabilities?.exposures, stages };
   const stage = holders.find(h => h.id === mounted)?.name;
   const strays = !here && chosen.some(s => s.holder_id !== mounted), loose = !here && chosen.some(s => !s.holder_id);
   // Other bars with samples that have positions: they can be planned now and are measured one bar after the other.
@@ -94,6 +96,7 @@ export default function Measure({ state, bookmarks, request }) {
     : here ? (!name.trim() ? 'Enter a name for this measurement.' : on.includes('incidence') || settings.beside || +settings.moveX || +settings.moveY ? 'Incidence angles, backgrounds and shifts need samples from the list.' : problemOf(settings))
       : !chosen.length ? 'Choose samples first, or measure where the stage is now.'
         : loose ? 'Some of these samples are on no bar or holder.'
+          : on.includes('temperature') && status && !stages.includes(settings.heater) ? `The heating stage ${settings.heater === 'linkam' ? 'Linkam' : 'Lakeshore'} is not connected.`
           : chosen.some(s => !hasPosition(s)) ? 'Some checked samples have no position yet. Place them on the Camera page.'
             : on.includes('incidence') && settings.align !== 'no' && !caps.align ? 'Aligning in the queue needs an update of the beamline software. Choose “no, use the saved angles”, or ask staff.' : problemOf(settings);
   // Nothing else waits, so what starts is the plan on this page.
@@ -141,7 +144,7 @@ export default function Measure({ state, bookmarks, request }) {
       <label title="Ticks what usually changes in such an experiment. Tick more below">Start from <select aria-label="At each sample" value={startOf(on)} onChange={e => set({ on: STARTS[e.target.value][1], ...(e.target.value !== 'image' && q === 'saxs' && STARTS[e.target.value][1].includes('arc') ? { q: 'both' } : {}) })}>
         {!startOf(on) && <option value="">A combination, as ticked below</option>}
         {Object.entries(STARTS).map(([k, [text]]) => <option key={k} value={k} disabled={(k === 'temperature' && !heater) || (k === 'incidence' && here)}
-          title={k === 'temperature' && !heater ? 'The heating stage (Linkam) is not connected.' : undefined}>{text}{k === 'temperature' && !heater ? ' (heating stage not connected)' : ''}</option>)}</select></label>
+          title={k === 'temperature' && !heater ? 'No heating stage is connected.' : undefined}>{text}{k === 'temperature' && !heater ? ' (heating stage not connected)' : ''}</option>)}</select></label>
       <label title="SAXS looks at small angles with the far detector, WAXS at wide angles with the near one">Detectors <select aria-label="Detectors" value={q} onChange={e => set({ q: e.target.value })}>
         <option value="both">SAXS and WAXS</option><option value="saxs">SAXS (pil2M, small angles)</option><option value="waxs">WAXS (pil900KW, wide angles)</option></select></label>
       <label title="How long each image is exposed, in seconds">Exposure of each image <input type="number" min="0" step="any" value={exposure} aria-label="Exposure of each image (s)" onChange={e => set({ exposure: e.target.value })} /> s</label>
@@ -158,6 +161,7 @@ export default function Measure({ state, bookmarks, request }) {
         <label title="Kept with the data of every scan, so that you can search for it later">Condition <input aria-label="Condition" maxLength={200} placeholder="-0.5 V, 80 % humidity" value={settings.condition} onChange={e => set({ condition: e.target.value })} /></label>
         <label title="Such as _run2, to tell a repeat from the first time">Add to every name <input aria-label="Add to every name" maxLength={60} placeholder="_run2" value={settings.suffix} onChange={e => set({ suffix: e.target.value })} /></label>
       </details>
+      <MeasureAdvanced s={settings} set={set} caps={caps} sample={here ? name || 'sample' : chosen[0]?.name || 'sample'} />
       <span className="shutter-choice" title="The shutter that lets the X-ray beam through to the sample">Photon shutter:
         <label className="choice"><input type="checkbox" checked={open} onChange={e => set({ open: e.target.checked })} /> open first</label>
         <label className="choice"><input type="checkbox" checked={close} onChange={e => set({ close: e.target.checked })} /> close at the end</label></span>

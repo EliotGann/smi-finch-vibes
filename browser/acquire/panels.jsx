@@ -107,6 +107,27 @@ function Linkam({ status, state, post }) {
   </section>;
 }
 
+function Lakeshore({ status, state, post }) {
+  const [temperature, setTemperature] = useState(''), [trend] = usePoll('lakeshore-trend', 5000);
+  const now = status?.lakeshore || {}, present = Number.isFinite(now.temperature), plans = state?.capabilities?.plans || [];
+  const valid = temperature.trim() !== '' && Number.isFinite(+temperature), can = plans.includes('lakeshore_set');
+  const free = state?.connected && state.idle && !BUSY.includes(state.command?.state);
+  const command = /^lakeshore_/.test(state?.command?.plan) ? state.command : null;
+  if (!present && !can) return null;
+  return <section aria-label="Lakeshore">
+    <h3 title="The heating stage on the Lakeshore controller">Heating stage (Lakeshore)</h3>
+    {present ? <p><strong>{now.temperature.toFixed(1)} °C</strong> → {now.setpoint} °C · {now.heating ? 'on' : 'off'}</p> : <p>Not connected: it reports no temperature.</p>}
+    {present && <Trend points={trend || []} />}
+    {present && <div className="actions">
+      <label>Temperature (°C) <input type="number" step="any" aria-label="Lakeshore temperature (°C)" value={temperature} onChange={e => setTemperature(e.target.value)} /></label>
+      <button disabled={!valid || !free || !can} onClick={() => window.confirm(`Heat or cool to ${+temperature} °C now?`) && post('lakeshore', { temperature: +temperature })}>Set now</button>
+      <button disabled={!valid || !state?.connected || !can} onClick={() => post('lakeshore', { temperature: +temperature, queue: true })}>Add to queue</button>
+      <button disabled={!free || !can} onClick={() => post('lakeshore', { off: true })}>Turn off</button></div>}
+    {present && <small>How fast it goes is set at the controller.</small>}
+    {command && <small role="status">{command.value}: {outcome(command)}</small>}
+  </section>;
+}
+
 export function Environment({ state, staff, request }) {
   const [status, error] = usePoll('beamline-status', 2000);
   const [problem, setProblem] = useState('');
@@ -123,6 +144,7 @@ export function Environment({ state, staff, request }) {
     {state?.controls?.message && <p role="status">{state.controls.message}</p>}
     <Chamber {...{ status, state, staff, post }} />
     <Linkam {...{ status, state, post }} />
+    <Lakeshore {...{ status, state, post }} />
   </div>;
 }
 

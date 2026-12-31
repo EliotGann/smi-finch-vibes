@@ -153,6 +153,21 @@ class UserControls:
                                                  f"Linkam to {target[0]:g} °C added to the queue"))
         return await self.backend.controls.submit_named("linkam_set", target, value=f"{target[0]:g} °C")
 
+    async def lakeshore(self, body):
+        if body.get("off"):
+            return await self.backend.controls.submit_named("lakeshore_off", [], value="off")
+        target = body.get("temperature")
+        if type(target) not in (int, float) or not -196 <= target <= 600:
+            raise Refused("Enter a temperature from -196 to 600 °C")
+        if body.get("queue"):
+            return await self.report(self._queue([{"item_type": "plan", "name": "lakeshore_set", "args": [target]}],
+                                                 f"Lakeshore to {target:g} °C added to the queue"))
+        return await self.backend.controls.submit_named("lakeshore_set", [target], value=f"{target:g} °C")
+
+    async def go(self, body):
+        """Let the plan that waits for somebody go on."""
+        return await self.report(self._simple("go_now", "Going on"))
+
     async def proposal(self, body):
         """The profile's proposal_swap: checks the present user's access, then new runs go there."""
         number = body.get("number")

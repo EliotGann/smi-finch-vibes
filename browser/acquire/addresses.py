@@ -11,6 +11,8 @@ STATUS = ("ring_current", "ring_mode", "front_end", "photon", "fast", "beam_moni
           "waxs_arc", "saxs_detector", "waxs_detector", "bragg")
 LINKAM = ("temperature", "setpoint", "rate", "heating")
 OTHERS = ("foil", "huber_phi", "on_axis_route", "top_camera")
+LAKESHORE = ("temperature", "setpoint", "range")  # in C, in K, 0 is off
+OPTIONAL = tuple(f"lakeshore_{name}" for name in LAKESHORE)  # a table without them stays valid
 NAMES = (*STATUS, *(f"linkam_{name}" for name in LINKAM), *OTHERS)
 
 
@@ -18,7 +20,7 @@ def check(addresses):
     """A complete table of plain names, or an explanation."""
     if not isinstance(addresses, dict):
         raise ValueError('Expected {"addresses": {name: address}}')
-    missing, unknown = sorted(set(NAMES) - set(addresses)), sorted(set(addresses) - set(NAMES))
+    missing, unknown = sorted(set(NAMES) - set(addresses)), sorted(set(addresses) - set(NAMES) - set(OPTIONAL))
     if missing or unknown:
         raise ValueError(f"Missing: {', '.join(missing) or 'none'}. Unknown: {', '.join(unknown) or 'none'}")
     for name, value in addresses.items():

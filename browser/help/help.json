@@ -177,13 +177,39 @@
           "text": "Align the surface: of every sample first, only of samples not aligned yet, again at every temperature, or no, use the saved angles. Under How to align: the method (full takes about 90 s, quick when it is nearly right), the angle of the reflection, and what to do if a sample cannot be aligned: leave it out, mark it, go on, or stop the queue. Incidence angles count from the angle saved or aligned with each sample."
         },
         {
-          "text": "Check the plan: every film starts with its Align step, and about 90 s are counted for each alignment. Nothing moves a film in Y after its alignment, because Y is the height of the surface. If the choices are greyed out and say that aligning needs an update of the beamline software, choose no, use the saved angles, or ask staff."
+          "text": "Check the plan: all films are aligned first, one after the other, and then measured. That saves moving the beamstop back and forth. If your films drift or dry, untick Align all samples first under How to align. About 90 s are counted for each alignment. Nothing moves a film in Y after its alignment, because Y is the height of the surface. If the choices are greyed out and say that aligning needs an update of the beamline software, choose no, use the saved angles, or ask staff."
         },
         {
           "text": "A film that could not be aligned is not measured, because its angle is unknown, and the queue goes on. Afterwards, Samples and Queue list it under To look at again. Go to it brings it to the camera: is it in the beam and lying flat? The numbered buttons show the curves of its alignment scans. Then press Align and measure again."
         },
         {
           "text": "For new spots tick New spots, never the same place twice. For films they are spread along X only. Spots each time, within so many µm, says how many images share the area, and how far apart they are."
+        }
+      ]
+    },
+    {
+      "id": "advanced",
+      "group": "More kinds of measurement",
+      "title": "Wait for your own equipment, expose each angle differently, or name files yourself",
+      "also": [
+        "go",
+        "trigger",
+        "pump",
+        "potentiostat",
+        "exposure",
+        "file name",
+        "advanced"
+      ],
+      "intro": "In Experiment, Measure samples, these are under Advanced. Most experiments do not need them.",
+      "steps": [
+        {
+          "text": "Wait until I press Go: before the first scan or before every sample. Type a reminder, such as Start the syringe pump. When the queue gets there, a yellow line with a Go button appears on every page of the Control window. Start your equipment and press Go. The scan starts about 2 s later."
+        },
+        {
+          "text": "Another exposure for each: choose WAXS angle or incidence angle and type one time for each, such as 0.5, 5. The time is recorded with every image. A sample with an exposure of its own in the spreadsheet keeps that one."
+        },
+        {
+          "text": "File names of my own: choose the parts, their order, the letters in front and the digits. The name of the first image is shown while you build it. Images that your name would not tell apart get a number. Ask staff first: they know the usual names, and can help you better with those."
         }
       ]
     },
@@ -244,7 +270,7 @@
         "vent",
         "potentiostat"
       ],
-      "intro": "For samples on the heating stage (Linkam). The heater is part of the queue: it goes to a temperature, waits, and the samples are measured, each on new spots if you want.",
+      "intro": "For samples on a heating stage (Linkam or Lakeshore). The heater is part of the queue: it goes to a temperature, waits, and the samples are measured, each on new spots if you want.",
       "steps": [
         {
           "text": "The heating stage must be connected: the status bar then shows Heater and its temperature. In Experiment, Measure samples, choose the samples and Start from Images at several temperatures. If the heating stage is not connected the choice is greyed out and says so."

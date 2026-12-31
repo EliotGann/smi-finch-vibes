@@ -1339,3 +1339,11 @@ html { scrollbar-gutter: stable; }
 .problems li > div:first-child { flex: 1 1 20rem; }
 .problems .actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 .problems small { display: inline; }
+
+.go { position: sticky; top: 7.2rem; z-index: 5; display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin: .5rem 0; padding: .7rem 1rem; background: #fff4d6; border-left: 4px solid #b26a00; font-size: 1.05rem; }
+.go button { font-size: 1.1rem; padding: .4rem 1.6rem; }
+.name-builder ol { margin: .4rem 0; padding: 0; list-style: none; }
+.name-builder li { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: .2rem 0; }
+.name-builder li > span { flex: 1 1 8rem; }
+.name-builder li input { width: 6rem; }
+.name-builder b { overflow-wrap: anywhere; }
