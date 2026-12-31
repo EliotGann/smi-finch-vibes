@@ -43,7 +43,7 @@ def read_values(addresses):
 
 
 def remark(raw):
-    n, at = raw.get("n"), raw.get("time")
+    n, at = raw.get("n"), raw.get("time", raw.get("t"))  # the IOC's list says t, the worker's says time
     if not (isinstance(raw.get("text"), str) and isinstance(n, int) and isinstance(at, (int, float)) and math.isfinite(at)):
         raise ValueError("not a remark")
     return dict(n=n, time=at, who=str(raw.get("who") or ""), text=raw["text"])

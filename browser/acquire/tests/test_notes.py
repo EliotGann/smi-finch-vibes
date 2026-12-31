@@ -88,6 +88,12 @@ def test_the_ioc_is_there_while_its_clock_is_recent():
     assert notes.snapshot(ioc(note_condition=None, note_condition_info=None, note_pending=None, note_recent=None), NOW) == dict(condition="", info="", recent=[], pending=None)
 
 
+def test_the_iocs_own_list_says_t_for_the_time():
+    listed = json.dumps([dict(n=5, t=NOW - 60, who="AB", text="film"), dict(n=4, time=NOW - 90, who="", text="pump")])
+    assert notes.snapshot(ioc(note_recent=waveform(listed)), NOW)["recent"] == [
+        dict(n=5, time=NOW - 60, who="AB", text="film"), dict(n=4, time=NOW - 90, who="", text="pump")]
+
+
 @pytest.mark.parametrize("cut", ['[{"n": 5, "time": 1, "who": "A", "te', "{}", '[{"n": "x"}]', "[1]"])
 def test_remarks_that_cannot_be_read_are_not_guessed(cut):
     assert notes.snapshot(ioc(note_recent=waveform(cut)), NOW)["recent"] is None
