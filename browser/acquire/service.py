@@ -263,6 +263,7 @@ class Acquisition:
         else:
             try:
                 notes = self.exchange_notes()
+                status = status or self.beamline or None
                 catalogue = await asyncio.to_thread(self.samples().read)
                 if status:
                     await asyncio.to_thread(notes.watch_chamber, (status.get("chamber") or {}).get("state"))
@@ -273,26 +274,38 @@ class Acquisition:
                 if moving and not kept.get("now"):  # started by the queue or from elsewhere: note who goes and who comes
                     kept["now"] = dict(back=catalogue.get("mounted") if reading["slot"] else None, to=(running or {}).get("holder_id"), at=time.time())
                     await asyncio.to_thread(notes.set_now, kept["now"])
-                elif not moving and kept.get("now") and reading["state"] == "idle":
+                edit, told, truth = exchanger.reconcile(reading, catalogue, kept)  # what the exchanger measured beats what somebody clicked
+                if edit:
+                    await asyncio.to_thread(self.samples().edit, edit, None)
+                    catalogue = await asyncio.to_thread(self.samples().read, None, None, True)
+                if truth and (truth != kept.get("truth") or told):
+                    await asyncio.to_thread(notes.edit, lambda n: (n.update(truth=truth), n.update(told=told) if told else None))
+                    kept = await asyncio.to_thread(notes.read)
+                if reading["state"] in exchanger.STOPPED and kept.get("now", {}).get("to") and not kept.get("interrupted"):  # a load that was cut off is kept
+                    cut = dict(to=kept["now"]["to"], back=kept["now"].get("back"), at=time.time(), reason=(reading["result"] or {}).get("reason") or reading["state"])
+                    await asyncio.to_thread(notes.edit, lambda n: n.update(interrupted=cut))
+                    kept = await asyncio.to_thread(notes.read)
+                waiting = [i for i in self.backend.state.get("queue", []) if i.get("data")]
+                if not moving and kept.get("now") and reading["state"] == "idle":
                     await self.exchange_done(reading, catalogue, kept)
                     kept = await asyncio.to_thread(notes.read)
                     catalogue = await asyncio.to_thread(self.samples().read, None, None, True)
-                self.exchange_seen = exchanger.view(reading, catalogue, kept, running, self.tracker)
+                if (kept.get("interrupted") or {}).get("to") and reading["state"] not in exchanger.MOVING + exchanger.STOPPED:
+                    here = exchanger.holders_by_place(catalogue).get(reading["slot"]) if reading["slot"] else None
+                    if here and here["id"] == kept["interrupted"]["to"]:  # it is there after all
+                        await asyncio.to_thread(notes.edit, lambda n: n.pop("interrupted", None))
+                        kept = await asyncio.to_thread(notes.read)
+                self.exchange_seen = exchanger.view(reading, catalogue, kept, running, self.tracker, status=status, queue=dict(count=len(self.backend.state.get("queue", [])), scans=len(waiting)))
             except Exception as exc:
-                self.exchange_seen = dict(configured=True, state=None, problem=f"The notes about the sample exchanger cannot be read: {exc}", safe=dict(ok=False, text="Not safe to run: the sample exchanger cannot be read."), places=[], mismatches=[])
+                self.exchange_seen = exchanger.broken(reading, f"The notes about the sample exchanger cannot be read: {exc}")
         self.exchange_time = time.monotonic()
         return self.exchange_seen
 
     async def exchange_done(self, reading, catalogue, kept):
-        """An exchange has ended: the bar on the stage is the one of the place the exchanger names, and the stage motors were homed."""
-        book, mounted = self.samples(), catalogue.get("mounted")
-        here = exchanger.holders_by_place(catalogue).get(reading["slot"])
-        if (reading["result"] or {}).get("ok", True):
-            if here and here["id"] != mounted:
-                await asyncio.to_thread(book.edit, dict(op="mount", holder_id=here["id"], previous=mounted), None)
-            elif reading["slot"] == 0 and mounted:
-                await asyncio.to_thread(book.edit, dict(op="unmount", previous=mounted), None)
-            await asyncio.to_thread(book.edit, dict(op="homing", done=None))
+        """An exchange has ended. The bar on the stage was set right by what the exchanger measured; when the bar it was bringing is there, the stage motors were homed."""
+        here = exchanger.holders_by_place(catalogue).get(reading["slot"]) if reading["slot"] else None
+        if (reading["result"] or {}).get("ok", True) and here and here["id"] == (kept.get("now") or {}).get("to"):
+            await asyncio.to_thread(self.samples().edit, dict(op="homing", done=None))
         await asyncio.to_thread(self.exchange_notes().set_now, None)
 
     async def exchange_summary(self, status):
@@ -301,7 +314,7 @@ class Acquisition:
             view = await self.exchange_view(status)
         except Exception:
             return None
-        keep = ("configured", "exchange", "safe", "stage_confirmed")
+        keep = ("configured", "exchange", "safe", "stage_confirmed", "on_stage", "resume")
         homing = (getattr(self.bookmarks, "catalogue", None) or {}).get("homing")
         return dict({k: view.get(k) for k in keep}, homing=homing) if view.get("configured") else dict(configured=False, homing=homing)
 
@@ -874,7 +887,10 @@ class Acquisition:
         status = await self.backend.read("status")
         if (status.get("plan_queue_mode") or {}).get("ignore_failures") is not False:
             raise Refused("The queue must stop when a scan fails. Ask staff to change its mode")
-        await self.enqueue(added)
+        if body.get("front"):  # a film that Stop now cut: it goes before the others, so that the order of the night is kept
+            await self.add_batch({"items": added, "pos": "front"})
+        else:
+            await self.enqueue(added)
         return dict(message=f"{spec.get('name') or 'The measurement'} is in the queue again." + ("" if sample else " It measures where the stage is then."))
 
     async def move_stage(self, targets, name):
@@ -947,6 +963,9 @@ class Acquisition:
         if resource == "queue-action" and backend.queue_controls:
             if body["action"] in ("start", "resume", "reload"):
                 await self.refuse_direct_beam()
+            if body["action"] in ("pause-deferred", "pause-immediate", "stop-plan", "abort-plan") and (await self.exchange_view()).get("exchange") \
+                    and not (await self.exchange_view())["exchange"]["stopped"]:
+                raise Refused("The sample exchanger is moving. Pause and Stop of the queue do not act on the arm: Hold or Stop the exchanger with the buttons at the top of the page")
             expected = body["expected"]
             if body["action"] == "start":
                 await self.refuse_other_bar()

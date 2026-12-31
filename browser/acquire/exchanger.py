@@ -104,7 +104,7 @@ class Notes:
         """A venting makes the confirmation about the stage void."""
         if state in ("venting", "vented") and not self.read().get("vented_since"):
             self.edit(lambda n: n.update(vented_since=time.time(), vented_at=time.time()))
-        elif state == "pumped" and self.read().get("vented_since"):
+        elif state in ("pumping", "pumped") and self.read().get("vented_since"):
             self.edit(lambda n: n.pop("vented_since", None))
 
     def confirm_stage(self, by):
@@ -133,14 +133,15 @@ class Tracker:
     """The progress of one exchange over the whole of it, never going back, and the time left."""
 
     def __init__(self):
-        self.key = self.fraction = self.started = self.step_since = self.step = None
+        self.key = self.fraction = self.started = self.step_since = self.step = self.held_since = None
 
     def update(self, reading, phases, now=None):
         now = time.time() if now is None else now
         moving = reading["state"] in MOVING
         if not moving and reading["state"] not in STOPPED:
-            self.key = self.fraction = self.started = None
+            self.key = self.fraction = self.started = self.held_since = None
             return None
+        self.held_since = (now if self.held_since is None else self.held_since) if reading["state"] == "held" else None
         if self.started is None:
             self.started, self.fraction = now, 0.0
         step = step_key(reading["step"])
@@ -158,7 +159,7 @@ class Tracker:
         elapsed = now - self.started
         left = elapsed * (1 - self.fraction) / self.fraction if elapsed > 15 and self.fraction >= 0.1 else total * (1 - self.fraction)
         half = sum(s[2] for s in order if s[3] in ("prepare", "return")) / total if {"return", "load"} <= phases else None
-        return dict(fraction=self.fraction, left=left, left_words=time_words(left), half=half, total=total)
+        return dict(fraction=self.fraction, left=left, left_words=time_words(left), half=half, total=total, held_for=now - self.held_since if self.held_since is not None else 0)
 
 
 def holders_by_place(catalogue):
@@ -169,23 +170,37 @@ def name_of(catalogue, holder_id, fallback="a bar"):
     return next((h["name"] for h in (catalogue or {}).get("holders", []) if h["id"] == holder_id), fallback)
 
 
-def where_is_it(reading, catalogue):
-    """What is known about the bar, in words: after a fault this is what staff want first."""
-    here = holders_by_place(catalogue)
-    gripper, slot = reading["gripper"], reading["slot"]
-    held = None if gripper in (None, 0) else (here.get(gripper) or {}).get("name") or f"the bar of place {gripper}"
-    parts = []
-    if gripper is None:
+def bar_name(catalogue, place):
+    return (holders_by_place(catalogue).get(place) or {}).get("name") or f"The bar of place {place}"
+
+
+def bar_where(reading, holder):
+    """Where one bar is, from what the exchanger measured, or that nobody knows."""
+    n = holder.get("place")
+    if n and reading["gripper"] == n:
+        return f"{holder['name']} is in the gripper"
+    if n and reading["slot"] == n:
+        return f"{holder['name']} is on the stage"
+    if n and reading["gripper"] is not None and reading["slot"] is not None and reading["slots"].get(n) == "full":
+        return f"{holder['name']} is in its place {n}"
+    return f"{holder['name']}: not known, staff must look"
+
+
+def where_is_it(reading, catalogue, ids=()):
+    """What is known about the bars of an exchange that stopped, and about the gripper: after a fault this is what staff want first."""
+    holders = (catalogue or {}).get("holders", [])
+    parts = [bar_where(reading, h) for i in ids for h in holders if h["id"] == i and h.get("place")]
+    if reading["gripper"] is None:
         parts.append("Nobody knows whether the gripper holds a bar")
-    elif held:
-        parts.append(f"{held} is in the gripper")
-    if slot is None:
+    elif reading["gripper"] and not any("in the gripper" in p for p in parts):
+        parts.append(f"{bar_name(catalogue, reading['gripper'])} is in the gripper")
+    if reading["slot"] is None:
         parts.append("Nobody knows which bar is on the stage")
-    elif slot == 0:
+    elif reading["slot"] == 0:
         parts.append("The stage is empty")
-    elif slot:
-        parts.append(f"{(here.get(slot) or {}).get('name') or f'The bar of place {slot}'} is on the stage")
-    return ". ".join(parts)
+    elif not any("on the stage" in p for p in parts):
+        parts.append(f"{bar_name(catalogue, reading['slot'])} is on the stage")
+    return ". ".join(dict.fromkeys(parts))
 
 
 def mismatches(reading, catalogue, on_stage_place):
@@ -200,17 +215,117 @@ def mismatches(reading, catalogue, on_stage_place):
     return found
 
 
-def view(reading, catalogue, notes, running=None, tracker=None, started=None, now=None):
+def reconcile(reading, catalogue, notes, now=None):
+    """What the exchanger measured beats what somebody clicked. Returns (edit, told): the change of the sample list that makes it say what
+    was measured, or None, and the sentence for the person whose statement was overruled, or None. Nothing is decided while it moves or
+    when nothing was measured; a stage that the exchanger calls empty leaves a bar that somebody said they put there by hand."""
+    slot, mounted, last = reading["slot"], (catalogue or {}).get("mounted"), notes.get("truth") or {}
+    if reading["state"] in MOVING or slot is None:
+        return None, None, None
+    here = holders_by_place(catalogue).get(slot) if slot else None
+    want = here["id"] if here else None
+    if slot == 0 and mounted and last.get("slot") == 0:
+        return None, None, dict(slot=0, mounted=mounted)  # nothing moved since: it was put there by hand
+    if mounted == want:
+        return None, None, dict(slot=slot, mounted=want)
+    edit = dict(op="mount", holder_id=want, previous=mounted) if want else dict(op="unmount", previous=mounted)
+    changed = last.get("slot") == slot or not last  # the exchanger did not move: somebody said otherwise
+    said = name_of(catalogue, mounted, "a bar") if mounted else "nothing"
+    measured = f"{here['name']} (place {slot})" if here else f"a bar from place {slot} that no bar is kept for" if slot else "nothing: the stage is empty"
+    told = dict(at=now or time.time(), text=f"{'It was said that ' + said + ' is on the stage' if mounted else 'It was said that no bar is on the stage'}, but the exchanger measured {measured}. "
+                f"Finch goes by the exchanger. If you did put a bar there by hand, tell staff: the exchanger has to be corrected first.") if changed else None
+    return edit, told, dict(slot=slot, mounted=want)
+
+
+def stage_truth(reading, catalogue, notes, now=None):
+    """ONE statement about what is on the stage, for every page: kind, the bar, and a sentence. The sample list was made to agree before."""
+    mounted, holders = (catalogue or {}).get("mounted"), (catalogue or {}).get("holders", [])
+    here = next((h for h in holders if h["id"] == mounted), None)
+    slot, told = reading["slot"], notes.get("told")
+    told = told["text"] if told and (now or time.time()) - told["at"] < 1800 else ""
+    placed = holders_by_place(catalogue).get(slot) if slot else None
+    if slot:
+        here = placed  # the bar that the exchanger names beats the list; reconcile makes the list say the same
+    out = lambda kind, text, **more: dict(kind=kind, holder_id=(here or {}).get("id") if kind in ("bar", "hand", "claimed", "conflict") else None, name=(here or {}).get("name"), place=slot or None,
+                                          text=text, told=told, **more)
+    if reading["state"] in MOVING:
+        return out("moving", "The exchanger is moving: where the bar is will be known when it stops.")
+    if slot is None:
+        if here:
+            return out("claimed", f"{here['name']} was said to be on the stage, but the exchanger cannot tell. Ask staff.")
+        return out("unknown", "Nobody knows which bar is on the stage. Ask staff.")
+    if slot == 0:
+        if here:
+            return out("hand", f"{here['name']} is on the stage, put there by hand: the exchanger does not know it.")
+        return out("empty", "The stage is empty (the exchanger measured it).")
+    if placed and mounted and placed["id"] != mounted:
+        said = next((h["name"] for h in holders if h["id"] == mounted), "another bar")
+        return out("conflict", f"The exchanger says {placed['name']} (place {slot}) is on the stage, but the sample list has {said}. Ask staff.")
+    if here:
+        return out("bar", f"{here['name']} is on the stage (place {slot}), as the exchanger measured.")
+    return out("nameless", f"A bar from place {slot} is on the stage, but no bar is kept in place {slot}. Choose the bar for this place.")
+
+
+def safety_words(status):
+    """Vacuum, detectors and shutters in a sentence, for after a fault. '' when it is not known what they are."""
+    if not status:
+        return ""
+    chamber, shutters = (status.get("chamber") or {}).get("state"), status.get("shutters") or {}
+    photon, fast = shutters.get("photon"), shutters.get("fast")
+    if chamber == "pumped" and photon == "closed" and fast != "open":
+        return "The chamber is pumped and the photon shutter is closed: vacuum, detectors and beam are as they should be."
+    vacuum = ("The chamber state is not known: keep the detectors off." if not chamber else f"The chamber is {chamber}: keep the detectors off." if chamber != "pumped" else "The chamber is pumped.")
+    beam = {"open": "The photon shutter is OPEN: close it.", "closed": "The photon shutter is closed."}.get(photon, "The photon shutter state is not known.")
+    return f"{vacuum} {beam}" + (" The fast shutter is open." if fast == "open" else "")
+
+
+def fault_report(reading, catalogue, notes, status, queue, truth):
+    """After a fault, in this order: what happened, where the bar is, what is safe, what you may do now, what became of the queue."""
+    record, holders = notes.get("now") or {}, (catalogue or {}).get("holders", [])
+    result = reading["result"] or {}
+    step = next((s[1] for s in STEPS if s[0] == step_key(reading["step"])), "")
+    happened = {"aborted": "The exchange was stopped by somebody.", "held": "The exchange is on hold."}.get(reading["state"]) or f"{(result.get('reason') or 'The exchanger stopped').rstrip('.').capitalize()}."
+    if step and reading["state"] == "fault":
+        happened += f" It was: {step[0].lower() + step[1:]}."
+    ids = [i for i in (record.get("to"), record.get("back")) if i]
+    held_now = reading["state"] == "held"
+    nothing = "no bar was gripped" in (result.get("reason") or "").lower() and record.get("to")
+    where = where_is_it(reading, catalogue, [i for i in ids if i != nothing])
+    if nothing:  # the sensor of the place may be wrong: it said full, and the arm found nothing
+        where = (f"Nothing was found in the place of {name_of(catalogue, nothing)}. {name_of(catalogue, nothing)}: not known, staff must look" + (f". {where}" if where else ""))
+    if held_now:
+        where = f"The arm is parked half way. {where or 'Where the bar is is not known'}. Do not trust 'on the stage' until it ends"
+    queue = queue or {}
+    waits = queue.get("scans") or 0
+    cut = (notes.get("interrupted") or {}).get("to")
+    cut_text = f" The exchange to {name_of(catalogue, cut)} was cut off; Finch keeps it and offers to go on after recovery." if cut else ""
+    queue_text = ("The queue waits for the exchange." if held_now else
+                  (f"The queue stopped: {waits} {'scan waits' if waits == 1 else 'scans wait'} and none starts by itself." if waits else "Nothing waits in the queue.") + cut_text)
+    return [dict(label="What happened", text=happened), dict(label="Where the bar is", text=where + "."),
+            dict(label="Vacuum, detectors, shutter", text=safety_words(status) or "Their state is not known."), dict(label="The queue", text=queue_text)]
+
+
+def broken(reading, why):
+    """What the page gets when the notes or the sample list cannot be read: all of its parts, and nothing that may be trusted."""
+    seen = (reading or {}).get("slots") or {}
+    return dict(configured=True, state=None, slot=None, gripper=None, homed=None, problem=why, mounted=None, homing=None, stage_confirmed=False, stage=None, result=None, mismatches=[],
+                places=[dict(place=n, row=place_of(n)[0], column=place_of(n)[1], seen=seen.get(n, "unknown"), holder_id=None, on_stage=False) for n in range(1, PLACES + 1)],
+                on_stage=dict(kind="unknown", holder_id=None, name=None, place=None, text="Nobody knows which bar is on the stage.", told=""),
+                safe=dict(ok=False, level="bad", text="Not safe to run: the sample exchanger cannot be read."))
+
+
+def view(reading, catalogue, notes, running=None, tracker=None, started=None, now=None, status=None, queue=None):
     """Everything the page and the banner need. `running` is the exchange_holder item of the queue, if one runs; `started` what Finch sent."""
     if reading is None:
         return dict(configured=False)
     by_place, mounted = holders_by_place(catalogue), (catalogue or {}).get("mounted")
-    on_stage = next((h for h in (catalogue or {}).get("holders", []) if h["id"] == mounted), None)
     state, slot = reading["state"], reading["slot"]
     moving, stopped = state in MOVING, state in STOPPED
     record = notes.get("now") or {}
-    out = dict(configured=True, state=state, slot=slot, gripper=reading["gripper"], homed=reading["homed"], result=reading["result"],
-               stage_confirmed=stage_confirmed(notes), stage=notes.get("stage"), homing=(catalogue or {}).get("homing"), mounted=mounted,
+    truth = stage_truth(reading, catalogue, notes, now)
+    out = dict(configured=True, state=state, slot=slot, gripper=reading["gripper"], homed=reading["homed"], stage_confirmed=stage_confirmed(notes), stage=notes.get("stage"),
+               homing=(catalogue or {}).get("homing"), mounted=mounted, on_stage=truth, ready=reading["ready"], why_not=reading["why_not"],
+               result=dict(reading["result"], shown=reading["ready"] is not True or stopped) if reading["result"] and not reading["result"]["ok"] else reading["result"],
                places=[dict(place=n, row=place_of(n)[0], column=place_of(n)[1], seen=reading["slots"][n], holder_id=(by_place.get(n) or {}).get("id"),
                             on_stage=n == slot) for n in range(1, PLACES + 1)])
     out["mismatches"] = mismatches(reading, catalogue, slot)
@@ -234,42 +349,64 @@ def view(reading, catalogue, notes, running=None, tracker=None, started=None, no
             title += f": {back} goes back"
         elif coming:
             title += f": {coming} comes"
-        sentence = {"held": "Paused. Press Resume to go on, or Stop.", "aborted": "Stopped. Nothing moves until staff have looked at it.",
+        held_for = (progress or {}).get("held_for", 0)
+        sentence = {"held": "On hold: the arm stands where it is. Resume goes on, Stop ends it." + (f" It has been on hold for {time_words(held_for).replace(' left', '')}: the stage is parked half way and nothing can be measured." if held_for >= 120 else ""),
+                    "aborted": "Stopped. Nothing moves until staff have looked at it.",
                     "fault": f"Something went wrong: {(reading['result'] or {}).get('reason') or 'the exchanger stopped'}."}.get(state, f"{words}…")
+        ids = [i for i in (record.get("to"), record.get("back")) if i]
         out["exchange"] = dict(title=title, sentence=sentence, back=back, coming=coming, step=step, step_words=words, progress=progress, held=state == "held", stopped=stopped,
-                               known=where_is_it(reading, catalogue) if stopped else "",
+                               held_for=held_for, loud=state == "held" and held_for >= 120,
+                               known=where_is_it(reading, catalogue, ids) if stopped else "",
+                               report=fault_report(reading, catalogue, notes, status, queue, truth) if (stopped or state == "held") else [],
+                               may=dict(user="Do not press Start. Ask beamline staff: only they can bring the arm home." if stopped else "Resume to go on, or Stop. The queue's own Pause does not hold the arm.",
+                                        staff="Look that nothing is in the arm's way, then Recover brings the arm home." if stopped else "Resume to go on, or Stop. The queue's own Pause does not hold the arm."),
                                owns="The stages and the WAXS arc belong to the exchanger until it is done.")
-    out["safe"] = safe_sentence(reading, catalogue, notes, on_stage, out)
+    out["safe"] = safe_sentence(reading, catalogue, notes, truth, out, status)
+    cut = notes.get("interrupted")
+    if cut and not (moving or stopped) and not (truth["kind"] == "bar" and truth["holder_id"] == cut.get("to")) and any(h["id"] == cut.get("to") for h in (catalogue or {}).get("holders", [])):
+        waits = (queue or {}).get("scans") or 0
+        name = name_of(catalogue, cut["to"])
+        place = next((h.get("place") for h in catalogue["holders"] if h["id"] == cut["to"]), None)
+        gone = f"The exchanger says place {place} is empty, so {name} cannot be picked up. Look in the garage; only staff can correct a place." if place and reading["slots"].get(place) == "empty" else ""
+        out["resume"] = dict(to=cut["to"], name=name, waiting=waits, why=gone, text=f"Go on with the night: load {name}, then the {waits} waiting {'scan' if waits == 1 else 'scans'}" if waits else f"Load {name} again")
     return out
 
 
-def safe_sentence(reading, catalogue, notes, on_stage, summary):
-    """'Safe to run: Bar 3 is on the stage.' or the first reason why not, in plain words."""
-    state, slot = reading["state"], reading["slot"]
+def safe_sentence(reading, catalogue, notes, truth, summary, status=None):
+    """'Safe to run: Bar 3 is on the stage.' only when everything is known and good; otherwise the first reason. `level` is ok, info or bad."""
+    bad = lambda text: dict(ok=False, level="bad", text=f"Not safe to run: {text}")
+    state = reading["state"]
     if state is None:
-        return dict(ok=False, text="Not safe to run: the sample exchanger cannot be read.")
+        return bad("the sample exchanger cannot be read.")
     if state in MOVING:
-        return dict(ok=False, text="Not safe to run: the sample exchanger is moving.")
+        return bad("the sample exchanger is moving.")
     if state in STOPPED:
-        return dict(ok=False, text="Not safe to run: the sample exchanger stopped. Ask staff.")
+        return bad("the sample exchanger stopped. Ask staff.")
     if reading["control"]:
-        return dict(ok=False, text="Not safe to run: the sample exchanger still has control of the stages.")
+        return bad("the sample exchanger still has control of the stages.")
     if reading["safe"] is False:
-        return dict(ok=False, text=f"Not safe to run: {reading['why_not'] or 'the arm may still reach the stage'}.")
-    if slot is None:
-        return dict(ok=False, text="Not safe to run: nobody knows which bar is on the stage. Ask staff.")
-    if slot == 0:
-        return dict(ok=True, text="Safe to run, but no bar is on the stage. Load one.")
-    here = holders_by_place(catalogue).get(slot)
-    if here and on_stage and here["id"] != on_stage["id"]:
-        return dict(ok=False, text=f"Not safe to run: the exchanger says place {slot} ({here['name']}) is on the stage, but the sample list has {on_stage['name']} there. Ask staff.")
-    if not here:
-        return dict(ok=False, text=f"Not safe to run: place {slot} is on the stage, but no bar is kept in it. Choose the bar for this place.")
+        return bad(f"{reading['why_not'] or 'the arm may still reach the stage'}.")
+    if reading["safe"] is None:
+        return bad("it is not known whether the arm is folded away. Ask staff.")
     if reading["gripper"] is None:
-        return dict(ok=True, text=f"Safe to run: {here['name']} is on the stage. Whether the gripper holds a bar is not known: ask staff.")
-    if summary.get("homing", {}) and summary["homing"].get("pending"):
-        return dict(ok=True, text=f"Safe to run: {here['name']} is on the stage. The stage motors were not homed after loading by hand: ask staff.")
-    return dict(ok=True, text=f"Safe to run: {here['name']} is on the stage.")
+        return bad("nobody knows whether the gripper holds a bar. Ask staff.")
+    if reading["gripper"]:
+        return bad(f"{bar_name(catalogue, reading['gripper'])} is in the gripper. Ask staff.")
+    chamber = (status.get("chamber") or {}).get("state") if status else "pumped"
+    if chamber != "pumped":
+        return bad(f"the chamber is {chamber or 'in an unknown state'}. Pump it first.")
+    if (summary.get("homing") or {}).get("pending"):
+        return bad("the stage motors (SmarActs) were not homed after a bar was loaded by hand. Answer the question about it, or ask staff.")
+    kind = truth["kind"]
+    if kind == "unknown":
+        return bad("nobody knows which bar is on the stage. Ask staff.")
+    if kind in ("nameless", "conflict"):
+        return bad(truth["text"][0].lower() + truth["text"][1:])
+    if kind == "claimed":
+        return bad(truth["text"])
+    if kind == "empty":
+        return dict(ok=False, level="info", text="The exchanger is ready, but no bar is on the stage. Load one.")
+    return dict(ok=True, level="ok", text=f"Safe to run: {truth['name']} is on the stage." + (" It was put there by hand." if kind == "hand" else ""))
 
 
 def blocker(summary):
@@ -282,8 +419,8 @@ def blocker(summary):
     return ""
 
 
-def preflight(summary, status, queue_idle, holder=None):
-    """The first reason why a bar may not be loaded now, in plain words. '' when it may."""
+def preflight(summary, status, queue_idle, holder=None, closing=False):
+    """The first reason why a bar may not be loaded now, in plain words. '' when it may. `closing`: as if the shutters were closed first."""
     if not summary.get("configured"):
         return "The sample exchanger is not set up here."
     state = summary["state"]
@@ -293,20 +430,30 @@ def preflight(summary, status, queue_idle, holder=None):
         return "The sample exchanger is moving."
     if state is None:
         return "The sample exchanger cannot be read."
-    if not summary["stage_confirmed"]:
-        return "Confirm first that no special stage is on the sample stage and the nanopositioner is in place."
+    if summary.get("ready") is False:
+        return f"The exchanger is not ready: {summary.get('why_not') or 'it does not say why'}. Nothing was moved. Ask staff."
     chamber = (status.get("chamber") or {}).get("state")
     if chamber != "pumped":
         return f"The sample chamber must be pumped first (it is {chamber or 'unknown'})."
+    if not summary["stage_confirmed"]:
+        return "Confirm first that no special stage is on the sample stage and the nanopositioner is in place."
     if status.get("scan") or not queue_idle:
         return "A scan or the queue is running. Wait until it has finished."
     shutters = status.get("shutters") or {}
-    if shutters.get("photon") != "closed":
+    if shutters.get("photon") != "closed" and not closing:
         return "The photon shutter must be closed first."
-    if shutters.get("fast") == "open":
+    if shutters.get("fast") == "open" and not closing:
         return "The fast shutter must be closed first."
     if (status.get("direct_beam") or {}).get("active"):
         return "The fast shutter is held open by hand. Close it first."
+    if summary["gripper"] is None:
+        return "Nobody knows whether the gripper holds a bar. Ask staff."
+    if summary["gripper"]:
+        return "The gripper holds a bar. Ask staff."
+    if holder:
+        place = next((p for p in summary.get("places", []) if p["place"] == holder.get("place")), None)
+        if place and place["seen"] == "empty":
+            return f"The exchanger says place {place['place']} is empty, so there is no bar to pick up for {holder['name']}. Look in the garage; only staff can correct a place."
     return ""
 
 
@@ -319,7 +466,10 @@ async def state(acq):
     catalogue = acq.samples().read()
     idle = acq.backend.state.get("idle") is not False
     why = preflight(view, status, idle)
-    return dict(view, why_not_load=why, why_not_return=why or ("" if view.get("slot") else "No bar is on the stage." if view.get("slot") == 0 else "Nobody knows which bar is on the stage."),
+    shutters = status.get("shutters") or {}
+    only_shutter = bool(why) and not preflight(view, status, idle, closing=True) and shutters.get("fast") != "open"
+    return dict(view, why_not_load=why, shutter_only=only_shutter, shutter=shutters.get("photon"), chamber=(status.get("chamber") or {}).get("state"),
+                why_not_return=why or ("" if view.get("slot") else "No bar is on the stage." if view.get("slot") == 0 else "Nobody knows which bar is on the stage."),
                 holders=[dict(id=h["id"], name=h["name"], place=h.get("place")) for h in catalogue.get("holders", [])])
 
 
@@ -331,6 +481,9 @@ async def act(acq, body):
     if action == "stage_ok":
         if body.get("confirmed") is not True:
             raise Refused("Confirm first")
+        chamber = ((await acq.beamline_state(max_age=1)).get("chamber") or {}).get("state")
+        if chamber in ("vented", "venting"):
+            raise Refused(f"The chamber is {chamber}. Confirm after the stage is as it will be and the chamber is closed and pumping: venting voids the answer")
         await asyncio.to_thread(acq.exchange_notes().confirm_stage, await who(acq))
         acq.exchange_time = -float("inf")
         return dict(message="Thank you. This holds until the chamber is vented.")
@@ -338,44 +491,85 @@ async def act(acq, body):
         await asyncio.to_thread(acq.samples().edit, dict(op="homing", done=body.get("done") is True, by=await who(acq)))
         acq.beamline_time = acq.exchange_time = -float("inf")
         return dict(message="Noted.")
-    if action in ("hold", "resume", "abort", "recover"):
+    if action in ("hold", "resume", "abort", "recover", "rescan"):
         if acq.controls is None:
             raise Refused("Functions of the worker cannot be called from here")
-        await acq.controls.call(f"exchange_{action}")
+        if action == "rescan":
+            try:
+                await acq.controls.call("exchange_rescan")
+            except Refused as exc:
+                raise Refused(f"The exchanger does not offer this ({exc}). Only staff can correct a place, in the exchanger's own screen") from None
+        else:
+            await acq.controls.call(f"exchange_{action}")
         acq.exchange_time = -float("inf")
-        return dict(message={"hold": "Paused.", "resume": "Going on.", "abort": "Stopped.", "recover": "The arm is being brought home."}[action])
-    if action not in ("load", "return"):
+        return dict(message={"hold": "Paused.", "resume": "Going on.", "abort": "Stopped.", "recover": "The arm is being brought home.", "rescan": "The places were looked at again."}[action])
+    if action == "forget":
+        await asyncio.to_thread(acq.exchange_notes().edit, lambda n: n.pop("interrupted", None))
+        acq.exchange_time = -float("inf")
+        return dict(message="The exchange that was cut off is forgotten.")
+    if action not in ("load", "return", "go_on"):
         raise Refused("Unknown exchanger action")
+    acq.exchange_time = -float("inf")  # a command goes by what the exchanger says now, not by what it said a moment ago
     view = await state(acq)
-    if view.get("why_not_load") or (action == "return" and view.get("why_not_return")):
-        raise Refused(view["why_not_load"] or view["why_not_return"])
     catalogue, notes = acq.samples().read(), acq.exchange_notes()
     mounted, slot = catalogue.get("mounted"), view.get("slot")
     by_place = holders_by_place(catalogue)
-    record = dict(at=time.time(), by=await who(acq), back=(by_place.get(slot) or {}).get("id") or mounted if slot != 0 else None)
-    if action == "load":
-        holder = next((h for h in catalogue["holders"] if h["id"] == body.get("holder_id")), None)
+    if action == "go_on":
+        cut = (view.get("resume") or {}).get("to")
+        if not cut:
+            raise Refused("No exchange was cut off")
+        body = dict(body, holder_id=cut)
+    holder = next((h for h in catalogue["holders"] if h["id"] == body.get("holder_id")), None) if action != "return" else None
+    if action != "return":
         if not holder:
             raise Refused("This bar is no longer in the list")
         if not holder.get("place"):
             raise Refused(f"{holder['name']} is in no place of the exchanger. Choose its place first")
-        if holder["id"] == mounted and slot == holder["place"]:
-            raise Refused(f"{holder['name']} is on the stage already")
+        if holder["id"] == mounted and slot == holder["place"] and view["on_stage"]["kind"] == "bar":  # nothing to do is not a failure
+            if action == "go_on":
+                await asyncio.to_thread(notes.edit, lambda n: n.pop("interrupted", None))
+            return dict(message=f"{holder['name']} is on the stage already. Nothing to do.")
+    why = preflight(view, await acq.beamline_state(max_age=1), acq.backend.state.get("idle") is not False, holder, closing=body.get("close_shutter") is True)
+    if why or (action == "return" and view.get("why_not_return")):
+        raise Refused(why or view["why_not_return"])
+    if action == "go_on" and (view.get("safe") or {}).get("level") == "bad":
+        raise Refused(view["safe"]["text"])
+    record = dict(at=time.time(), by=await who(acq), back=(by_place.get(slot) or {}).get("id") or mounted if slot != 0 else None)
+    if action != "return":
         if record["back"] and not by_place.get(slot) and not next((h for h in catalogue["holders"] if h["id"] == record["back"] and h.get("place")), None):
             raise Refused("The bar on the stage has no place to go back to. Give it a place, or return it by hand")
         record["to"] = holder["id"]
-        await asyncio.to_thread(notes.set_now, record)
-        try:
+    if body.get("close_shutter") is True:
+        await acq.controls.shutter(dict(action="close"))
+    if action == "go_on":
+        return await go_on(acq, holder, record)
+    await asyncio.to_thread(notes.set_now, record if action != "return" else dict(record, only_return=True))
+    try:
+        if action == "load":
             await acq.backend.controls.submit_named("exchange_holder", [holder["id"]], value=holder["name"])
-        except Exception:
-            await asyncio.to_thread(notes.set_now, None)
-            raise
-    else:
-        await asyncio.to_thread(notes.set_now, dict(record, only_return=True))
-        try:
+        else:
             await acq.backend.controls.submit_named("return_holder", [], value="return")
-        except Exception:
-            await asyncio.to_thread(notes.set_now, None)
-            raise
+    except Exception:
+        await asyncio.to_thread(notes.set_now, None)
+        raise
     acq.exchange_time = -float("inf")
     return dict(message="Sent.")
+
+
+async def go_on(acq, holder, record):
+    """After a recovery: the exchange that was cut off goes back in front of the waiting scans, and the queue starts. Nothing is measured under another bar."""
+    from .commissioning import Refused
+    waiting = (await acq.backend.get("queue/get"))["items"]
+    first_bar = next((i["args"][0] for i in waiting if i.get("name") in ("load_sample", "align_sample", "align_samples") and i.get("args")), None)
+    first = waiting[0] if waiting else None
+    already = bool(first and first.get("name") == "exchange_holder" and (first.get("args") or [None])[0] == holder["id"])
+    if first_bar and first_bar != holder["id"] and not already:
+        name = name_of(acq.samples().read(), first_bar)
+        raise Refused(f"The next waiting scans are on {name}, not on {holder['name']}. Finch does not go on by itself: look at the queue, or load {holder['name']} yourself")
+    await asyncio.to_thread(acq.exchange_notes().set_now, record)
+    if not already:
+        await acq.add_batch({"items": [dict(item_type="plan", name="exchange_holder", args=[holder["id"]])], "pos": "front"})
+    status = await acq.backend.read("status")
+    await acq.backend.queue_controls.run("start", status.get("plan_queue_uid"))
+    acq.exchange_time = -float("inf")
+    return dict(message=f"Going on: {holder['name']} is loaded, then the waiting scans.")
