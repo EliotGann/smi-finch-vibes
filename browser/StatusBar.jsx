@@ -103,8 +103,10 @@ export default function StatusBar({ navigate, staff }) {
       [['State', CHAMBER[chamber.state] || 'Unknown'], ['Pressure', show(chamber.pressure, 3, ' torr')],
         ['Step', chamber.step], ['Problem', chamber.error], ['Warning', chamber.warning]],
       navigate && <button onClick={() => { setOpen(''); navigate('Environment'); }}>Pump or vent</button>],
-    ...[['linkam', 'Linkam'], ['lakeshore', 'Lakeshore']].filter(([k]) => Number.isFinite(s[k]?.temperature)).map(([k, name], i, all) => [k, `Heating stage (${name})`,
-      <>{all.length > 1 ? name : 'Heater'} {show(s[k].temperature, 3, ' °C')}{s[k].heating && <span className="status-project">→ {show(s[k].setpoint, 3, ' °C')}</span>}</>,
+    ...[['linkam', 'Linkam'], ['lakeshore', 'Lakeshore']].filter(([k]) => Number.isFinite(s[k]?.temperature))
+      .filter(([k], i, all) => s[k].heating || (!i && !all.some(([other]) => s[other].heating))) // room for one; Environment has both
+      .map(([k, name]) => [k, `Heating stage (${name})`,
+      <>{k === 'linkam' ? 'Heater' : name} {show(s[k].temperature, 3, ' °C')}{s[k].heating && <span className="status-project">→ {show(s[k].setpoint, 3, ' °C')}</span>}</>,
       [['Temperature', show(s[k].temperature, 4, ' °C')], ['Target', s[k].heating ? show(s[k].setpoint, 4, ' °C') : 'Off'], ...(k === 'linkam' ? [['Rate', show(s[k].rate, 3, ' °C/min')]] : [])],
       navigate && <button onClick={() => { setOpen(''); navigate('Environment'); }}>Heating settings</button>]),
     ['scan', 'Scan', <><i className={`status-dot ${activity}`} />{activityText}</>,
