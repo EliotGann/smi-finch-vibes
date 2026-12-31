@@ -50,7 +50,7 @@ export default function Help({ staff, proposal }) {
   const [query, setQuery] = useState('');
   const asked = useAsked();
   const words = (text.result?.words || []).filter((w) => fits(query, hay(w.term, w.also, w.text)));
-  const walks = (text.result?.walkthroughs || []).filter((w) => fits(query, hay(w.title, w.intro, w.steps.map((s) => s.text))));
+  const walks = (text.result?.walkthroughs || []).filter((w) => fits(query, hay(w.title, w.also, w.group, w.intro, w.steps.map((s) => s.text))));
   useEffect(() => {
     if (asked) setQuery('');
   }, [asked]);
@@ -72,7 +72,10 @@ export default function Help({ staff, proposal }) {
         <ErrorText value={text.error} />
         {walks.length > 0 && <>
           <h3>How to…</h3>
-          {walks.map((walk) => <Walkthrough key={walk.id} walk={walk} forced={asked === walk.id} query={query} />)}
+          {walks.map((walk, i) => <React.Fragment key={walk.id}>
+            {walk.group && walk.group !== walks[i - 1]?.group && <h4>{walk.group}</h4>}
+            <Walkthrough walk={walk} forced={asked === walk.id} query={query} />
+          </React.Fragment>)}
         </>}
         {words.length > 0 && <>
           <h3>Words</h3>

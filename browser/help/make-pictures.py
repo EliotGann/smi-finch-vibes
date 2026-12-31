@@ -114,7 +114,10 @@ class Maker:
         crop = image.crop((max(0, x - pad), max(0, y - pad), min(image.width, x + w + pad), min(image.height, y + h + pad)))
         draw = ImageDraw.Draw(crop)
         for mark in marks:
-            mx, my, mw, mh = mark if isinstance(mark, list) else where(mark)
+            try:
+                mx, my, mw, mh = mark if isinstance(mark, list) else where(mark)
+            except LookupError:
+                continue
             draw.rounded_rectangle((mx - max(0, x - pad) - 4, my - max(0, y - pad) - 4, mx - max(0, x - pad) + mw + 4, my - max(0, y - pad) + mh + 4), 6, outline=RED, width=3)
         if crop.width > widest:
             crop = crop.resize((widest, round(crop.height * widest / crop.width)), Image.LANCZOS)
@@ -140,6 +143,7 @@ def choose(option):
 
 
 STATE = {"samples": False}
+FILMS = Path("/tmp/opencode/films.csv")
 
 
 def control_with_samples():
@@ -155,6 +159,8 @@ def control_with_samples():
 
 def place(m):
     act("open", "control")
+    act("wait", 3)
+    press("Camera", missing_ok=True)
     act("wait", 2)
     press("Add or place samples")
     title = where("text:Cameras and sample position")
@@ -175,21 +181,36 @@ def place(m):
     press("Add or place samples")
     act("wait", 2)
     m.take("place-3-saved", [[x + 0.3 * w, y + 0.2 * h, 0.7 * w, 0.5 * h]], pad=0, widest=700)
-    press("Place all")
+    press("All 4 by spacing")
     act("wait", 2)
-    m.take("place-5-all", ["text:Click", ".fill-plan"], pad=8, marks=["text:Place all"], widest=760)
+    m.take("place-5-all", ["text:Click", ".fill-plan"], pad=8, marks=["text:All 4 by spacing"], widest=760)
     press("Place 4 samples")
     act("wait", 2)
     press("Show sample list")
     act("wait", 1)
     m.take("place-6-confirm", ["#bookmark-panel"], pad=4, marks=["text:Confirm all"], widest=520)
+    press("Shift the whole bar")
+    act("wait", 1)
+    m.take("shift-1-bar", [".bar-tools"], pad=6, widest=760)
+    press("Cancel")
+    press("Hide sample list", missing_ok=True)
+    act("wait", 1)
+    press("Go through")
+    act("wait", 3)
+    m.take("check-1-beam", [".check-positions"], pad=6, marks=["text:Yes, go to the next"], widest=900)
+    press("Yes to all the rest")
+    act("accept")
+    act("wait", 2)
     press("Samples")
     act("wait", 2)
-    m.take("place-4-list", ["text:Samples and holders", "table", "text:Add holder"], pad=10)
-    press("Confirm all")
-    act("accept")
-    act("wait", 1)
-    press("Hide sample list", missing_ok=True)
+    FILMS.write_text("name,x,y,z,exposure,offset x,phi,thickness\nFilm A,-1500,250,5000,2,0,0,40\nFilm B,-4000,370,5000,2,0,10,40\nFilm C,-6500,190,5000,5,0,20,80\n")
+    press("Import a spreadsheet")
+    act("upload", FILMS)
+    act("wait", 3)
+    press("Yes to all")
+    act("wait", 3)
+    m.take("import-1-columns", [".import-samples"], pad=6, widest=860)
+    press("Close")
 
 
 def measure(m):
@@ -202,7 +223,7 @@ def measure(m):
     m.take("measure-2-samples", ["fieldset:Samples", "fieldset:Measurement"], pad=8, marks=["text:Choose all"])
     press("Check the plan")
     act("wait", 1)
-    m.take("measure-3-plan", ["text:6 scans", "text:Add these", "text:Close the photon shutter"], pad=8, marks=["text:Add these"])
+    m.take("measure-3-plan", [".measure-plan"], pad=8, marks=["text:Add these"], widest=760)
     press("Add these")
     act("wait", 1)
     press("Start")
@@ -227,7 +248,7 @@ def energy(m):
     choose("Energy scan")
     act("wait", 1)
     m.take("energy-1-edge", ["text:Edge", "text:Add a region"], pad=10, marks=["text:Edge"])
-    m.take("energy-2-options", ["text:Go back", "text:A new spot"], pad=10)
+    m.take("energy-2-options", ["text:Move all of them", "text:Repeat each scan backwards"], pad=10)
 
 
 def heat(m):
@@ -236,15 +257,51 @@ def heat(m):
     act("wait", 2)
     choose("Images at several temp")
     act("wait", 1)
-    m.take("heat-1-temperatures", ["select:Images at several temp", "text:The first sample at each temperature"], pad=10, marks=["text:Temperatures"])
+    press("New spots, never")
+    act("wait", 1)
+    m.take("heat-1-temperatures", ["text:Temperatures (°C)", "text:All samples are measured at one temperature", "text:within"], pad=10, marks=["text:Once it is there"], widest=700)
+    press("New spots, never")
     press("Environment")
     act("wait", 2)
     m.take("heat-2-heater", ["text:Heating stage", "text:Sets the target"], pad=10, marks=["text:Set now", "text:Turn off"], widest=760)
     m.take("heat-3-vent", ["text:Sample chamber", "text:Pump now"], pad=10, marks=["text:Vent now"], widest=520)
 
 
-def align(m):
+def grazing(m):
     control_with_samples()
+    press("Experiment")
+    act("wait", 2)
+    choose("Thin films")
+    act("wait", 1)
+    m.take("grazing-1-films", ["text:Incidence angle (films", "text:How to align"], pad=10, marks=["text:Align the surface"], widest=640)
+
+
+def rotation(m):
+    control_with_samples()
+    press("Experiment")
+    act("wait", 2)
+    choose("Rotation series")
+    act("wait", 1)
+    m.take("rotation-1-series", ["text:Rotation of the sample", "text:These are the angles"], pad=10, widest=640)
+
+
+def follow(m):
+    control_with_samples()
+    press("Experiment")
+    act("wait", 2)
+    choose("Images again and again")
+    act("wait", 1)
+    press("Pictures, background")
+    act("wait", 1)
+    act("fill", "Condition", "-0.5 V")
+    act("wait", 1)
+    m.take("follow-1-time", ["text:Time (the same image", "text:About", "text:Add to every name"], pad=10, marks=["text:Condition"], widest=700)
+    act("fill", "Condition", "")
+
+
+def align(m):
+    act("open", "control")
+    act("wait", 2)
     press("Alignment")
     act("wait", 2)
     m.take("align-1-scan", ["text:Scan one motor", "text:Scan now"], pad=10, marks=["text:Scan now"], widest=620)
@@ -294,8 +351,9 @@ def analysis(m):
     # No picture of real data: this repository is public.
 
 
-GROUPS = [("place", place, ("place",)), ("align", align, ("align",)), ("measure", measure, ("measure", "stop", "handover")),
-          ("energy", energy, ("energy",)), ("heat", heat, ("heat",)), ("direct", direct, ("direct",)),
+GROUPS = [("align", align, ("align",)), ("place", place, ("place", "shift", "check", "import")), ("measure", measure, ("measure", "stop", "handover")),
+          ("energy", energy, ("energy",)), ("grazing", grazing, ("grazing",)), ("heat", heat, ("heat",)), ("rotation", rotation, ("rotation",)),
+          ("follow", follow, ("follow",)), ("direct", direct, ("direct",)),
           ("nobeam", nobeam, ("nobeam",)), ("results", analysis, ("results",))]
 
 
