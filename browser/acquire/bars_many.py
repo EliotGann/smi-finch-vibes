@@ -7,7 +7,7 @@ import time
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import Field, TypeAdapter
+from pydantic import Field, StringConstraints, TypeAdapter
 from smi_plans import Sample, SampleStore
 
 from . import spread
@@ -57,7 +57,16 @@ class Places(Spec):
     places: list[Annotated[int, Field(ge=1, le=8)]] = Field(min_length=1, max_length=8)
 
 
-MANY = TypeAdapter(Annotated[Spread | Reverse | Gone | Places, Field(discriminator="op")])
+class Whose(Spec):
+    """Whose samples these are: a group or a person. For a bar, also for the samples that are on it. Empty takes the name away."""
+    op: Literal["whose"]
+    owner: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)]
+    holder_id: ID | None = None
+    with_samples: bool = True
+    samples: list[Version] = Field([], max_length=SAMPLES_AT_ONCE)
+
+
+MANY = TypeAdapter(Annotated[Spread | Reverse | Gone | Places | Whose, Field(discriminator="op")])
 
 
 def edit(book, body, proposal=None):
@@ -65,7 +74,7 @@ def edit(book, body, proposal=None):
     with book.lock:
         if time.monotonic() - book.read_at > 2:
             book.load()
-        reply = {Spread: spreading, Reverse: reversing, Gone: going, Places: placing}[type(spec)](book, spec, proposal) or {}
+        reply = {Spread: spreading, Reverse: reversing, Gone: going, Places: placing, Whose: owning}[type(spec)](book, spec, proposal) or {}
         return dict(reply, catalogue=book.catalogue)
 
 
@@ -110,7 +119,8 @@ def spreading(book, spec, proposal):
             book.new_holder(records, hid, bar["name"], proposal)
             magazine = records["magazine"]
             holder = records["holder:" + hid]
-            holder["md"] = dict(holder.get("md") or {}, layout=dict(layout, slots=len(bar["slots"])))
+            whose = {(found.get(r["id"]) or {}).get("md", {}).get("owner") or "" for r in bar["slots"] if r["id"]}
+            holder["md"] = dict(holder.get("md") or {}, layout=dict(layout, slots=len(bar["slots"])), **({"owner": next(iter(whose))} if len(whose) == 1 and next(iter(whose)) else {}))
             if bar["place"]:
                 magazine.setdefault("slots", {})[str(bar["place"])] = hid
                 holder["magazine_slot"] = str(bar["place"])
@@ -205,3 +215,31 @@ def placing(book, spec, proposal):
     book.transact(["magazine", *("holder:" + b for b in {*spec.bars, *out})], run)
     return dict(placed=len(spec.bars), taken_out=[names[b] for b in out if b in names])
 
+
+
+def owning(book, spec, proposal):
+    """The owner goes on the bar, and on its samples unless `with_samples` is off, and on the samples listed."""
+    keys = ["index:name"]
+    holder = book.records.get("holder:" + spec.holder_id) if spec.holder_id else None
+    if spec.holder_id and holder is None:
+        raise ValueError("That bar no longer exists")
+    members = [dict(sample_id=i, updated=book.records["sample:" + i]["updated"]) for i in (holder["sample_ids"] if holder and spec.with_samples else [])
+               if "sample:" + i in book.records]
+    versions = [Version(**m) for m in members] + list(spec.samples)
+    book.many(spec.samples)
+
+    def run(records):
+        store = SampleStore(records)
+        if spec.holder_id:
+            records["holder:" + spec.holder_id]["md"] = {k: v for k, v in dict(records["holder:" + spec.holder_id].get("md") or {}, owner=spec.owner).items() if v or k != "owner"}
+        for version in versions:
+            sample = book.member(records, version)
+            if spec.owner:
+                sample.md["owner"] = spec.owner
+            else:
+                sample.md.pop("owner", None)
+            store.put_sample(sample)
+    if spec.holder_id:
+        keys.append("holder:" + spec.holder_id)
+    book.transact([*keys, *("sample:" + v.sample_id for v in versions)], run)
+    return dict(named=len(versions))

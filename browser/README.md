@@ -163,6 +163,11 @@ opening a scan opens one.
   running, waiting or never planned (and those that fell off). It reads the whole history and the whole queue, not only the hundred items that the pages list (`state.fates`,
   `state.waiting_ids`, used by `fatesOf`), and the scans that the catalog has for a sample when it was measured before. **Only what is still to do** hides the rest;
   **Add what is missing to the queue…** chooses the samples that have a position and are not done, waiting or running, and opens the plan with the settings used last.
+- **Whose samples** (`acquire/owner.js`, `acquire/OursSwitch.jsx`): one field "Whose samples (group or person)" at the import (or a column such as `owner`), kept as `md.owner` of each sample and
+  bar (op `whose` of `acquire/bars_many.py` changes a bar and its samples), shown in Samples, in the plan (`Whose: Lee 40, Ortiz 35`), in the queue rows and the bars waiting
+  (`describe` reads it from the item's `md`), in What is done, and written into the `md` of every scan as `owner` (like `sample_id`; no file name changes). A list that names a
+  sample again does not take it from its owner. "We are" and "Only ours" are kept in this browser (`smi.ours`, `smi.ours.only`); with it on, the samples and bars of others are hidden and
+  left out of a plan. Choosing all, Delete, "Put N here", Remove all and moving a bar in the queue ask first, with the owner's name, when some of it is not ours. It guards against accidents, not against people.
 - **Energy scans** (`acquire/edges.js`, `planner.measure`): from 3 % below the edge to 10 % above with steps of 5 : 1 : 3, finest
   within 1 %, about 80 energies. Always up or in turn, again backwards to check for damage, and a new spot for each energy.
   The last needs `energy_path` from smi-plans in the worker, and is greyed out without it.

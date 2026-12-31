@@ -407,7 +407,7 @@ def test_a_name_on_another_bar_is_asked_about_and_nothing_is_chosen_for_the_user
     lab.bring("name,bar\nPS-ref,B1\nF1,B1\n", dry_run=False)
     ortiz = "name,bar\nPS-ref,Ort\nO2,Ort\n"
     check = lab.bring(ortiz)
-    assert check["foreign"] == 1 and check["need_names"] and check["matched_rows"] == [dict(name="PS-ref", bar="B1", foreign=True)]
+    assert check["foreign"] == 1 and check["need_names"] and check["matched_rows"] == [dict(name="PS-ref", bar="B1", owner="", foreign=True)]
     with pytest.raises(ValueError, match="Say whether the 1 names that are on other bars"):
         lab.bring(ortiz, dry_run=False)
     kept = lab.bring(ortiz, names="update")

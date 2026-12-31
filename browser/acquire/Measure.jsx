@@ -6,6 +6,7 @@ import { FIRST, STARTS, imagesOf, problemOf, startOf, upgraded, wire } from './c
 import MeasureAdvanced from './MeasureAdvanced';
 import MeasureChanges from './MeasureChanges';
 import NightPlan from './NightPlan';
+import { askOthers, foreign, othersIn, useOurs } from './owner';
 import { useCheckFirst } from './checkFirst';
 import { details, fatesOf, hasPosition, poseOf } from './sampleData';
 
@@ -70,8 +71,10 @@ export default function Measure({ state, bookmarks, request }) {
   const [status] = usePoll('beamline-status', 5000), stages = ['linkam', 'lakeshore'].filter((k) => Number.isFinite(status?.[k]?.temperature)), heater = stages.length > 0;
   const [plan, setPlan] = useState(null), [notice, setNotice] = usePassing(), [busy, setBusy] = useState(false);
   const [wish, setWish] = useState({ order: [], important: 0 }), [checkFirst, setCheckFirst, byHand] = useCheckFirst();
-  const chosen = marked.map(m => samples.find(s => s.id === m.id)).filter(Boolean);
-  const onHolder = samples.filter(s => s.holder_id === mounted && hasPosition(s) && !s.md?.gone);
+  const ours = useOurs(), mineOnly = ours.only && Boolean(ours.name);
+  const everyChosen = marked.map(m => samples.find(s => s.id === m.id)).filter(Boolean);
+  const chosen = mineOnly ? everyChosen.filter(s => !foreign(s, ours.name)) : everyChosen, hidden = everyChosen.length - chosen.length;
+  const onHolder = samples.filter(s => s.holder_id === mounted && hasPosition(s) && !s.md?.gone && !(mineOnly && foreign(s, ours.name)));
   const listed = samples.filter(s => s.holder_id === mounted).length, unplaced = mounted ? listed - onHolder.length : 0;
   // What the last hundred queue steps measured of these samples, to carry on where an earlier batch stopped.
   const fates = fatesOf(state), done = chosen.filter(s => ['measured', 'waiting', 'running'].includes(fates[s.id]?.word));
@@ -86,7 +89,7 @@ export default function Measure({ state, bookmarks, request }) {
   const own = new Map(chosen.map(s => [s.id, ownSettings(s, settings)])), special = chosen.filter(s => Object.keys(own.get(s.id)).length);
   const words = [...new Set(special.flatMap(s => Object.keys(own.get(s.id))))].map(k => ({ exposure: 'exposure time', pattern: 'line', turn: 'zero angle', offset: 'offset' })[k]);
   const draft = {
-    samples: here ? [] : chosen.map(s => ({ id: s.id, holder_id: s.holder_id, updated: s.updated, name: s.name, project: s.md?.project_name || '', metadata: details(s), ...own.get(s.id),
+    samples: here ? [] : chosen.map(s => ({ id: s.id, holder_id: s.holder_id, updated: s.updated, name: s.name, project: s.md?.project_name || '', owner: s.md?.owner || '', metadata: details(s), ...own.get(s.id),
       ...(hasPosition(s) ? { at: [poseOf(s).piezo_x, poseOf(s).piezo_y] } : {}) })),
     here: here ? name : '', q, exposure: Number(exposure), open_shutter: open, close_shutter: close, ...wire(settings),
     ...(here ? {} : { important: wish.important > 0 ? chosen.slice(0, wish.important).map(s => s.id) : [], bars_order: wish.order, check_first: checkFirst }) };
@@ -96,7 +99,7 @@ export default function Measure({ state, bookmarks, request }) {
   const stage = holders.find(h => h.id === mounted)?.name;
   const strays = !here && chosen.some(s => s.holder_id !== mounted), loose = !here && chosen.some(s => !s.holder_id);
   // Other bars with samples that have positions: they can be planned now and are measured one bar after the other.
-  const others = holders.filter(h => h.id !== mounted).map(h => ({ ...h, placed: samples.filter(s => s.holder_id === h.id && hasPosition(s)) })).filter(h => h.placed.length);
+  const others = holders.filter(h => h.id !== mounted).map(h => ({ ...h, placed: samples.filter(s => s.holder_id === h.id && hasPosition(s) && !s.md?.gone && !(mineOnly && foreign(s, ours.name))) })).filter(h => h.placed.length);
   const bars = new Set(chosen.map(s => s.holder_id)).size, exchanger = state?.capabilities?.plans?.includes('exchange_holder');
   const key = JSON.stringify(draft), current = plan?.key === key ? plan : null;
   const problem = !state?.connected ? 'Waiting for the queue connection.'
@@ -110,6 +113,7 @@ export default function Measure({ state, bookmarks, request }) {
   // Nothing else waits, so what starts is the plan on this page.
   const canStart = state?.idle && !state.count && !state.running_uid && open && state.queue_enabled;
   async function send(submit, start) {
+    if (submit && !askOthers(chosen, `Add ${chosen.length} scans to the queue?`)) return;
     if (submit && current?.ask?.length && !window.confirm(`${current.ask.join('.\n\n')}.\n\nMeasure anyway?`)) return;
     setBusy(true);
     setNotice(submit ? 'Adding…' : 'Checking…');
@@ -124,6 +128,7 @@ export default function Measure({ state, bookmarks, request }) {
       setBusy(false);
     }
   }
+  const owners = chosen.reduce((found, s) => (s.md?.owner ? { ...found, [s.md.owner]: (found[s.md.owner] || 0) + 1 } : found), {});
   const wishKey = JSON.stringify([wish.order, wish.important]);
   useEffect(() => { if (plan && !problem) send(false); }, [wishKey]); // eslint-disable-line react-hooks/exhaustive-deps
   return <div className="measure-room"><section className="measure" aria-label="Measure samples">
@@ -135,13 +140,14 @@ export default function Measure({ state, bookmarks, request }) {
         <button type="button" className={strays || !chosen.length ? 'primary' : ''} disabled={!onHolder.length || (chosen.length === onHolder.length && !strays)} onClick={() => setMarked(onHolder)}>
           {strays ? 'Use instead' : 'Choose'} all {onHolder.length} placed on {stage || 'the bar or holder on the stage'}</button>
         {others.map(h => { const have = h.placed.every(s => marked.some(m => m.id === s.id)); return <button type="button" key={h.id} disabled={have}
-          title={exchanger ? 'The sample exchanger brings it' : 'The queue stops when the bar has to be changed'} onClick={() => setMarked([...marked, ...h.placed.filter(s => !marked.some(m => m.id === s.id))])}>Also all {h.placed.length} on {h.name}</button>; })}
+          title={exchanger ? 'The sample exchanger brings it' : 'The queue stops when the bar has to be changed'} onClick={() => askOthers(h.placed, `Also all ${h.placed.length} on ${h.name}?`) && setMarked([...marked, ...h.placed.filter(s => !marked.some(m => m.id === s.id))])}>Also all {h.placed.length} on {h.name}{h.owner ? ` (${h.owner})` : ''}</button>; })}
         {!here && groups.length > 0 && <select aria-label="Leave out samples by a column" value="" onChange={e => { const g = groups[+e.target.value]; setMarked(marked.filter(m => !g.ids.includes(m.id))); }}>
           <option value="">Leave out those with…</option>{groups.map((g, i) => <option key={i} value={i}>{g.column} {g.value} ({g.ids.length})</option>)}</select>}
         {!here && done.length > 0 && done.length < chosen.length && <button type="button" title="To carry on where an earlier batch stopped" onClick={() => setMarked(marked.filter(m => !done.some(d => d.id === m.id)))}>Leave out the {done.length} measured or waiting already</button>}
         {strays && !loose && <small role="status">{bars > 1 ? `Samples on ${bars} bars. ` : 'These are not on the bar that is on the stage. '}{exchanger ? 'The sample exchanger changes them.' : 'The queue stops when the bar has to be changed, and waits for you.'}</small>}
         {!onHolder.length && <small>{!stage ? 'First say which bar or holder is on the stage: open Samples, then the bar or holder.' : `No sample on ${stage} has a position yet. Place them on the Camera page.`}</small>}
         {unplaced > 0 && <small role="status" className="stray"><b>{unplaced} of {listed} samples on {stage} have no position</b> and cannot be measured yet. Place them on the Camera page, or import positions.</small>}
+        {hidden > 0 && <small role="status">{hidden} chosen samples of others are left out, because Only ours is on ({othersIn(everyChosen)}).</small>}
         {forgotten.length > 0 && <small role="status" className="stray"><b>{forgotten.length} more on {chosenBars.size === 1 ? 'this bar' : 'these bars'} {forgotten.length === 1 ? 'is' : 'are'} not chosen</b>: {forgotten.slice(0, 3).map(s => s.name).join(', ')}{forgotten.length > 3 ? ' …' : ''}.
           <button type="button" onClick={() => setMarked([...marked, ...forgotten])}>Choose {forgotten.length === 1 ? 'it' : 'them'} too</button></small>}
         {chosen.some(s => s.md?.to_confirm) && <small role="status">◐ {chosen.filter(s => s.md?.to_confirm).length} positions were worked out and not yet confirmed. Look at them on the camera first, or the scan may miss the film.</small>}
@@ -187,6 +193,7 @@ export default function Measure({ state, bookmarks, request }) {
     </div>
     {current && !problem && <div className="measure-plan" role="status">
       <strong className={current.seconds > 7200 || current.images > 2000 ? 'large' : ''}>{current.runs} {current.runs === 1 ? 'scan' : 'scans'}, {current.images} {current.images === 1 ? 'image' : 'images'}, at least {duration(current.seconds)}</strong> plus moves and readout
+      {Object.keys(owners).length > 0 && <p className="whose-plan">Whose: {Object.entries(owners).map(([o, n]) => `${o} ${n}`).join(', ')}.</p>}
       <NightPlan plan={current} waiting={state?.scan_seconds || 0} names={Object.fromEntries(holders.map(h => [h.id, h.name]))} wish={wish} setWish={setWish} important={chosen.length} />
       {current.warnings.map(w => <p key={w} role="alert">{w}</p>)}
       <div className="actions">

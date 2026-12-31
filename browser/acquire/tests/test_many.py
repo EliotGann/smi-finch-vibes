@@ -174,3 +174,41 @@ def test_the_very_first_bars_of_a_new_store_can_be_made():
     found = book.read(fresh=True)["samples"]
     bars_many.edit(book, dict(op="spread", samples=versions(found), pitch=10, per_bar=1, limits=LIMITS, places=True, dry_run=False), "pass-1")
     assert {h["name"]: h["place"] for h in book.read(fresh=True)["holders"]} == {"Bar 1": 1, "Bar 2": 2}
+
+
+def test_whose_samples_these_are_is_kept_with_the_bar_and_the_samples(lab):
+    from acquire.sample_sheet import parse
+    table = parse(b"name,bar,owner\nF1,Rack,\nF2,Rack,Ortiz\nF3,Other,\n")
+    roles = {**table["likely"], **table["roles"]}
+    assert roles["owner"] == 2
+    lab.book.edit(dict(op="import", headers=table["headers"], rows=table["rows"], roles=roles, owner="Lee", dry_run=False), "pass-1")
+    found = {s["name"]: s["md"].get("owner") for s in lab.book.read(fresh=True)["samples"]}
+    assert found == dict(F1="Lee", F2="Ortiz", F3="Lee")
+    owners = {h["name"]: h["owner"] for h in lab.book.read(fresh=True)["holders"]}
+    assert owners == {"Old": None, "Rack": None, "Other": "Lee"}  # Rack has two owners: it is nobody's
+    hid = next(h["id"] for h in lab.book.read()["holders"] if h["name"] == "Rack")
+    assert bars_many.edit(lab.book, dict(op="whose", holder_id=hid, owner="Ortiz"), "pass-1")["named"] == 2
+    found = {s["name"]: s["md"].get("owner") for s in lab.book.read(fresh=True)["samples"]}
+    assert found == dict(F1="Ortiz", F2="Ortiz", F3="Lee") and {h["name"]: h["owner"] for h in lab.book.read()["holders"]}["Rack"] == "Ortiz"
+    bars_many.edit(lab.book, dict(op="whose", holder_id=hid, owner="", with_samples=False), "pass-1")
+    assert {h["name"]: h["owner"] for h in lab.book.read()["holders"]}["Rack"] is None
+
+
+def test_a_list_that_names_a_sample_again_does_not_take_it_from_its_owner(lab):
+    lab.book.edit(dict(op="import", headers=["name"], rows=[["F1"]], roles=dict(name=0), owner="Lee", dry_run=False), "pass-1")
+    check = lab.book.edit(dict(op="import", headers=["name"], rows=[["F1"]], roles=dict(name=0), owner="Ortiz"), "pass-1")
+    assert check["foreign"] == 1 and check["need_names"] and check["matched_rows"][0]["owner"] == "Lee"
+    lab.book.edit(dict(op="import", headers=["name"], rows=[["F1"]], roles=dict(name=0), owner="Ortiz", names="update", dry_run=False), "pass-1")
+    assert lab.book.read(fresh=True)["samples"][0]["md"]["owner"] == "Lee"
+    lab.book.edit(dict(op="import", headers=["name"], rows=[["F1"]], roles=dict(name=0), owner="Ortiz", names="new", dry_run=False), "pass-1")
+    assert {s["name"]: s["md"]["owner"] for s in lab.book.read(fresh=True)["samples"]} == {"F1": "Lee", "F1 (2)": "Ortiz"}
+
+
+def test_the_owner_travels_into_the_run_and_the_queue_rows():
+    from acquire.describe import describe
+    from acquire.planner import Measurement, measure_bars
+    ask = Measurement(samples=[dict(id="a1", holder_id="a", updated=1.0, name="A1", owner="Ortiz")], exposure=1.0, q="saxs")
+    item = measure_bars(ask, 1e4, mounted="a", bars={"a": "Bar A"}, energy_now=16000.0)["items"][-3:]
+    spec = next(i for i in item if i["name"] == "acquire_from_spec")["args"][0]
+    assert spec["md"]["owner"] == "Ortiz" and spec["md"]["sample_id"] == "a1" and "owner" not in spec["name"]
+    assert describe(next(i for i in item if i["name"] == "acquire_from_spec"))["owner"] == "Ortiz"

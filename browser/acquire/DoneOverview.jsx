@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { hasPosition } from './sampleData';
 import { some } from './useMany';
+import { askOthers } from './owner';
 
 const ORDER = ['done', 'failed', 'stopped', 'not aligned', 'without beam', 'running', 'waiting', 'never planned'];
 const DONE = ['done'], BUSY = ['running', 'waiting'];
@@ -34,17 +35,17 @@ export default function DoneOverview({ samples, holders, fates, scans, measure, 
     <div className="actions">
       <label className="check"><input type="checkbox" checked={todo} onChange={(e) => setTodo(e.target.checked)} /> Only what is still to do</label>
       <button className="primary" disabled={!missing.length} title={missing.length ? 'Chooses them and opens the plan with the measurement settings you used last. Nothing is added before you press Add' : 'Everything with a position is done, waiting or running'}
-        onClick={() => measure(missing.map((r) => r.s))}>Add what is missing to the queue… ({missing.length})</button>
+        onClick={() => askOthers(missing.map((r) => r.s), 'Add what is missing to the queue?') && measure(missing.map((r) => r.s))}>Add what is missing to the queue… ({missing.length})</button>
       {!missing.length && <small className="why">Nothing with a position is missing.</small>}
       {unplaced > 0 && <small className="why">{some(unplaced, 'sample')} on bars have no position yet and cannot be measured.</small>}
     </div>
     <div className="sample-table preview"><table>
-      <thead><tr><th>Bar</th><th>Samples</th>{cols.map((k) => <th key={k}>{k}</th>)}</tr></thead>
+      <thead><tr><th>Bar</th>{bars.some((b) => b.h.owner) && <th>Whose</th>}<th>Samples</th>{cols.map((k) => <th key={k}>{k}</th>)}</tr></thead>
       <tbody>{shown.map(({ h, list }) => { const c = count(list); return <React.Fragment key={h.id}>
-        <tr onClick={() => setOpen(open === h.id ? null : h.id)} aria-expanded={open === h.id}><td><b>{open === h.id ? '▾' : '▸'} {h.name}</b>{h.place ? <small> place {h.place}</small> : ''}</td><td>{list.length}</td>{cols.map((k) => <td key={k}>{c[k] || ''}</td>)}</tr>
+        <tr onClick={() => setOpen(open === h.id ? null : h.id)} aria-expanded={open === h.id}><td><b>{open === h.id ? '▾' : '▸'} {h.name}</b>{h.place ? <small> place {h.place}</small> : ''}</td>{bars.some((b) => b.h.owner) && <td>{h.owner}</td>}<td>{list.length}</td>{cols.map((k) => <td key={k}>{c[k] || ''}</td>)}</tr>
         {open === h.id && list.filter((r) => !todo || !DONE.includes(r.status)).map((r) => <tr key={r.s.id} className="sub"><td>{r.s.name}</td><td colSpan={2}>{r.status}</td><td colSpan={Math.max(1, cols.length - 1)}>{clock(fates?.[r.s.id]?.at)}</td></tr>)}
       </React.Fragment>; })}
-      {loose.length > 0 && <tr><td>No bar</td><td>{loose.length}</td>{cols.map((k) => <td key={k}>{count(loose)[k] || ''}</td>)}</tr>}</tbody>
+      {loose.length > 0 && <tr><td>No bar</td>{bars.some((b) => b.h.owner) && <td />}<td>{loose.length}</td>{cols.map((k) => <td key={k}>{count(loose)[k] || ''}</td>)}</tr>}</tbody>
     </table></div>
     {!shown.length && <p>{bars.length ? 'Everything on the bars is done.' : 'No sample is on a bar yet.'}</p>}
   </section>;

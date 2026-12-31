@@ -1718,3 +1718,7 @@ button.urgent { background: #b3261e; border-color: #b3261e; color: white; animat
 .find-bar .refuse { color: #8a1c13; font-weight: 600; margin: 0; }
 .find-fill { align-items: center; }
 .find-body .find-line { min-height: 1.3rem; }
+.ours-switch { align-items: center; gap: .3rem 1rem; padding: .2rem 0; }
+.ours-switch input[type=text], .ours-switch input:not([type]) { width: 12rem; }
+.owner-tag { color: #5b6770; }
+.whose-plan { margin: 0; font-weight: 600; }

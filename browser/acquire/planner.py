@@ -192,6 +192,7 @@ class Place(BaseModel):
     updated: float = Field(allow_inf_nan=False)
     name: str = Field(min_length=1, max_length=128)
     project: str = Field('', max_length=2000)
+    owner: str = Field('', max_length=128)  # whose sample it is: a group or a person
     metadata: Columns = {}
     at: tuple[float, float] | None = None  # saved piezo X and Y
     exposure: float | None = Field(None, gt=0, le=3600, allow_inf_nan=False)  # its own, instead of the one for all
@@ -200,7 +201,7 @@ class Place(BaseModel):
     turn: Finite = Field(0, ge=-180, le=180)  # the stage angle at which it faces the beam, added to a rotation
 
     def md(self):
-        return dict(sample_id=self.id, holder_id=self.holder_id, **({'planned_at': list(self.at)} if self.at else {}), **({'sample_metadata': self.metadata} if self.metadata else {}))
+        return dict(sample_id=self.id, holder_id=self.holder_id, **({'owner': self.owner} if self.owner else {}), **({'planned_at': list(self.at)} if self.at else {}), **({'sample_metadata': self.metadata} if self.metadata else {}))
 
 
 class Grid(BaseModel):

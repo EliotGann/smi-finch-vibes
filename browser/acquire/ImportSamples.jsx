@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { readOurs, setOurs } from './owner';
 
-const ROLES = [['name', 'sample_name'], ['project', 'project_name'], ['proposal', 'proposal_id'], ['holder', 'Holder'], ['notes', 'Details'],
+const ROLES = [['name', 'sample_name'], ['project', 'project_name'], ['proposal', 'proposal_id'], ['holder', 'Holder'], ['owner', 'Whose (group or person)'], ['notes', 'Details'],
   ['piezo_x', 'Position X, fine stage (µm)'], ['piezo_y', 'Position Y, fine stage (µm)'], ['piezo_z', 'Position Z, fine stage (µm)'], ['piezo_th', 'Angle, fine stage (°)'],
   ['stage_x', 'Position X, coarse stage (mm)'], ['stage_y', 'Position Y, coarse stage (mm)'], ['stage_z', 'Position Z, coarse stage (mm)']];
 const label = (role) => ROLES.find(([key]) => key === role)[1];
@@ -32,9 +33,9 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
   const [source, setSource] = useState(null), [table, setTable] = useState(null), [roles, setRoles] = useState({}), [likely, setLikely] = useState({});
   const [check, setCheck] = useState(null), [problem, setProblem] = useState(''), [busy, setBusy] = useState(false);
   const [skip, setSkip] = useState([]), [bar, setBar] = useState(''), [there, setThere] = useState(false);
-  const [answer, setAnswer] = useState({}), [fresh, setFresh] = useState({}), [same, setSame] = useState(''), [checking, setChecking] = useState(false);
+  const [answer, setAnswer] = useState({}), [fresh, setFresh] = useState({}), [same, setSame] = useState(''), [checking, setChecking] = useState(false), [whose, setWhose] = useState(() => readOurs().name);
   const toBars = (clashes = []) => Object.fromEntries(clashes.map((c) => [c.name, answer[c.name] === 'add' ? 'add' : answer[c.name] === 'new' ? (fresh[c.name] ?? `${c.name} (2)`).trim() : '']));
-  const spec = table && { op: 'import', headers: table.headers, rows: table.rows, roles, skip, holder: bar, units: table.units, names: same, bars: toBars(check?.clashes) };
+  const spec = table && { op: 'import', headers: table.headers, rows: table.rows, roles, skip, holder: bar, owner: whose.trim(), units: table.units, names: same, bars: toBars(check?.clashes) };
   const roleOf = (map, i) => Object.keys(map).find((role) => map[role] === i);
   const kept = table ? table.headers.filter((h, i) => roleOf(roles, i) === undefined) : [];
   const unanswered = (check?.clashes || []).filter((c) => !answer[c.name]);
@@ -76,7 +77,7 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
     setChecking(true); // what was checked stays in view, so that a field in it keeps the focus while it is typed in
     edit({ ...spec, dry_run: true }).then((reply) => current && (setCheck(reply), setChecking(false)), (err) => current && (setProblem(err.message), setChecking(false)));
     return () => { current = false; };
-  }, [table, roles, waiting, proposal, skip, bar, same, JSON.stringify([answer, fresh])]);
+  }, [table, roles, waiting, proposal, skip, bar, whose, same, JSON.stringify([answer, fresh])]);
   async function save() {
     setBusy(true);
     setProblem('');
@@ -87,6 +88,7 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
         stage = await edit({ op: 'mount', holder_id: reply.home, previous: mounted ?? null }).then(
           () => ` ${bar.trim()} is now recorded as on the stage.`, (err) => ` ${bar.trim()} could not be recorded as on the stage: ${err.message} Choose it under “On the stage”.`);
       }
+      if (whose.trim() && !readOurs().name) setOurs({ name: whose });
       done(`Imported: ${some(reply.new, 'new sample')}, ${reply.changed} updated.${reply.renamed?.length ? ` Added again under another name: ${reply.renamed.map(([a, b]) => `${a} as ${b}`).slice(0, 3).join(', ')}.` : ''}${stage}`, Object.keys(reply.proposals).some((p) => p && p !== proposal));
     } catch (err) {
       setProblem(err.message);
@@ -126,6 +128,8 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
       {waiting > 0 && <p className="likely-note">Answer the {waiting === 1 ? 'yellow column' : `${waiting} yellow columns`} to continue.
         {waiting > 1 && <button onClick={() => { setRoles({ ...roles, ...likely }); setLikely({}); }}>Yes to all {waiting}</button>}</p>}
       {!waiting && roles.name === undefined && <p>Choose sample_name under the column with the sample names.</p>}
+      {!waiting && roles.name !== undefined && <div className="actions"><label>Whose samples (group or person) <input aria-label="Whose samples" maxLength={128} placeholder="Such as: Lee group" value={whose} onChange={(e) => setWhose(e.target.value)} /></label>
+        <small>{roles.owner === undefined ? 'Kept with each sample and bar, shown in the plan and the queue, and written into the data of each scan.' : 'For rows where the list names nobody.'}</small></div>}
       {!waiting && roles.name !== undefined && homeless && <div className="actions import-bar">
         <label>{roles.holder === undefined ? 'These samples are on the bar or holder' : 'Samples without a holder in the list go on'} <input list="import-holders" value={bar} maxLength={128} placeholder="Such as: Bar 1" onChange={(e) => setBar(e.target.value)} /></label>
         <datalist id="import-holders">{holders.map((h) => <option key={h.id} value={h.name} />)}</datalist>
@@ -146,8 +150,8 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
             <input aria-label={`Name of the new bar for ${c.name}`} maxLength={128} value={fresh[c.name] ?? `${c.name} (2)`} onChange={(e) => setFresh({ ...fresh, [c.name]: e.target.value })} onFocus={() => setAnswer({ ...answer, [c.name]: 'new' })} /></label>
         </li>)}</ul>}
         {check.matched > 0 && <div className="actions" role="group" aria-label="Names that are in the list already">
-          <span>{some(check.matched, 'name is', 'names are')} in the list already: {check.matched_rows.map((m) => `${m.name}${m.bar ? ` (on ${m.bar})` : ''}`).join(', ')}{check.matched > check.matched_rows.length ? ' …' : ''}.
-            {check.foreign > 0 && <b> {check.foreign === 1 ? 'It is' : `${check.foreign} of them are`} on another bar than the list says. Are they the same samples? Nothing is chosen for you.</b>}</span>
+          <span>{some(check.matched, 'name is', 'names are')} in the list already: {check.matched_rows.map((m) => `${m.name}${m.bar || m.owner ? ` (${[m.bar && `on ${m.bar}`, m.owner && `${m.owner}’s`].filter(Boolean).join(', ')})` : ''}`).join(', ')}{check.matched > check.matched_rows.length ? ' …' : ''}.
+            {check.foreign > 0 && <b> {check.foreign === 1 ? 'It is' : `${check.foreign} of them are`} on another bar or another person’s than the list says. Are they the same samples? Nothing is chosen for you.</b>}</span>
           <label className="check"><input type="radio" name="same-names" checked={same === 'update' || (!same && !check.foreign)} onChange={() => setSame('update')} /> They are the same samples: update them</label>
           <label className="check"><input type="radio" name="same-names" checked={same === 'new'} onChange={() => setSame('new')} /> Other samples: add them as new, with (2) after the name</label>
         </div>}

@@ -196,8 +196,9 @@ class Import(Spec):
     op: Literal["import"]
     headers: list[str] = Field(max_length=100)
     rows: list[list] = Field(max_length=SAMPLES_AT_ONCE)
-    roles: dict[Literal["name", "holder", "notes", "project", "proposal", "piezo_x", "piezo_y", "piezo_z", "piezo_th", "stage_x", "stage_y", "stage_z"], int]
+    roles: dict[Literal["name", "holder", "notes", "project", "proposal", "owner", "piezo_x", "piezo_y", "piezo_z", "piezo_th", "stage_x", "stage_y", "stage_z"], int]
     holder: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] = ""  # for rows that name none
+    owner: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] = ""  # whose samples these are, for rows that name none
     base: Pose | None = None  # where the stages are now, for the axes that the list does not give
     limits: dict[str, tuple[Number, Number]] = {}
     skip: list[Text] = Field([], max_length=200)  # proposals whose rows are left out
@@ -220,6 +221,7 @@ class Recall(Version):
 class Row(Spec):
     name: Name
     holder: Annotated[str, StringConstraints(max_length=128)] = ""
+    owner: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] = ""
     notes: Text | None = None
     project: Text | None = None
     proposal: Text | None = None
@@ -277,7 +279,7 @@ def summary(record):
         aligned=record.get("aligned"),
         scans=len(record.get("history") or []) + len(record.get("alignments") or []),
         md={k: md[k] for k in ("notes", "priority", "project_name", "proposal", "columns", "capture_piezo_chi",
-                               "past_positions", "to_confirm", "gone") if k in md})
+                               "past_positions", "to_confirm", "gone", "owner") if k in md})
 
 
 class SampleBook:
@@ -336,7 +338,7 @@ class SampleBook:
             if hid:
                 slot = holder.get("magazine_slot")
                 holders.append(dict(id=hid, name=holder.get("name"), sample_ids=[s["id"] for s in found],
-                                    proposal=(holder.get("md") or {}).get("proposal"), layout=(holder.get("md") or {}).get("layout"),
+                                    proposal=(holder.get("md") or {}).get("proposal"), layout=(holder.get("md") or {}).get("layout"), owner=(holder.get("md") or {}).get("owner"),
                                     place=int(slot) if isinstance(slot, str) and slot.isdecimal() else None))
         content = dict(holders=holders, samples=samples, missing=missing,
                        mounted=magazine.get("measurement_holder_id"), active=magazine.get("active_sample_id"), homing=magazine.get("homing"))
@@ -893,6 +895,7 @@ class SampleBook:
         for row in rows:
             row.proposal = row.proposal or proposal
             row.holder = row.holder.strip() or spec.holder
+            row.owner = row.owner.strip() or spec.owner
         proposals = dict(Counter(r.proposal or "" for r in rows))
         rows = [r for r in rows if r.proposal not in spec.skip]
         repeated = [name for (name, _), n in Counter((r.name, r.proposal) for r in rows).items() if n > 1]
@@ -902,8 +905,11 @@ class SampleBook:
         def goes_to(row):  # the bar the list means, after the user said that a bar of that name is a new one
             answer = spec.bars.get(row.holder, "")
             return answer if answer and answer != "add" else row.holder
-        matched = [dict(name=r.name, bar=known[(r.name, r.proposal)].get("holder") or "", foreign=bool(goes_to(r) and known[(r.name, r.proposal)].get("holder") and goes_to(r) != known[(r.name, r.proposal)]["holder"]))
-                   for r in rows if (r.name, r.proposal) in known]
+        def another(row, old):
+            return bool(goes_to(row) and old.get("holder") and goes_to(row) != old["holder"]) or bool(
+                row.owner and old["md"].get("owner") and row.owner.casefold() != old["md"]["owner"].casefold())
+        matched = [dict(name=r.name, bar=known[(r.name, r.proposal)].get("holder") or "", owner=known[(r.name, r.proposal)]["md"].get("owner") or "",
+                        foreign=another(r, known[(r.name, r.proposal)])) for r in rows if (r.name, r.proposal) in known]
         foreign = [m for m in matched if m["foreign"]]
         if not spec.dry_run and foreign and not spec.names:
             raise ValueError(f"Say whether the {len(foreign)} names that are on other bars are the same samples or other ones: {', '.join(m['name'] for m in foreign[:3])}{'…' if foreign[3:] else ''}")
@@ -951,8 +957,10 @@ class SampleBook:
             columns = {**md.get("columns", {}), **row.columns}
             md["columns"] = {k: v for k, v in columns.items() if v is not None}
             md.update({k: v for k, v in (("notes", row.notes), ("project_name", row.project)) if v})
+            if row.owner and not md.get("owner"):
+                md["owner"] = row.owner  # whose a sample is changes only by saying so, not by a list that names it again
             fields = [k for k, v in columns.items() if v != (old or {}).get("md", {}).get("columns", {}).get(k)]
-            fields += [k for k in ("notes", "project_name") if old and md.get(k) != old["md"].get(k)]
+            fields += [k for k in ("notes", "project_name", "owner") if old and md.get(k) != old["md"].get(k)]
             pose, had = None, (old or {}).get("refined") or (old or {}).get("nominal") or {}
             if {"piezo_x", "stage_x"} & row.position.keys():
                 pose = dict(spec.base.model_dump(exclude_none=True), **row.position)
@@ -990,6 +998,9 @@ class SampleBook:
             for name, hid in added_holders.items():
                 owners = {r.proposal for r in rows if r.holder.strip() == name}
                 self.new_holder(records, hid, name, owners.pop() if len(owners) == 1 else proposal)
+                whose = {r.owner for r in rows if r.holder.strip() == name}
+                if len(whose) == 1 and (owner := whose.pop()):
+                    records["holder:" + hid]["md"] = dict(records["holder:" + hid].get("md") or {}, owner=owner)
             for p in writes:
                 if p["what"] == "new":
                     sample = Sample(id=p["id"], name=p["name"], holder_id=p["holder_id"],
@@ -997,7 +1008,7 @@ class SampleBook:
                 else:
                     sample = self.member(records, Version(sample_id=p["id"], updated=p["updated"]))
                     sample.holder_id = p["holder_id"]
-                    sample.md.update({k: p["md"][k] for k in ("columns", "notes", "project_name") if k in p["md"]})
+                    sample.md.update({k: p["md"][k] for k in ("columns", "notes", "project_name", "owner") if k in p["md"]})
                 if p["pose"]:
                     set_pose(sample, Pose(**p["pose"]), proposed=True)
                 store.put_sample(sample)

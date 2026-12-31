@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { duration } from './QueueBar';
 import { some } from './useMany';
+import { askOthers } from './owner';
 
 // The bars that wait, as blocks: "these bars next" without removing and adding by hand. A bar moves with all its steps;
 // what runs or is done stays, and the bar on the stage goes first because it needs no exchange.
@@ -10,6 +11,7 @@ export default function QueueBars({ state, request }) {
   if (movable.length < 2) return null;
   const editable = state.queue_enabled && !state.errors?.queue && !busy;
   async function send(block, place, done) {
+    if (!askOthers(block.owners || [], `${block.name} would be moved in the queue.`, (o) => o)) return;
     setBusy(true);
     setNotice('');
     try {
@@ -26,9 +28,9 @@ export default function QueueBars({ state, request }) {
   return <section aria-label="Bars waiting" className="queue-table queue-bars">
     <h2>Bars waiting <small>{some(movable.length, 'bar')} brought by the exchanger</small></h2>
     <table>
-      <thead><tr><th>Bar</th><th>Scans</th><th>At least</th><th>Order</th></tr></thead>
+      <thead><tr><th>Bar</th>{movable.some((b) => b.owners?.length) && <th>Whose</th>}<th>Scans</th><th>At least</th><th>Order</th></tr></thead>
       <tbody>{movable.map((b, i) => <tr key={b.uids[0]}>
-        <td>{i + 1}. {b.name}</td><td>{b.scans}</td><td>{b.seconds > 0 ? duration(b.seconds) : ''}</td>
+        <td>{i + 1}. {b.name}</td>{movable.some((x) => x.owners?.length) && <td>{b.owners?.join(', ')}</td>}<td>{b.scans}</td><td>{b.seconds > 0 ? duration(b.seconds) : ''}</td>
         <td>
           <button disabled={!editable || b === first} title={b === first ? 'It is next already' : `Measure ${b.name} next, before the other bars`} onClick={() => send(b, { before: first.uids[0] }, `${b.name} is next.`)}>Next</button>
           <button aria-label={`Move ${b.name} up`} disabled={!editable || !at(b)} onClick={() => send(b, { before: movable[at(b) - 1].uids[0] }, `Moved ${b.name} up.`)}>↑</button>

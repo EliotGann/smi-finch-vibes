@@ -22,9 +22,9 @@ def test_a_new_bar_name_can_be_typed_and_equal_names_are_asked_about(monkeypatch
         assert page.js("return document.activeElement.getAttribute('aria-label')") == "Name of the new bar for B1"
         until(lambda: page.shows("Creates 1 holder: Ortiz-B1") or page.shows("Ortiz-B1"))
         # Nothing is chosen for the user when a name is on another bar.
-        until(lambda: page.shows("on another bar than the list says"))
+        until(lambda: page.shows("on another bar or another person’s than the list says"))
         assert page.js("return [...document.querySelectorAll('[name=same-names]')].every(r => !r.checked)")
         assert page.js("return [...document.querySelectorAll('button')].find(b => /^Import \\d/.test(b.textContent)).disabled")
         page.js("document.querySelector('[name=same-names]').click()")
         until(lambda: not page.js("return [...document.querySelectorAll('button')].find(b => /^Import \\d/.test(b.textContent)).disabled"))
-        assert page.shows("on another bar than the list says")
+        assert page.shows("on another bar or another person’s than the list says")

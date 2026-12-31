@@ -6,6 +6,8 @@ import SpreadBars from './SpreadBars';
 import DoneOverview from './DoneOverview';
 import { BarTurn, Fallen } from './BarMany';
 import { useMany } from './useMany';
+import { BarOwner, OursSwitch } from './OursSwitch';
+import { askOthers, foreign, sameOwner, useOurs } from './owner';
 import { useData } from '../ui';
 import Realign from './Realign';
 import SampleEditor from './SampleEditor';
@@ -15,6 +17,7 @@ import { swapPositions } from './swap';
 const LOOSE = 'loose', ALL = 'all', NEW = 'new', STEP = 200;
 
 function HolderCard({ holder, samples, mounted, count, open, toggle, put, act, bookmarks, many }) {
+  const mine = useOurs();
   const [over, setOver] = useState(false), [name, setName] = useState(null);
   const placed = samples.filter(hasPosition).length, onStage = holder.id === mounted;
   function shift(i, by) {
@@ -29,6 +32,7 @@ function HolderCard({ holder, samples, mounted, count, open, toggle, put, act, b
       <button className="scan" aria-expanded={open} onClick={toggle}><b>{open ? '▾' : '▸'} {holder.name}</b></button>
       <span>{samples.length ? `${placed} of ${samples.length} placed${samples.some((x) => x.aligned?.ok) ? `, ${samples.filter((x) => x.aligned?.ok).length} aligned` : ''}` : 'Empty'}</span>
       {holder.place && <small>place {holder.place}</small>}
+      {holder.owner && <small className={foreign({ md: { owner: holder.owner } }, mine.name) ? 'other-proposal' : ''}>{holder.owner}</small>}
       {onStage && <strong>On the stage</strong>}
       {count > 0 && <button className="put" onClick={() => put(holder.id)}>Put {count} here</button>}
     </div>
@@ -44,6 +48,7 @@ function HolderCard({ holder, samples, mounted, count, open, toggle, put, act, b
       <div className="actions">
         {!onStage && <button onClick={() => act(() => putOnStage(bookmarks, holder))}>This is on the stage…</button>}
         <BarTurn holder={holder} samples={samples} many={many} act={act} />
+        <BarOwner holder={holder} many={many} act={act} />
         <Realign holder={holder} samples={samples} edit={bookmarks.edit} act={act} />
         {name === null ? <button onClick={() => setName(holder.name)}>Rename</button> : <form onSubmit={(e) => {
           e.preventDefault();
@@ -81,6 +86,7 @@ function NextStep({ bookmarks, holders, measure, camera, act }) {
 
 export default function Samples({ bookmarks, request, enabled, measure, camera }) {
   const { samples = [], holders = [], mounted, proposal, edit } = bookmarks;
+  const ours = useOurs();
   const [everyone, setEveryone] = useState(false), [show, setShow] = useState(ALL), [filter, setFilter] = useState('');
   const [picked, setPicked] = useState(() => new Set()), [limit, setLimit] = useState(STEP);
   const [importing, setImporting] = useState(false), [photo, setPhoto] = useState(false), [editing, setEditing] = useState(null), [open, setOpen] = useState(null);
@@ -88,11 +94,12 @@ export default function Samples({ bookmarks, request, enabled, measure, camera }
   const [newName, setNewName] = useState(''), [newHolder, setNewHolder] = useState('');
   const [notice, setNotice] = useState(''), [problem, setProblem] = useState('');
   const anchor = useRef(null);
-  const own = useMemo(() => (everyone ? samples : samples.filter((s) => (s.md.proposal || null) === (proposal || null))), [samples, everyone, proposal]);
-  const ownHolders = everyone ? holders : holders.filter((h) => (h.proposal || null) === (proposal || null) || h.id === mounted
-    || own.some((s) => s.holder_id === h.id));
+  const mineOnly = ours.only && Boolean(ours.name);
+  const own = useMemo(() => (everyone ? samples : samples.filter((s) => (s.md.proposal || null) === (proposal || null))).filter((s) => !(mineOnly && foreign(s, ours.name))), [samples, everyone, proposal, mineOnly, ours.name]);
+  const ownHolders = (everyone ? holders : holders.filter((h) => (h.proposal || null) === (proposal || null) || h.id === mounted
+    || own.some((s) => s.holder_id === h.id))).filter((h) => !(mineOnly && ((h.owner && !sameOwner(h.owner, ours.name)) || (h.sample_ids.length && !own.some((s) => s.holder_id === h.id)))));
   const text = useMemo(() => new Map(own.map((s) => [s.id,
-    [s.name, s.holder, s.md.notes, s.md.project_name, s.md.proposal, ...Object.values(s.md.columns || {})].join(' ').toLowerCase()])), [own]);
+    [s.name, s.holder, s.md.owner, s.md.notes, s.md.project_name, s.md.proposal, ...Object.values(s.md.columns || {})].join(' ').toLowerCase()])), [own]);
   // Counted in the catalog, so only with a reading login. A sample measured before it was listed is not known here.
   const measured = useData(proposal ? 'measured' : null, { session: proposal }, 0, 60000), scans = measured.result;
   const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
@@ -130,6 +137,7 @@ export default function Samples({ bookmarks, request, enabled, measure, camera }
   function put(holderId, list = chosen) {
     const moving = list.filter((s) => s.holder_id !== holderId), placed = moving.filter(hasPosition).length;
     if (!moving.length) return;
+    if (!askOthers(moving, `${moving.length === 1 ? moving[0].name : `${moving.length} samples`} would be ${holderId ? 'moved' : 'taken off their bar'}.`)) return;
     const holder = holders.find((h) => h.id === holderId)?.name;
     const taken = moving.filter((s) => s.holder_id);
     if (holder && taken.length && !placed && !window.confirm(`${taken.length === 1 ? `${taken[0].name} is` : `${taken.length} of these samples are`} on `
@@ -158,6 +166,7 @@ export default function Samples({ bookmarks, request, enabled, measure, camera }
         <button disabled={!newName.trim()}>Add</button></form>
       {!enabled && <small>Look only. Start Finch with --bookmarks to change samples.</small>}
     </fieldset>
+    <OursSwitch />
     {importing && <ImportSamples request={request} edit={edit} proposal={proposal} holders={bookmarks.holders} mounted={bookmarks.mounted} close={() => setImporting(false)}
       done={(message, others) => { if (others) setEveryone(true); setImporting(false); setNotice(message); setShow(ALL); setSpreadSoon(true); }} />}
     {spreading && <SpreadBars samples={own} chosen={chosen} columns={columns} many={many} close={() => setSpreading(false)} done={setNotice} />}
@@ -181,7 +190,7 @@ export default function Samples({ bookmarks, request, enabled, measure, camera }
             All proposals{!everyone && hiddenCount > 0 && ` (${hiddenCount} more)`}</label>
         </div>
         <div className="actions picked" role="group" aria-label="Chosen samples">
-          <button onClick={() => setPicked(new Set(chosen.length === rows.length ? [] : rows.map((s) => s.id)))} disabled={!rows.length}>
+          <button onClick={() => (chosen.length === rows.length || askOthers(rows, `Choose all ${rows.length}?`)) && setPicked(new Set(chosen.length === rows.length ? [] : rows.map((s) => s.id)))} disabled={!rows.length}>
             {rows.length && chosen.length === rows.length ? 'Choose none' : `Choose all ${rows.length}`}</button>
           <b>{chosen.length} chosen</b>
           {chosen.length > 0 && measure && <button className="primary" onClick={() => measure(chosen)}>Measure {chosen.length === 1 ? 'it' : `these ${chosen.length}`}…</button>}
@@ -191,7 +200,7 @@ export default function Samples({ bookmarks, request, enabled, measure, camera }
             {chosen.some((s) => s.holder_id) && <button onClick={() => put(null)}>Take off holder</button>}
             {chosen.some((s) => s.aligned) && <button title="Their stored alignment no longer counts" onClick={() => act(() => edit({ op: 'realign', samples: chosen.map((s) => s.id) }), 'They count as not aligned.')}>Need new alignment</button>}
             {chosen.length === 2 && <button onClick={() => swapPositions(chosen, act, edit)}>Swap positions…</button>}
-            <button onClick={() => window.confirm(`Delete ${chosen.length} ${chosen.length === 1 ? 'sample' : 'samples'}? They disappear for everyone.`)
+            <button onClick={() => askOthers(chosen, `Delete ${chosen.length} ${chosen.length === 1 ? 'sample' : 'samples'}? They disappear for everyone.`) && window.confirm(`Delete ${chosen.length} ${chosen.length === 1 ? 'sample' : 'samples'}? They disappear for everyone.`)
               && act(async () => {
                 await edit({ op: 'remove', samples: chosen.map(version) });
                 setPicked(new Set());
@@ -201,11 +210,11 @@ export default function Samples({ bookmarks, request, enabled, measure, camera }
         </div>
         {editing && samples.some((s) => s.id === editing) && <SampleEditor key={editing} sample={samples.find((s) => s.id === editing)} edit={edit} close={() => setEditing(null)} />}
         <div className="sample-table"><table>
-          <thead><tr><th>Sample</th><th title="The bar or holder that carries the sample">Holder</th><th title="Saved: the stage position that brings this sample into the beam">Position</th><th title={scans ? 'Scans that carry this sample' : 'Log in to read data, in the Analysis window'}>Measured</th>{hasProject && <th>Project</th>}{everyone && <th>Proposal</th>}{hasNotes && <th>Details</th>}{columns.map((c) => <th key={c}>{c}</th>)}<th /></tr></thead>
+          <thead><tr><th>Sample</th><th title="The bar or holder that carries the sample">Holder</th>{rows.some((s) => s.md.owner) && <th title="Whose sample it is: a group or a person">Whose</th>}<th title="Saved: the stage position that brings this sample into the beam">Position</th><th title={scans ? 'Scans that carry this sample' : 'Log in to read data, in the Analysis window'}>Measured</th>{hasProject && <th>Project</th>}{everyone && <th>Proposal</th>}{hasNotes && <th>Details</th>}{columns.map((c) => <th key={c}>{c}</th>)}<th /></tr></thead>
           <tbody>{rows.slice(0, limit).map((s, i) => <tr key={s.id} aria-selected={picked.has(s.id)} draggable={enabled && picked.has(s.id)}
             onMouseDown={(e) => e.shiftKey && e.preventDefault()} onClick={(e) => pick(e, s, i)}>
             <td><input type="checkbox" aria-label={`Choose ${s.name}`} checked={picked.has(s.id)} onChange={() => {}} /> <b>{s.name}</b></td>
-            <td>{s.holder || '—'}</td><td title={hasPosition(s) ? 'Fine stage X, Y in µm, and X of the coarse stage in mm where it differs' : ''}>{hasPosition(s) ? <>{s.md.to_confirm ? 'To be confirmed' : 'Saved'} <small>{poseOf(s).piezo_x.toFixed(0)}, {poseOf(s).piezo_y.toFixed(0)}{coarse && Number.isFinite(poseOf(s).stage_x) && ` · coarse ${poseOf(s).stage_x.toFixed(1)}`}{s.aligned && (s.aligned.ok ? ` · aligned ${Number(s.aligned.axes?.piezo_th ?? 0).toFixed(3)}°` : '')}</small>{s.aligned && !s.aligned.ok && <small className="other-proposal" title={s.aligned.problem}> could not be aligned</small>}</> : '—'}</td><td>{s.md.gone ? 'fell off' : bookmarks.fates?.[s.id] ? bookmarks.fates[s.id].word : !scans ? '?' : scans[s.id] ? `${scans[s.id]} ${scans[s.id] === 1 ? 'scan' : 'scans'}` : '—'}</td>{hasProject && <td>{s.md.project_name}</td>}{everyone && <td>{s.md.proposal || '—'}</td>}{hasNotes && <td>{s.md.notes}</td>}
+            <td>{s.holder || '—'}</td>{rows.some((x) => x.md.owner) && <td className={foreign(s, ours.name) ? 'other-proposal' : ''}>{s.md.owner || '—'}</td>}<td title={hasPosition(s) ? 'Fine stage X, Y in µm, and X of the coarse stage in mm where it differs' : ''}>{hasPosition(s) ? <>{s.md.to_confirm ? 'To be confirmed' : 'Saved'} <small>{poseOf(s).piezo_x.toFixed(0)}, {poseOf(s).piezo_y.toFixed(0)}{coarse && Number.isFinite(poseOf(s).stage_x) && ` · coarse ${poseOf(s).stage_x.toFixed(1)}`}{s.aligned && (s.aligned.ok ? ` · aligned ${Number(s.aligned.axes?.piezo_th ?? 0).toFixed(3)}°` : '')}</small>{s.aligned && !s.aligned.ok && <small className="other-proposal" title={s.aligned.problem}> could not be aligned</small>}</> : '—'}</td><td>{s.md.gone ? 'fell off' : bookmarks.fates?.[s.id] ? bookmarks.fates[s.id].word : !scans ? '?' : scans[s.id] ? `${scans[s.id]} ${scans[s.id] === 1 ? 'scan' : 'scans'}` : '—'}</td>{hasProject && <td>{s.md.project_name}</td>}{everyone && <td>{s.md.proposal || '—'}</td>}{hasNotes && <td>{s.md.notes}</td>}
             {columns.map((c) => <td key={c}>{s.md.columns?.[c] === undefined ? '' : String(s.md.columns[c])}</td>)}
             <td><button disabled={!enabled} aria-label={`Edit ${s.name}`} onClick={(e) => { e.stopPropagation(); setEditing(s.id); }}>Edit</button></td>
           </tr>)}</tbody>
