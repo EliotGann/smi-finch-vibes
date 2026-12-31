@@ -32,7 +32,7 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
   const [source, setSource] = useState(null), [table, setTable] = useState(null), [roles, setRoles] = useState({}), [likely, setLikely] = useState({});
   const [check, setCheck] = useState(null), [problem, setProblem] = useState(''), [busy, setBusy] = useState(false);
   const [skip, setSkip] = useState([]), [bar, setBar] = useState(''), [there, setThere] = useState(false);
-  const [answer, setAnswer] = useState({}), [fresh, setFresh] = useState({}), [same, setSame] = useState('update');
+  const [answer, setAnswer] = useState({}), [fresh, setFresh] = useState({}), [same, setSame] = useState(''), [checking, setChecking] = useState(false);
   const toBars = (clashes = []) => Object.fromEntries(clashes.map((c) => [c.name, answer[c.name] === 'add' ? 'add' : answer[c.name] === 'new' ? (fresh[c.name] ?? `${c.name} (2)`).trim() : '']));
   const spec = table && { op: 'import', headers: table.headers, rows: table.rows, roles, skip, holder: bar, units: table.units, names: same, bars: toBars(check?.clashes) };
   const roleOf = (map, i) => Object.keys(map).find((role) => map[role] === i);
@@ -52,7 +52,7 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
     setSkip([]);
     setAnswer({});
     setFresh({});
-    setSame('update');
+    setSame('');
     try {
       const found = await (await request('sample-sheet', undefined, 'POST', body)).json();
       setSource(body);
@@ -67,11 +67,14 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
     }
   }
   useEffect(() => {
-    setCheck(null);
-    if (!table || waiting || roles.name === undefined) return;
+    if (!table || waiting || roles.name === undefined) {
+      setCheck(null);
+      return undefined;
+    }
     let current = true;
     setProblem('');
-    edit({ ...spec, dry_run: true }).then((reply) => current && setCheck(reply), (err) => current && setProblem(err.message));
+    setChecking(true); // what was checked stays in view, so that a field in it keeps the focus while it is typed in
+    edit({ ...spec, dry_run: true }).then((reply) => current && (setCheck(reply), setChecking(false)), (err) => current && (setProblem(err.message), setChecking(false)));
     return () => { current = false; };
   }, [table, roles, waiting, proposal, skip, bar, same, JSON.stringify([answer, fresh])]);
   async function save() {
@@ -84,7 +87,7 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
         stage = await edit({ op: 'mount', holder_id: reply.home, previous: mounted ?? null }).then(
           () => ` ${bar.trim()} is now recorded as on the stage.`, (err) => ` ${bar.trim()} could not be recorded as on the stage: ${err.message} Choose it under “On the stage”.`);
       }
-      done(`Imported: ${some(reply.new, 'new sample')}, ${reply.changed} updated.${stage}`, Object.keys(reply.proposals).some((p) => p && p !== proposal));
+      done(`Imported: ${some(reply.new, 'new sample')}, ${reply.changed} updated.${reply.renamed?.length ? ` Added again under another name: ${reply.renamed.map(([a, b]) => `${a} as ${b}`).slice(0, 3).join(', ')}.` : ''}${stage}`, Object.keys(reply.proposals).some((p) => p && p !== proposal));
     } catch (err) {
       setProblem(err.message);
       setBusy(false);
@@ -143,8 +146,9 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
             <input aria-label={`Name of the new bar for ${c.name}`} maxLength={128} value={fresh[c.name] ?? `${c.name} (2)`} onChange={(e) => setFresh({ ...fresh, [c.name]: e.target.value })} onFocus={() => setAnswer({ ...answer, [c.name]: 'new' })} /></label>
         </li>)}</ul>}
         {check.matched > 0 && <div className="actions" role="group" aria-label="Names that are in the list already">
-          <span>{some(check.matched, 'name is', 'names are')} in the list already ({check.matched_names.join(', ')}{check.matched > check.matched_names.length ? ' …' : ''}).</span>
-          <label className="check"><input type="radio" name="same-names" checked={same === 'update'} onChange={() => setSame('update')} /> They are the same samples: update them</label>
+          <span>{some(check.matched, 'name is', 'names are')} in the list already: {check.matched_rows.map((m) => `${m.name}${m.bar ? ` (on ${m.bar})` : ''}`).join(', ')}{check.matched > check.matched_rows.length ? ' …' : ''}.
+            {check.foreign > 0 && <b> {check.foreign === 1 ? 'It is' : `${check.foreign} of them are`} on another bar than the list says. Are they the same samples? Nothing is chosen for you.</b>}</span>
+          <label className="check"><input type="radio" name="same-names" checked={same === 'update' || (!same && !check.foreign)} onChange={() => setSame('update')} /> They are the same samples: update them</label>
           <label className="check"><input type="radio" name="same-names" checked={same === 'new'} onChange={() => setSame('new')} /> Other samples: add them as new, with (2) after the name</label>
         </div>}
         {check.millimetres && <p role="alert">These positions are all below 100. The fine stage counts in micrometres (µm): are they in millimetres? Then correct the list, or choose the coarse stage.</p>}
@@ -160,8 +164,9 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
         {check.rows.length > 0 && <details><summary>What changes</summary><ul>{check.rows.map((r) =>
           <li key={r.name}><b>{r.name}</b> {r.fields.join(', ') || 'joins its holder'}</li>)}</ul></details>}
         <div className="actions">
-          <button disabled={busy || !(check.new + check.changed) || unanswered.length > 0 || Object.entries(check.access).some(([p, a]) => a.exists === false && !skip.includes(p))} onClick={save}>{busy ? 'Importing…' : `Import ${some(check.new + check.changed, 'sample')}`}</button>
+          <button disabled={busy || checking || !(check.new + check.changed) || unanswered.length > 0 || check.need_names || Object.entries(check.access).some(([p, a]) => a.exists === false && !skip.includes(p))} onClick={save}>{busy ? 'Importing…' : `Import ${some(check.new + check.changed, 'sample')}`}</button>
           {unanswered.length > 0 && <small className="why">First say what to do with {unanswered.map((c) => c.name).join(', ')}.</small>}
+          {check.need_names && <small className="why">First say whether the names that are in the list already are the same samples.</small>}
         </div>
       </div>}
     </>}

@@ -203,7 +203,7 @@ class Import(Spec):
     skip: list[Text] = Field([], max_length=200)  # proposals whose rows are left out
     units: dict[str, str] = {}  # the unit that a heading names, by column number
     bars: dict[str, Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)]] = {}  # for a bar that exists already: "add" to it, or the name of a new one
-    names: Literal["update", "new"] = "update"  # a name that is in the list already: its sample is updated, or this one is added as a new sample
+    names: Literal["", "update", "new"] = ""  # a name that is in the list already: its sample is updated, or this one is added as a new sample. Asked when the list's bar is another one
     dry_run: bool = True
 
 
@@ -899,7 +899,15 @@ class SampleBook:
         if repeated:
             raise ValueError("Each name can appear once. Repeated: " + ", ".join(repeated[:8]) + ("…" if repeated[8:] else ""))
         known = {(s["name"], s["md"].get("proposal")): s for s in self.catalogue["samples"]}
-        matched = [r.name for r in rows if (r.name, r.proposal) in known]
+        def goes_to(row):  # the bar the list means, after the user said that a bar of that name is a new one
+            answer = spec.bars.get(row.holder, "")
+            return answer if answer and answer != "add" else row.holder
+        matched = [dict(name=r.name, bar=known[(r.name, r.proposal)].get("holder") or "", foreign=bool(goes_to(r) and known[(r.name, r.proposal)].get("holder") and goes_to(r) != known[(r.name, r.proposal)]["holder"]))
+                   for r in rows if (r.name, r.proposal) in known]
+        foreign = [m for m in matched if m["foreign"]]
+        if not spec.dry_run and foreign and not spec.names:
+            raise ValueError(f"Say whether the {len(foreign)} names that are on other bars are the same samples or other ones: {', '.join(m['name'] for m in foreign[:3])}{'…' if foreign[3:] else ''}")
+        renamed = []
         if spec.names == "new":  # the same name again is another sample
             taken = {k[0] for k in known} | {r.name for r in rows}
             for row in rows:
@@ -907,6 +915,7 @@ class SampleBook:
                     n = 2
                     while f"{row.name} ({n})" in taken:
                         n += 1
+                    renamed.append([row.name, f"{row.name} ({n})"])
                     row.name = f"{row.name} ({n})"
                     taken.add(row.name)
         clashes = self.bar_clashes(rows, known)
@@ -919,6 +928,9 @@ class SampleBook:
                     if row.holder == clash["name"] and (row.name, row.proposal) not in known:
                         row.holder = answer
             clash["answered"] = bool(answer)
+        made = [a for a in (spec.bars.get(c["name"], "") for c in clashes) if a and a != "add"]
+        if len(set(made)) != len(made):
+            raise ValueError(f"Two bars would get the same new name, “{next(a for a in made if made.count(a) > 1)}”. Give each its own")
         if not spec.dry_run and any(not c["answered"] for c in clashes):
             raise ValueError(f"Say for {', '.join(c['name'] for c in clashes if not c['answered'])} whether to add to the bar that is there, or make a new bar")
         # One rack can carry samples of several proposals, so a holder is shared by all in the list.
@@ -964,7 +976,7 @@ class SampleBook:
         home = holders.get(spec.holder)
         xs = [abs(r.position[k]) for r in located for k in ("piezo_x", "piezo_y") if k in r.position]
         wide = bool(beyond_reach) and max(xs, default=0) > 10000 and "stage_x" not in spec.roles
-        reply = dict(clashes=clashes, matched=len(matched), matched_names=matched[:5], converted=conversions(spec.headers, spec.roles, spec.units), home=home, positions=sum(bool(p["pose"]) for p in plan), positions_kept=stays, beyond=beyond_reach[:200], wide=wide,
+        reply = dict(clashes=clashes, matched=len(matched), matched_rows=matched[:8], foreign=len(foreign), need_names=bool(foreign and not spec.names), renamed=renamed[:8], converted=conversions(spec.headers, spec.roles, spec.units), home=home, positions=sum(bool(p["pose"]) for p in plan), positions_kept=stays, beyond=beyond_reach[:200], wide=wide,
                      millimetres=len(xs) > 2 and 0 < max(xs) <= 100, new=counts["new"], changed=counts["changed"], same=counts["same"], kept_holder=kept,
                      proposals=proposals,
                      new_holders=list(added_holders), rows=[

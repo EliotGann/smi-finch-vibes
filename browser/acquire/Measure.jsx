@@ -75,6 +75,9 @@ export default function Measure({ state, bookmarks, request }) {
   const listed = samples.filter(s => s.holder_id === mounted).length, unplaced = mounted ? listed - onHolder.length : 0;
   // What the last hundred queue steps measured of these samples, to carry on where an earlier batch stopped.
   const fates = fatesOf(state), done = chosen.filter(s => ['measured', 'waiting', 'running'].includes(fates[s.id]?.word));
+  // Samples with a position on the bars that were chosen, that are not chosen and not measured yet: easily forgotten, such as one that was renamed.
+  const chosenBars = new Set(chosen.map(s => s.holder_id).filter(Boolean));
+  const forgotten = here ? [] : samples.filter(s => chosenBars.has(s.holder_id) && hasPosition(s) && !s.md?.gone && !chosen.some(c => c.id === s.id) && !['measured', 'waiting', 'running'].includes(fates[s.id]?.word));
   // Values of the spreadsheet that some of the chosen samples share, to leave those out in one go.
   const groups = here || chosen.length < 3 ? [] : [...new Set(chosen.flatMap(s => Object.keys(s.md?.columns || {})))].flatMap(column => {
     const values = [...new Set(chosen.map(s => String(s.md?.columns?.[column] ?? '')))].filter(Boolean);
@@ -139,6 +142,8 @@ export default function Measure({ state, bookmarks, request }) {
         {strays && !loose && <small role="status">{bars > 1 ? `Samples on ${bars} bars. ` : 'These are not on the bar that is on the stage. '}{exchanger ? 'The sample exchanger changes them.' : 'The queue stops when the bar has to be changed, and waits for you.'}</small>}
         {!onHolder.length && <small>{!stage ? 'First say which bar or holder is on the stage: open Samples, then the bar or holder.' : `No sample on ${stage} has a position yet. Place them on the Camera page.`}</small>}
         {unplaced > 0 && <small role="status" className="stray"><b>{unplaced} of {listed} samples on {stage} have no position</b> and cannot be measured yet. Place them on the Camera page, or import positions.</small>}
+        {forgotten.length > 0 && <small role="status" className="stray"><b>{forgotten.length} more on {chosenBars.size === 1 ? 'this bar' : 'these bars'} {forgotten.length === 1 ? 'is' : 'are'} not chosen</b>: {forgotten.slice(0, 3).map(s => s.name).join(', ')}{forgotten.length > 3 ? ' …' : ''}.
+          <button type="button" onClick={() => setMarked([...marked, ...forgotten])}>Choose {forgotten.length === 1 ? 'it' : 'them'} too</button></small>}
         {chosen.some(s => s.md?.to_confirm) && <small role="status">◐ {chosen.filter(s => s.md?.to_confirm).length} positions were worked out and not yet confirmed. Look at them on the camera first, or the scan may miss the film.</small>}
         {chosen.length > 0 && <ol className="measure-samples">{chosen.map((s, i) => <li key={s.id} className={s.holder_id === mounted ? '' : 'stray'}><button type="button" aria-label={`${s.name} earlier`} title="Measure it earlier" disabled={!i} onClick={() => { const next = [...marked], a = next.findIndex(m => m.id === s.id), b = next.findIndex(m => m.id === chosen[i - 1].id); [next[a], next[b]] = [next[b], next[a]]; setMarked(next); }}>↑</button> {s.name}{s.holder_id !== mounted && ` (on ${s.holder || 'no holder'})`}{fates[s.id] && <small className="fate">{fates[s.id].word}</small>}
           <button type="button" aria-label={`Leave out ${s.name}`} onClick={() => setMarked(marked.filter(m => m.id !== s.id))}>×</button></li>)}</ol>}

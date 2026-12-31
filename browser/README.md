@@ -403,7 +403,7 @@ second port, separate acquisition interpreter or Tiled sign-in is involved.
   the others can, with a warning. Importing again matches by name: it updates the details and leaves
   positions and present holders alone. Choose rows and put them on a holder.
   A bar named in the list that has samples already is asked about, and never merged silently: add to it, or make a new bar with another name
-  (`bars`, `SampleBook.bar_clashes`). A name that is in the list already is either the same sample, which is updated, or another one, added as `name (2)` (`names`).
+  (`bars`, `SampleBook.bar_clashes`). A name that is in the list already, on a bar other than the list names, is asked about with no answer chosen: the same sample, which is updated, or another one, added as `name (2)` (`names`, `need_names`); two new bars cannot get one name. The field for a new bar name keeps its focus while it is typed in (the check stays in view while it is made again). The plan names the placed samples of the chosen bars that are not chosen, such as a renamed one.
   Headings that say their unit, such as `X [mm]` or `Pos X (um)`, choose the stage by the unit and are converted if they count otherwise (`sample_sheet.with_units`,
   `conversions`); the import says what it converted. A list with more than 20 samples and no bar is not put on one bar named after the file.
   Moving a sample with a saved position to another holder clears that position and keeps it in the sample's history.
