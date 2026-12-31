@@ -80,3 +80,22 @@ def test_the_queue_that_runs_on_is_waited_for_and_a_second_press_is_refused(monk
     asyncio.run(go())
     assert calls == ["shutter_close_now"]
     acq.backend.queue_controls.run.assert_not_awaited()
+
+
+def test_the_bar_is_returned_when_the_exchanger_has_caught_up(monkeypatch):
+    from acquire import exchanger
+    monkeypatch.setattr(going_home, "POLL", 0)
+    monkeypatch.setattr(going_home, "who", AsyncMock(return_value="lee"))
+    refusals = [Refused("The photon shutter must be closed first"), Refused("The photon shutter must be closed first")]
+
+    async def act(acq, body):
+        if refusals:
+            raise refusals.pop()
+    monkeypatch.setattr(exchanger, "act", act)
+    acq, book, calls = acquisition([dict(running_item_uid=None, manager_state="idle", items_in_queue=0)])
+
+    async def go():
+        await going_home.act(acq, dict(action="go", stop="run", shutter=False, bar=True, note=""))
+        await acq.home_task
+    asyncio.run(go())
+    assert acq.home["steps"][-1]["done"] and not refusals

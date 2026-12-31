@@ -15,6 +15,7 @@ KEY = PREFIX + "handover"  # db 2: {note: {text, who, at, left, steps, read_by, 
 WORDS = {"completed": "done", "measured": "done", "failed": "failed", "stopped": "stopped", "aborted": "stopped", "skipped": "not aligned"}
 KEEP = 10
 POLL = 3
+RETRIES = 6
 LIMIT = 14 * 3600
 
 
@@ -136,12 +137,15 @@ async def run(acq, mode, shutter, bar):
                 steps[index]["message"] = f"The photon shutter may still be open: {exc}"
             index += 1
         if bar:
-            try:
-                from . import exchanger
-                await exchanger.act(acq, dict(action="return"))
-                finish(acq, index, "The bar is on its way back.")
-            except Exception as exc:
-                steps[index]["message"] = f"The bar was not returned: {exc}"
+            from . import exchanger
+            for attempt in range(RETRIES):  # what the exchanger sees of the shutter and the queue is a few seconds old
+                try:
+                    await exchanger.act(acq, dict(action="return"))
+                    finish(acq, index, "The bar is on its way back.")
+                    break
+                except Exception as exc:
+                    steps[index]["message"] = f"The bar was not returned: {exc}"
+                    await asyncio.sleep(POLL)
         left = await asyncio.to_thread(acq.samples().read)
         acq.handover().update(left=left_over(left["samples"], acq.backend.state.get("fates") or {}, set(acq.backend.state.get("waiting_ids") or [])),
                               steps=[s["text"] + (" ✓" if s["done"] else f" (not done{': ' + s['message'] if s.get('message') else ''})") for s in steps], finished=time.time())

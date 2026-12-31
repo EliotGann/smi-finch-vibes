@@ -33,7 +33,7 @@ export function MorningNote({ request }) {
   return <div className="morning-note" role="status">
     <b>A note for the morning</b> from {note.who}, {when(note.at)}{note.text ? `: “${note.text}”` : '.'}
     {note.left && <small> Still to do: {leftWords(note.left) || 'nothing known'}.{odd ? ` ${odd}.` : ''}</small>}
-    {note.steps?.length > 0 && <small> Done: {note.steps.join('; ')}.</small>}
+    {note.steps?.length > 0 && <small> Going home: {note.steps.join('; ')}.</small>}
     <button onClick={() => act({ action: 'read' })}>I have read it</button>
   </div>;
 }

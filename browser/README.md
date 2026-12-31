@@ -175,7 +175,7 @@ opening a scan opens one.
   it will make. If there are any, one sentence with three ways: **look at the first film of each bar now** (a tour put in front of the queue: each bar with unseen positions is brought, the queue stops at
   its first film, and the bar the queue starts with is brought back; the exchanges and minutes are told), **stop at the first film of each bar** (a go-to step and a wait after each bar's exchange), or
   start as it is. The wait is the worker's `wait_for_go`, which ends by itself after `timeout_s` seconds only if the worker's plan names that parameter (`caps.wait_timeout`; the contract is in
-  `campaign/exchanger/CONTRACT.md`); else `queue_stop`. The Measure page has the same option (`check_first`, `check_timeout`) and the plan says how often it will wait.
+  `campaign/exchanger/CONTRACT.md`); else `queue_stop`. The Measure page has the same option (`check_first`, `check_timeout`) and the plan says how often it will wait. **Add and start now** on the Experiment page asks the same question, through the queue bar's Start (`smi:start`).
 - **Going home** (`acquire/going_home.py`, `acquire/GoingHome.jsx`, resources `going-home` and `handover-state`): one panel on the Queue page (and "Going home…" in the queue bar): stop after this film, or let the night
   run and do the rest when the queue is empty; close the photon shutter once nothing runs; return the bar if there is an exchanger; and a note for the morning. Finch does the steps in the background,
   also when the window is closed. The note is kept in Redis (db 2, `swaxssamples` + `handover`) with who and when and what is still to do (`left_over`), and is shown on every Control page to the next person until
