@@ -482,9 +482,10 @@ class Photos:
         return {k: old[k] for k in ("kind", "length", "width", "names", "absent") if k in old}
 
     def put_marks(self, holder, marks):
-        if self.client.get(self.key(holder, "meta")) is None:
-            raise Refused("Choose a photo first")
-        self.write(self.key(holder, "marks"), marks.model_dump(mode="json"))
+        keep = marks.model_dump(mode="json")
+        if self.client.get(self.key(holder, "meta")) is None:  # without a photo only what is about the bar is kept
+            keep = {k: keep[k] for k in ("kind", "length", "width", "names", "absent")}
+        self.write(self.key(holder, "marks"), keep)
         if marks.kind and marks.length:
             kinds = [k for k in self.kinds() if k["name"].casefold() != marks.kind.casefold()]
             self.write(PREFIX + "kinds", [dict(name=marks.kind, length=marks.length, width=marks.width), *kinds][:MOST_KINDS])

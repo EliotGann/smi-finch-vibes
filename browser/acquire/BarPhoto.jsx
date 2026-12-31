@@ -111,7 +111,7 @@ function PhotoView({ url, size: [W, H], marks, solved, tool, sel, select, put, c
       </g>}
       {[['a', marks.a, 'A'], ['b', marks.b, 'B']].map(([key, c, letter]) => c && <g key={key} className={`photo-end ${tool === key ? 'now' : ''}`} transform={`translate(${c})`}>
         <circle r={px(8)} strokeWidth={px(2)} /><path d={`M${px(-14)} 0h${px(28)}M0 ${px(-14)}v${px(28)}`} strokeWidth={px(1.5)} />
-        <text x={px(12)} y={px(-10)} fontSize={px(15)}>{letter}{marks.outboard === letter ? ' · outboard' : marks.outboard && marks.outboard !== '?' ? ' · inboard' : ''}</text>
+        <text x={px(12)} y={px(-10)} fontSize={px(15)}>{letter}</text>
       </g>)}
       {marks.corners.map((c, i) => <g key={i} className="photo-corner" transform={`translate(${c})`}><rect x={px(-5)} y={px(-5)} width={px(10)} height={px(10)} strokeWidth={px(1.5)} /></g>)}
       {marks.samples.map((m) => {
@@ -135,27 +135,51 @@ function PhotoView({ url, size: [W, H], marks, solved, tool, sel, select, put, c
   </div>;
 }
 
-function Names({ pool, next, setNext, pasted, setPasted }) {
+const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+
+// All the names, in order, always in sight: which are marked, which have no film on this bar, and which comes next. A click on a name makes it the next.
+function Names({ pool, marks, next, setNext, noFilm, restore, select, pasteNames }) {
+  const used = new Map(marks.samples.map((m) => [m.name.toLowerCase(), m.id])), absent = new Set(marks.absent.map((n) => n.toLowerCase()));
   return <div className="photo-names">
-    <label>Name of the next sample <input aria-label="Name of the next sample" list="photo-pool" value={next} maxLength={128} onChange={(e) => setNext(e.target.value)} /></label>
+    <div className="photo-next">
+      <label>Next <input aria-label="Name of the next sample" list="photo-pool" value={next} maxLength={128} onChange={(e) => setNext(e.target.value)} /></label>
+      <button disabled={!next.trim() || absent.has(next.trim().toLowerCase())} title={next.trim() ? `${next} is not on this bar: nothing is marked, and the name is skipped` : 'There is no next name'}
+        onClick={noFilm}>No film here</button>
+    </div>
     <datalist id="photo-pool">{pool.map((n) => <option key={n} value={n} />)}</datalist>
+    {pool.length > 0 && <ol className="photo-pool" aria-label="The names, in order">{pool.map((n) => {
+      const key = n.toLowerCase(), done = used.has(key), gone = absent.has(key), now = n.toLowerCase() === next.trim().toLowerCase();
+      return <li key={n}><button className={`${done ? 'done' : ''} ${gone ? 'gone' : ''} ${now ? 'now' : ''}`} aria-current={now ? 'true' : undefined}
+        title={done ? 'Marked: click to select the mark' : gone ? 'No film here: click to bring the name back' : 'Click to make it the next name'}
+        onClick={() => (done ? select(used.get(key)) : gone ? restore(n) : setNext(n))}>{done ? '✓' : gone ? '–' : now ? '▶' : ''} {n}</button></li>;
+    })}</ol>}
     <details>
-      <summary>Names from a list{pasted.length > 0 && ` (${pasted.length} pasted)`}</summary>
-      <textarea aria-label="Paste the names of the samples" rows={3} placeholder="One name on each line, in the order you will click them. Or paste a column from a spreadsheet."
-        value={pasted.join('\n')} onChange={(e) => setPasted(e.target.value.split(/\r?\n/).map((n) => n.trim()).filter(Boolean))} />
+      <summary>Names from a list{marks.names.length > 0 && ` (${marks.names.length})`}</summary>
+      <textarea aria-label="Paste the names of the samples" rows={3} placeholder="One name on each line, in the order of the bar. Or paste a column from a spreadsheet."
+        value={marks.names.join('\n')} onChange={(e) => pasteNames(e.target.value.split(/\r?\n/).map((n) => n.trim()).filter(Boolean))} />
     </details>
   </div>;
 }
 
+// The marks in order along the bar, each with a piece of the photo around it, to be read against the writing on the bar.
+function NamesFit({ url, size: [W, H], marks, solved, ok, later }) {
+  const order = [...marks.samples].sort((a, b) => (solved?.rows.find((r) => r.id === a.id)?.s ?? 0) - (solved?.rows.find((r) => r.id === b.id)?.s ?? 0)), crop = 150, show = 64, k = show / crop;
+  return <div className="photo-fit" role="group" aria-label="Do the names fit?">
+    <b>Look at the writing on the photo next to each film. Do the names fit?</b>
+    <ol>{order.map((m) => <li key={m.id}><span style={{ backgroundImage: `url(${url})`, backgroundSize: `${W * k}px ${H * k}px`, backgroundPosition: `${-(m.c[0] - crop / 2) * k}px ${-(m.c[1] - crop / 2) * k}px` }} /><small>{m.name || '?'}</small></li>)}</ol>
+    <div className="actions"><button className="primary" onClick={ok}>Yes, they fit</button><button onClick={later}>Not now</button></div>
+  </div>;
+}
+
 // A photo of a bar, and the samples marked on it. Everything is saved as it is made and nothing needs the beamline.
-export default function BarPhoto({ request, bookmarks, enabled, close, done }) {
+export default function BarPhoto({ request, bookmarks, enabled, close }) {
   const { holders = [], samples = [], mounted, edit, proposal } = bookmarks;
   const [holderName, setHolderName] = useState(holders.find((h) => h.id === mounted)?.name ?? holders[0]?.name ?? '');
   const holder = holders.find((h) => h.name === holderName.trim());
   const [info, setInfo] = useState(null), [url, setUrl] = useState(''), [marks, setMarks] = useState(EMPTY);
   const [problem, setProblem] = useState(''), [busy, setBusy] = useState(false), [saved, setSaved] = useState(''), [solved, setSolved] = useState(null), [why, setWhy] = useState('');
-  const [tool, setTool] = useState('a'), [sel, setSel] = useState(null), [next, setNext] = useState(''), [pasted, setPasted] = useState([]);
-  const marksRef = useRef(EMPTY), history = useRef([]), resetView = useRef({}), loaded = useRef(null);
+  const [tool, setTool] = useState('a'), [sel, setSel] = useState(null), [typed, setTyped] = useState(null), [ask, setAsk] = useState(null), [undone, setUndone] = useState(null), [fitLater, setFitLater] = useState(false);
+  const marksRef = useRef(EMPTY), history = useRef([]), resetView = useRef({}), loaded = useRef(null), created = useRef(null);
   const holderId = holder?.id;
   const size = info?.meta?.size;
 
@@ -170,6 +194,7 @@ export default function BarPhoto({ request, bookmarks, enabled, close, done }) {
     if (before) {
       marksRef.current = before;
       setMarks(before);
+      setUndone(null);
     }
   }
   useEffect(() => {
@@ -178,6 +203,7 @@ export default function BarPhoto({ request, bookmarks, enabled, close, done }) {
     setUrl('');
     setSolved(null);
     setSel(null);
+    setAsk(null);
     loaded.current = null;
     marksRef.current = EMPTY;
     setMarks(EMPTY);
@@ -188,12 +214,12 @@ export default function BarPhoto({ request, bookmarks, enabled, close, done }) {
         const found = await (await request(`bar-photo?${new URLSearchParams({ holder_id: holderId })}`)).json();
         if (!current) return;
         setInfo(found);
+        marksRef.current = { ...EMPTY, ...(found.marks || {}) };
+        setMarks(marksRef.current);
         if (found.has) {
           const blob = await (await request(`bar-photo-image?${new URLSearchParams({ holder_id: holderId })}`)).blob();
           if (!current) return;
           setUrl(URL.createObjectURL(blob));
-          marksRef.current = { ...EMPTY, ...(found.marks || {}) };
-          setMarks(marksRef.current);
           setTool(!found.marks?.a ? 'a' : !found.marks?.b ? 'b' : 'samples');
         }
         loaded.current = holderId;
@@ -205,13 +231,14 @@ export default function BarPhoto({ request, bookmarks, enabled, close, done }) {
   }, [holderId, request]);
   useEffect(() => () => url && URL.revokeObjectURL(url), [url]);
 
-  useEffect(() => { // saved a moment after the last mark, for everyone and for the next time
-    if (!url || loaded.current !== holderId) return undefined;
+  useEffect(() => { // saved a moment after the last change, for everyone and for the next time
+    if (loaded.current !== holderId || !holderId) return undefined;
     setSaved('Saving…');
     const timer = setTimeout(async () => {
       try {
         await request('bar-photo', undefined, 'POST', { op: 'marks', holder_id: holderId, marks });
         setSaved('Saved');
+        setProblem('');
       } catch (err) {
         setSaved('');
         setProblem(err.message);
@@ -222,26 +249,45 @@ export default function BarPhoto({ request, bookmarks, enabled, close, done }) {
   useEffect(() => {
     if (!url || !marks.a || !marks.b || !marks.length) {
       setSolved(null);
-      setWhy(!url ? '' : !marks.a ? 'Click corner A first.' : !marks.b ? 'Click corner B.' : 'Give the length of the bar.');
+      setWhy(!url ? '' : !marks.a ? 'Click a corner of the bar first.' : !marks.b ? 'Click the corner at the other end.' : 'Give the length of the bar.');
       return undefined;
     }
     let current = true;
     const timer = setTimeout(() => request('bar-photo', undefined, 'POST', { op: 'solve', marks }).then((r) => r.json()).then(
       (reply) => { if (current) { setSolved(reply); setWhy(''); } }, (err) => { if (current) { setSolved(null); setWhy(err.message); } }), 150);
     return () => { current = false; clearTimeout(timer); };
-  }, [marks.a, marks.b, marks.corners, marks.length, marks.width, marks.samples, marks.mirrored, marks.outboard, url]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [marks.a, marks.b, marks.corners, marks.length, marks.width, marks.samples, marks.mirrored, url]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onBar = samples.filter((s) => s.holder_id === holderId), loose = samples.filter((s) => !s.holder_id && (s.md.proposal || null) === (proposal || null));
-  const pool = useMemo(() => (pasted.length ? pasted : [...onBar, ...loose].map((s) => s.name)), [pasted, samples, holderId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const used = new Set(marks.samples.map((m) => m.name.toLowerCase()));
-  const suggestion = pool.find((n) => !used.has(n.toLowerCase())) ?? following(marks.samples[marks.samples.length - 1]?.name);
-  const [typed, setTyped] = useState(null);
+  const pool = useMemo(() => {
+    const names = marks.names.length ? marks.names : [...onBar, ...loose].map((s) => s.name);
+    return [...new Set([...names, ...marks.absent, ...marks.samples.map((m) => m.name).filter(Boolean)])];
+  }, [marks.names, marks.absent, marks.samples, samples, holderId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const taken = new Set([...marks.samples.map((m) => m.name.toLowerCase()), ...marks.absent.map((n) => n.toLowerCase())]);
+  const suggestion = pool.find((n) => !taken.has(n.toLowerCase())) ?? following(marks.samples[marks.samples.length - 1]?.name);
   const nextName = typed ?? suggestion ?? '';
-  useEffect(() => setTyped(null), [marks.samples.length]);
+  useEffect(() => setTyped(null), [marks.samples.length, marks.absent.length]);
+  const unmarked = pool.filter((n) => !taken.has(n.toLowerCase()));
+
+  // After a click that leaves a gap much wider than the usual spacing: is the name that was offered for it the one that is missing?
+  useEffect(() => {
+    const made = created.current;
+    if (!made || !solved) return;
+    const by = new Map(solved.rows.map((r) => [r.id, r.s]));
+    const run = marksRef.current.samples.map((m) => by.get(m.id));
+    const at = marksRef.current.samples.findIndex((m) => m.id === made.id);
+    if (at < 0 || run[at] === undefined) return;
+    created.current = null;
+    if (!made.offered || at < 3 || run.slice(0, at + 1).some((v) => v === undefined)) return;
+    const steps = run.slice(1, at + 1).map((v, i) => Math.abs(v - run[i])), usual = median(steps.slice(0, -1));
+    if (usual > 0 && steps[steps.length - 1] > 1.7 * usual) setAsk({ id: made.id, name: marksRef.current.samples[at].name, gap: steps[steps.length - 1], usual });
+  }, [solved]);
 
   async function choose(file) {
     if (!file) return;
     setProblem('');
+    if ((marksRef.current.a || marksRef.current.samples.length) && !window.confirm(
+      `The new photo replaces the old one and removes the ${marksRef.current.samples.length} marks made on it. The kind, size and names of the bar stay. Continue?`)) return;
     setBusy(true);
     try {
       const name = holderName.trim();
@@ -250,11 +296,14 @@ export default function BarPhoto({ request, bookmarks, enabled, close, done }) {
       if (!hid) hid = (await edit({ op: 'holder', name })).holder_id;
       const small = await shrink(file);
       const meta = await (await request('bar-photo', undefined, 'POST', { op: 'image', holder_id: hid, data: small.data })).json();
-      setInfo({ has: true, meta, marks: null, found: null, kinds: info?.kinds || [] });
+      setInfo({ ...(info || {}), has: true, meta, kinds: info?.kinds || [] });
       setUrl(URL.createObjectURL(small.blob));
       history.current = [];
-      marksRef.current = { ...EMPTY, length: marksRef.current.length, width: marksRef.current.width, kind: marksRef.current.kind };
+      const { kind, length, width, names, absent } = marksRef.current;
+      marksRef.current = { ...EMPTY, kind, length, width, names, absent };
       setMarks(marksRef.current);
+      setSolved(null);
+      setAsk(null);
       setTool('a');
       loaded.current = hid;
     } catch (err) {
@@ -264,12 +313,14 @@ export default function BarPhoto({ request, bookmarks, enabled, close, done }) {
     }
   }
   async function remove() {
-    if (!window.confirm(`Remove the photo of ${holderName} and the marks on it?`)) return;
+    if (!window.confirm(`Remove the photo of ${holderName} and the ${marks.samples.length} marks on it? The kind, size and names of the bar stay.`)) return;
     try {
       await request('bar-photo', undefined, 'POST', { op: 'remove', holder_id: holderId });
-      setInfo({ has: false, kinds: info?.kinds || [] });
+      const { kind, length, width, names, absent } = marksRef.current;
+      setInfo({ ...info, has: false, meta: null });
       setUrl('');
-      commit(EMPTY, false);
+      setSolved(null);
+      commit({ ...EMPTY, kind, length, width, names, absent }, false);
       history.current = [];
     } catch (err) {
       setProblem(err.message);
@@ -290,6 +341,8 @@ export default function BarPhoto({ request, bookmarks, enabled, close, done }) {
   }
   function create(c, far) {
     const mark = { id: id(), name: nextName.trim(), c: far ? mid([c, far]) : c, e: far ? [c, far] : null };
+    created.current = { id: mark.id, offered: typed === null };
+    setAsk(null);
     commit((m) => ({ ...m, samples: [...m.samples, mark] }));
     setSel(mark.id);
   }
@@ -302,7 +355,23 @@ export default function BarPhoto({ request, bookmarks, enabled, close, done }) {
     }, first);
   }
   const rename = (sid, name) => commit((m) => ({ ...m, samples: m.samples.map((s) => (s.id === sid ? { ...s, name } : s)) }), false);
-  const erase = (sid) => { commit((m) => ({ ...m, samples: m.samples.filter((s) => s.id !== sid) })); setSel(null); };
+  function erase(sid) {
+    const gone = marksRef.current.samples.find((s) => s.id === sid);
+    commit((m) => ({ ...m, samples: m.samples.filter((s) => s.id !== sid) }));
+    setSel(null);
+    setUndone(gone ? `Removed the mark of ${gone.name || 'a sample without a name'}.` : null);
+  }
+  const noFilm = () => {
+    const name = nextName.trim();
+    if (name) commit((m) => ({ ...m, absent: [...m.absent, name] }), false);
+  };
+  const missing = (yes) => {
+    if (yes && ask) {
+      const left = pool.filter((n) => !taken.has(n.toLowerCase()) && n !== ask.name)[0] ?? following(ask.name);
+      commit((m) => ({ ...m, absent: [...m.absent, ask.name], samples: m.samples.map((s) => (s.id === ask.id ? { ...s, name: left } : s)) }));
+    }
+    setAsk(null);
+  };
   function keys(e) {
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
     const inView = Boolean(e.target.closest?.('.photo-view')), k = e.key, step = e.shiftKey ? 10 : 1, byId = marksRef.current.samples.find((s) => s.id === sel);
@@ -320,20 +389,36 @@ export default function BarPhoto({ request, bookmarks, enabled, close, done }) {
     e.preventDefault();
   }
   const kinds = info?.kinds || [];
-  const length = (value) => {
-    const found = kinds.find((kind) => kind.name.toLowerCase() === value.trim().toLowerCase());
+  const kind = (value) => {
+    const found = kinds.find((k) => k.name.toLowerCase() === value.trim().toLowerCase());
     commit((m) => ({ ...m, kind: value, ...(found ? { length: found.length, width: found.width ?? m.width } : {}) }), false);
   };
   const number = (key) => (e) => commit((m) => ({ ...m, [key]: Number(e.target.value) > 0 ? Number(e.target.value) : null }), false);
-  const edge = marks.edge === 'bottom' ? 'bottom' : 'top';
-  const instruction = {
-    a: `Click corner A: one end of the ${edge} edge of the bar. Scroll to zoom in first.`,
-    b: `Click corner B: the other end of the same ${edge} edge.`,
-    corners: `Only for a photo taken at an angle: click the other two corners, one at each end (${marks.corners.length} of 2). Needs the width.`,
+  const instruction = ask ? '' : {
+    a: 'Click a corner of the bar. Scroll to zoom in first.',
+    b: 'Click the corner at the other end of the same long edge.',
+    corners: `If the photo was not taken straight from above: click the other two corners, one at each end (${marks.corners.length} of 2). Needs the width.`,
     samples: `Click the middle of each sample${nextName ? `, next: ${nextName}` : ''}. Drag across one to give its width; drag a mark to move it.`,
   }[tool];
-  const rows = solved?.rows || [];
+  const bySolved = new Map((solved?.rows || []).map((r) => [r.id, r]));
+  const rows = marks.samples.map((m) => ({ ...m, ...(bySolved.get(m.id) || {}), name: m.name }));
   const unnamed = marks.samples.filter((s) => !s.name).length;
+  const allMarked = marks.samples.length >= 3 && unmarked.length === 0 && Boolean(solved) && !marks.names_ok && !fitLater;
+  const barFields = <>
+    <fieldset className="photo-bar">
+      <legend>The bar</legend>
+      <label>Kind <input aria-label="Kind of bar" list="photo-kinds" value={marks.kind} maxLength={64} placeholder="Name it, to remember its size" onChange={(e) => kind(e.target.value)} /></label>
+      <datalist id="photo-kinds">{kinds.map((k) => <option key={k.name} value={k.name} />)}</datalist>
+      <div className="photo-size">
+        <label>Length <input type="number" step="any" min="0" aria-label="Length of the bar (mm)" value={marks.length ?? ''} onChange={number('length')} /> mm</label>
+        <label title="Used to place the samples across the bar, and to straighten a photo taken at an angle">Width <input type="number" step="any" min="0" aria-label="Width of the bar (mm)" value={marks.width ?? ''} onChange={number('width')} /> mm</label>
+      </div>
+      {!marks.width && <small className="warn">The width of the bar is needed to place the samples across it.</small>}
+      <label className="check"><input type="checkbox" checked={marks.mirrored} onChange={(e) => commit((m) => ({ ...m, mirrored: e.target.checked }), false)} /> The photo is a mirror image (front camera)</label>
+    </fieldset>
+    <Names pool={pool} marks={marks} next={nextName} setNext={setTyped} noFilm={noFilm} select={setSel} pasteNames={(names) => commit((m) => ({ ...m, names }), false)}
+      restore={(n) => commit((m) => ({ ...m, absent: m.absent.filter((a) => a.toLowerCase() !== n.toLowerCase()) }), false)} />
+  </>;
   return <section className="import-samples bar-photo" aria-label="Samples from a photo" onKeyDown={keys}>
     <div className="actions">
       <b>Samples from a photo</b><HelpLink id="bar-photo" title="How to place samples from a photo" />
@@ -346,8 +431,9 @@ export default function BarPhoto({ request, bookmarks, enabled, close, done }) {
       {url && size && <small title="Shrunk in the browser, kept for this bar in Finch and sent nowhere else">{size[0]}×{size[1]} px, {kilobytes(info.meta.bytes)} · {saved || 'Saved'}</small>}
       <button className="close-right" onClick={close}>Close</button>
     </div>
-    {!url && <small>Works without the beamline and before the bar is loaded. The photo is shrunk here to at most 2500 px, kept for this bar in Finch and sent nowhere else. JPEG or PNG; take it from the side with the samples, the whole bar in the picture.</small>}
+    {!url && <small>Works without the beamline and before the bar is loaded. The photo is shrunk here to at most 2500 px, kept for this bar in Finch and sent nowhere else. JPEG or PNG; take it from straight above the side with the samples, the whole bar in the picture.</small>}
     {problem && <p role="alert">{problem}</p>}
+    {!url && holderId && <div className="photo-setup">{barFields}</div>}
     {url && <div className="photo-layout">
       <div className="photo-main">
         <div className="actions photo-tools" role="group" aria-label="What a click does">
@@ -356,47 +442,36 @@ export default function BarPhoto({ request, bookmarks, enabled, close, done }) {
           <button onClick={undo} disabled={!history.current.length}>Undo</button>
           {marks.corners.length > 0 && <button onClick={() => commit((m) => ({ ...m, corners: [] }))}>Remove corners</button>}
         </div>
-        <p className="photo-say" role="status">{instruction}</p>
-        <PhotoView url={url} size={size} marks={marks} solved={solved} tool={tool} sel={sel} select={setSel} put={put} create={create} move={move} resetView={resetView} />
+        <div className="photo-say" role="status">
+          {ask ? <><span>Is <b>{ask.name}</b> missing here? The gap before this mark is {ask.gap.toFixed(0)} mm; the usual is {ask.usual.toFixed(0)} mm.</span>
+            <button className="primary" onClick={() => missing(true)}>Yes, no film here</button><button onClick={() => missing(false)}>No, it is there</button></>
+            : undone ? <span>{undone} <button onClick={undo}>Undo</button></span> : instruction}
+        </div>
+        <div className="photo-stage">
+          <PhotoView url={url} size={size} marks={marks} solved={solved} tool={tool} sel={sel} select={setSel} put={put} create={create} move={move} resetView={resetView} />
+          {allMarked && <NamesFit url={url} size={size} marks={marks} solved={solved} ok={() => commit((m) => ({ ...m, names_ok: true }), false)} later={() => setFitLater(true)} />}
+        </div>
         <small>Scroll to zoom; drag with the right button, or with Shift held, to move the view. Keys: Tab next sample, arrows nudge it (Shift: 10 px), Delete, Ctrl+Z, 0 whole photo.</small>
       </div>
       <div className="photo-side">
         <Guide tool={tool} />
-        <fieldset className="photo-bar">
-          <legend>The bar</legend>
-          <label>Kind <input aria-label="Kind of bar" list="photo-kinds" value={marks.kind} maxLength={64} placeholder="Name it, to remember its size" onChange={(e) => length(e.target.value)} /></label>
-          <datalist id="photo-kinds">{kinds.map((k) => <option key={k.name} value={k.name} />)}</datalist>
-          <div className="photo-size">
-            <label>Length <input type="number" step="any" min="0" aria-label="Length of the bar (mm)" value={marks.length ?? ''} onChange={number('length')} /> mm</label>
-            <label title="Only needed to straighten a photo taken at an angle, with the other two corners">Width <input type="number" step="any" min="0" aria-label="Width of the bar (mm)" value={marks.width ?? ''} onChange={number('width')} /> mm</label>
-          </div>
-          <div className="photo-outboard" role="radiogroup" aria-label="Which edge the corners are on">
-            <span className="long">Corners A and B are on the mounted bar's</span>
-            {[['top', 'top edge'], ['bottom', 'bottom edge']].map(([v, t]) => <label key={v} className="check"><input type="radio" name="edge" checked={marks.edge === v} onChange={() => commit((m) => ({ ...m, edge: v }), false)} /> {t}</label>)}
-          </div>
-          <div className="photo-outboard" role="radiogroup" aria-label="Which end is outboard">
-            <span>Outboard end is</span>
-            {[['A', 'A'], ['B', 'B'], ['?', 'not sure']].map(([v, t]) => <label key={v} className="check"><input type="radio" name="outboard" checked={marks.outboard === v} onChange={() => commit((m) => ({ ...m, outboard: v }), false)} /> {t}</label>)}
-          </div>
-          <label className="check"><input type="checkbox" checked={marks.mirrored} onChange={(e) => commit((m) => ({ ...m, mirrored: e.target.checked }), false)} /> The photo is a mirror image (front camera)</label>
-        </fieldset>
-        <Names pool={pool} next={nextName} setNext={setTyped} pasted={pasted} setPasted={setPasted} />
+        {barFields}
         <div role="status" className="photo-result">
           {why && <small>{why}</small>}
           {solved && <>
-            <small>{rows.length} marked along {marks.length} mm{solved.mode === 'corners' ? ', straightened by the corners' : ''}. {solved.inboard ? `End ${solved.inboard} is inboard.` : ''}</small>
+            <small>{marks.samples.length} marked along {marks.length} mm{solved.mode === 'corners' ? ', straightened by the corners' : ''}{marks.absent.length ? `; no film at ${marks.absent.join(', ')}` : ''}.</small>
             {solved.warnings.map((w) => <small key={w} role="alert" className="warn">{w}</small>)}
           </>}
           {unnamed > 0 && !solved?.warnings.some((w) => /without a name/.test(w)) && <small className="warn">{unnamed} without a name</small>}
         </div>
         <div className="sample-table photo-table"><table>
-          <thead><tr><th>Name</th><th title="Millimetres from end A along the bar">From A (mm)</th><th title="Across the bar from the edge of the corners: negative is into the bar">Across</th><th>Width</th><th>Gap</th><th /></tr></thead>
+          <thead><tr><th>Name</th><th title="Millimetres from the first corner along the bar">Along (mm)</th><th title="Across the bar from the edge of the corners: negative is into the bar">Across</th><th>Width</th><th>Gap</th><th /></tr></thead>
           <tbody>{rows.map((r) => <tr key={r.id} aria-selected={r.id === sel} onClick={() => setSel(r.id)} className={r.gap < 0 ? 'overlap' : ''}>
-            <td><input aria-label={`Name of the sample at ${mm(r.s)} mm`} list="photo-pool" value={r.name} maxLength={128} onChange={(e) => rename(r.id, e.target.value)} /></td>
+            <td><input aria-label={`Name of ${r.name || 'a sample'} (mark ${rows.indexOf(r) + 1})`} list="photo-pool" value={r.name} maxLength={128} onChange={(e) => rename(r.id, e.target.value)} /></td>
             <td>{mm(r.s)}</td><td>{mm(r.t)}</td><td>{mm(r.width)}</td><td title={r.gap === undefined ? '' : 'Between this sample and the one before'}>{mm(r.gap ?? r.pitch)}{r.gap === undefined && r.pitch !== undefined ? '*' : ''}</td>
-            <td><button aria-label={`Delete ${r.name || 'the sample'}`} onClick={(e) => { e.stopPropagation(); erase(r.id); }}>×</button></td></tr>)}</tbody>
+            <td><button aria-label={`Delete the mark of ${r.name || 'a sample'}`} onClick={(e) => { e.stopPropagation(); erase(r.id); }}>×</button></td></tr>)}</tbody>
         </table>
-        {!rows.length && marks.samples.length > 0 && <small>The list appears when both corners and the length are given.</small>}
+        {!solved && marks.samples.length > 0 && <small>The distances appear when both corners and the length are given.</small>}
         {rows.some((r) => r.gap === undefined && r.pitch !== undefined) && <small>* distance to the one before, for samples without a width</small>}</div>
         {marks.samples.length > 0 && <small>These places are kept with the photo. At the beamline, <b>Find this bar on the camera</b> on the Camera page turns them into positions.</small>}
       </div>
