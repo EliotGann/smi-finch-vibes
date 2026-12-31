@@ -15,6 +15,17 @@ export function itemText(item) {
 }
 
 // What runs, what waits, and how to start and stop it, on every page of Control. Always as high, so that nothing jumps.
+// The night stopped and scans still wait: in red over the whole width, because at 3 am nobody reads a status line.
+function NightAlarm({ state, status, navigate }) {
+  const [known, setKnown] = useState(''), last = state.history?.[0];
+  const active = state.running_item || ['executing_queue', 'starting_queue'].includes(state.manager), scans = state.scans ?? (state.queue || []).filter((i) => i.data).length;
+  const failed = last && !['completed', 'skipped', 'stopped', 'aborted', undefined, null].includes(last.outcome); // a Stop that somebody pressed is not an alarm
+  if (active || !scans || !failed || last.uid === known || status?.exchange?.exchange) return null; // the banner of the exchanger says it when the exchanger stopped
+  return <div className="night-alarm" role="alert"><strong>The night has stopped.</strong>
+    <span>{last.name === 'exchange_holder' ? `The exchange to ${last.sample || 'the next bar'}` : itemText(last)} ended with “{last.outcome}”{last.message ? `: ${last.message.replace(/^\d+ failed: /, '')}` : ''}. {scans} {scans === 1 ? 'scan waits' : 'scans wait'} and none starts by itself. Nobody was told: look at it now.</span>
+    <button onClick={() => navigate('QueueServer')}>Show the queue</button><button className="quiet-link" onClick={() => setKnown(last.uid)}>I know</button></div>;
+}
+
 function CutFilm({ state, status }) {
   const [gone, setGone] = useState(''), [problem, setProblem] = useState(''), last = state.history?.find((i) => i.data);
   const active = state.running_item || ['executing_queue', 'starting_queue'].includes(state.manager);
@@ -102,5 +113,5 @@ export default function QueueBar({ state, status, navigate, staff }) {
       <button disabled={!can('start')} onClick={() => send('start')}>Start without beam</button>
       <button onClick={() => setAsking(false)}>Do not start</button>
     </div>}
-  </div><CutFilm state={state} status={status} /></>;
+  </div><NightAlarm state={state} status={status} navigate={navigate} /><CutFilm state={state} status={status} /></>;
 }

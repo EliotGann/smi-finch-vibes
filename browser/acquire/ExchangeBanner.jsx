@@ -49,20 +49,37 @@ function Report({ lines }) {
   return <dl className="exchange-report">{lines.map((line) => <React.Fragment key={line.label}><dt>{line.label}</dt><dd>{line.text}</dd></React.Fragment>)}</dl>;
 }
 
-// After a recovery: the exchange that was cut off, to be done again before the scans that wait.
-function GoOn({ resume, command, status }) {
-  const { send, problem, busy } = command, why = resume.why || (status?.exchange?.safe?.level === 'bad' ? status.exchange.safe.text : '');
-  return <div className="exchange-banner after info">
-    <span>The exchange to {resume.name} was cut off. {resume.waiting ? `${resume.waiting} ${resume.waiting === 1 ? 'scan waits' : 'scans wait'} in the queue and none starts by itself.` : ''}</span>
-    <button className="primary" disabled={busy || Boolean(why)} title={why} onClick={() => window.confirm(`${resume.text}?\n\nThe exchange goes in front, then the queue starts. Nothing is measured under another bar.`) && send('go_on')}>{resume.text}</button>
+// "I looked": staff say what the gripper holds, when the exchanger cannot know it by itself.
+export function GripperCheck({ view, bars, command }) {
+  const { send, busy } = command, [holds, setHolds] = useState('');
+  return <span className="gripper-check">
+    <button disabled={busy} onClick={() => send('gripper_checked', { holds: 0 })}>I looked: the gripper is empty</button>
+    <select aria-label="The gripper holds" value={holds} onChange={(e) => setHolds(e.target.value)}><option value="">It holds…</option>
+      {(bars || []).filter((b) => b.place).map((b) => <option key={b.id} value={b.place}>{b.name}</option>)}</select>
+    <button disabled={busy || !holds} onClick={() => send('gripper_checked', { holds: Number(holds) })}>I looked: it holds this bar</button>
+  </span>;
+}
+
+// After a recovery: the exchange that was cut off, to be done again before the scans that wait. It says what it will do.
+function GoOn({ resume, command, status, staff }) {
+  const { send, problem, busy } = command, exchange = status?.exchange, why = resume.why || (exchange?.safe?.level === 'bad' ? exchange.safe.text : '');
+  const gripperUnknown = exchange?.safe?.text?.includes('whether the gripper holds');
+  return <div className="exchange-banner after info goon">
+    <span>The exchange to {resume.name} was cut off{resume.reason ? ` (${resume.reason})` : ''}. {resume.waiting ? `${resume.waiting} ${resume.waiting === 1 ? 'scan waits' : 'scans wait'} in the queue and none starts by itself.` : ''}</span>
+    {resume.steps?.length > 0 && <ol className="go-on-steps">{resume.steps.map((line) => <li key={line}>{line}</li>)}</ol>}
+    <div className="setup-row">
+      <button className="primary" disabled={busy || Boolean(why)} title={why} onClick={() => window.confirm(`${resume.text}?\n\n${(resume.steps || []).map((line, n) => `${n + 1}. ${line}`).join('\n')}\n\nThe exchange goes in front, then the queue starts. Nothing is measured under another bar.`) && send('go_on')}>{resume.text}</button>
+      <button disabled={busy} title="Removes all its steps from the queue, and goes on with the next bar" onClick={() => window.confirm(`Leave ${resume.name} out tonight?\nAll its waiting steps leave the queue, and the queue goes on with the next bar.`) && send('leave_out', { holder_id: resume.to, go_on: true })}>Leave {resume.name} out tonight</button>
+      <button className="quiet-link" disabled={busy} onClick={() => send('forget')}>Not any more</button>
+    </div>
     {why && <small className="why">Not yet: {why.replace(/^Not safe to run: /, '')}</small>}
-    <button className="quiet-link" disabled={busy} onClick={() => send('forget')}>Not any more</button>
+    {staff && gripperUnknown && <GripperCheck view={exchange} bars={exchange?.bars} command={command} />}
     {problem && <small className="why bad" role="alert">{problem}</small>}
   </div>;
 }
 
 // On every page of the Control window while the sample exchanger moves the bars, and after a fault.
-export default function ExchangeBanner({ status, navigate, staff }) {
+function Banner({ status, navigate, staff }) {
   const view = status?.exchange, moving = view?.exchange, was = useRef(null), [after, setAfter] = useState(null), command = useExchangerCommand();
   useEffect(() => {
     if (moving) was.current = view;
@@ -81,9 +98,9 @@ export default function ExchangeBanner({ status, navigate, staff }) {
   if (!moving) {
     const level = view.safe?.level || (view.safe?.ok ? 'ok' : 'bad');
     return <>
-      {after && <div className={`exchange-banner after ${level === 'ok' ? '' : level === 'info' ? 'info' : 'bad'}`} role="status"><span>{level === 'ok' ? after.text : view.safe.text}</span>
+      {after && <div className={`exchange-banner after ${level === 'ok' ? '' : level === 'info' || level === 'open' ? 'info' : 'bad'}`} role="status"><span>{level === 'ok' ? after.text : view.safe.text}</span>
         <button className="quiet-link" onClick={() => setAfter(null)}>Hide</button></div>}
-      {resume && <GoOn resume={resume} command={command} status={status} />}
+      {resume && <GoOn resume={resume} command={command} status={status} staff={staff} />}
     </>;
   }
   const photonOpen = status?.shutters?.photon === 'open';
@@ -102,4 +119,29 @@ export default function ExchangeBanner({ status, navigate, staff }) {
     <small>{moving.stopped ? (staff ? moving.may?.staff : moving.may?.user) : `${moving.owns} Moves of the stages and the arc, exposures and Start wait. The Pause and Stop of the queue below do not act on the arm: use the buttons here.`}</small>
     {problem && <small className="why bad" role="alert">{problem}</small>}
   </div>;
+}
+
+// Whatever goes wrong in the banner or on the page of the exchanger, a plain row with Hold and Stop stays on every page.
+export default class ExchangeBanner extends React.Component {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(err) {
+    console.error('Sample exchanger banner', err); // eslint-disable-line no-console
+  }
+
+  render() {
+    if (!this.state.failed) return <Banner {...this.props} />;
+    const moving = this.props.status?.exchange?.configured && this.props.status.exchange.state !== 'idle';
+    const send = (action) => request('exchanger', undefined, 'POST', { action }).catch((err) => window.alert(err.message));
+    return <div className="exchange-banner bad" role="alert" aria-label="Sample exchanger">
+      <strong>The sample exchanger banner has a problem{moving ? ', and the exchanger may be moving' : ''}.</strong>
+      <div className="setup-row"><button onClick={() => send('hold')}>Hold the exchanger</button><button onClick={() => send('resume')}>Resume the exchanger</button>
+        <button className="risky" onClick={() => window.confirm(STOP_QUESTION) && send('abort')}>Stop the exchanger…</button>
+        <button onClick={() => this.setState({ failed: false })}>Try again</button></div>
+    </div>;
+  }
 }

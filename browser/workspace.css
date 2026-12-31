@@ -1718,3 +1718,14 @@ button.urgent { background: #b3261e; border-color: #b3261e; color: white; animat
 .find-bar .refuse { color: #8a1c13; font-weight: 600; margin: 0; }
 .find-fill { align-items: center; }
 .find-body .find-line { min-height: 1.3rem; }
+/* Round two: open points, the night that stopped, the check of a bar, what go-on will do */
+.exchange-sentence.open { background: #fff4d6; border-color: #e0a100; }
+.exchange-banner.loud { background: #b3261e; border-color: #7a1710; color: white; }
+.exchange-banner.loud strong, .exchange-banner.loud p, .exchange-banner.loud small, .exchange-banner.loud dt, .exchange-banner.loud dd { color: white; }
+.night-alarm { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; padding: .6rem 1rem; background: #b3261e; color: white; border-left: .5rem solid #7a1710; font-size: 1.05rem; }
+.night-alarm button { color: #10232c; }
+.night-alarm .quiet-link { color: white; }
+.go-on-steps { margin: .1rem 0; padding-left: 1.4rem; }
+.gripper-check { display: inline-flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
+.bar-check { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; margin: 0 0 .5rem; padding: .45rem .8rem; background: #fff4d6; border-left: .4rem solid #e0a100; }
+.exchange-banner.goon { display: grid; justify-content: stretch; align-items: start; gap: .3rem; }

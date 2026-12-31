@@ -3,6 +3,8 @@ import { request, usePoll } from './app';
 import { hasPosition } from './sampleData';
 import { when } from './setupLogic';
 import BarPlaces from './BarPlaces';
+import { GripperCheck, useExchangerCommand } from './ExchangeBanner';
+import { BarCheck } from './Homing';
 
 const MOVING = ['loading', 'returning', 'held'];
 const SHUT = 'The photon shutter is open. It is closed first, then the bar is loaded.';
@@ -43,7 +45,9 @@ function Place({ cell, holder, bars, bookmarks, view, caps, act, busy, staff }) 
       {bar && <button className="primary" disabled={Boolean(reason && !shut) || busy}
         onClick={() => window.confirm(ask) && act(`load${cell.place}`, () => request('exchanger', undefined, 'POST', { action: 'load', holder_id: bar.id, ...(shut ? { close_shutter: true } : {}) }))}>{shut ? 'Close the shutter and load' : 'Load'}</button>}
     </div>
-    {reason && bar && reason !== view.why_not_load && <small className="why">{reason}</small>}
+    {reason && bar && reason !== view.why_not_load && !(empty && odd) && <small className="why">{reason}</small>}
+    {bar && view.waiting?.[bar.id] && <button className="quiet-link" disabled={busy} title="Removes all its steps from the queue at once"
+      onClick={() => window.confirm(`Leave ${bar.name} out tonight?\nAll ${view.waiting[bar.id].steps} of its waiting steps leave the queue.`) && act(`leave${cell.place}`, () => request('exchanger', undefined, 'POST', { action: 'leave_out', holder_id: bar.id }))}>Leave {bar.name} out tonight ({view.waiting[bar.id].steps} steps)</button>}
     {odd && <small className="why bad">{odd}{staff ? '' : '. Only staff can correct a place.'}</small>}
   </div>;
 }
@@ -69,6 +73,7 @@ export default function Exchanger({ state, staff, bookmarks }) {
     }
   }
   const send = (action, extra = {}) => request('exchanger', undefined, 'POST', { action, ...extra });
+  const command = useExchangerCommand();
   if (error && !view) return <p role="alert">{error}</p>;
   if (!view) return <p>Looking at the sample exchanger…</p>;
   if (!view.configured) return <section className="exchanger"><p role="status">The sample exchanger is not set up here: its readings are not in the address table yet. Ask a controls person to add them. Until then bars are changed by hand, and the page Samples says which one is on the stage.</p></section>;
@@ -81,6 +86,7 @@ export default function Exchanger({ state, staff, bookmarks }) {
   return <section className="exchanger" aria-label="Sample exchanger">
     <p className={`exchange-sentence ${level}`} role="status">{view.safe?.text}</p>
     {view.problem && <p className="why bad" role="alert">{view.problem}</p>}
+    {view.check && <BarCheck check={view.check} command={command} />}
     {!moving && !stopped && view.result && !view.result.ok && view.result.shown && <p className="why bad">The last exchange did not work: {view.result.reason || 'it stopped'}.</p>}
     <div className="exchange-stage">
       <div>{stage.text}{gripper && ` ${gripper}.`}</div>
@@ -94,13 +100,19 @@ export default function Exchanger({ state, staff, bookmarks }) {
         {' '}<button className="quiet-link" disabled={vented} onClick={() => act('stage', () => send('stage_ok', { confirmed: true }))}>Confirm again</button></small>
         : <><span>Before a bar is changed: is the nanopositioner (the SmarAct stage) on the sample stage, and no special stage (for example a heating stage) installed?</span>
           <button className="primary" disabled={busy || vented} onClick={() => act('stage', () => send('stage_ok', { confirmed: true }))}>Yes, that is so</button>
+          <button disabled={busy || vented} title="Nothing is loaded then. The bar that is on the stage can still be measured" onClick={() => act('stage', () => send('stage_unknown'))}>I do not know</button>
+          {view.stage_unknown && <small className="why bad">{view.stage_unknown.by} said at {when(view.stage_unknown.at)} that they do not know. Nothing is loaded until somebody who knows has answered. Ask the beamline staff or your local contact (the Help page says who).{stage.kind === 'bar' ? ` ${stage.name} on the stage can still be measured.` : ''}</small>}
           {vented && <small className="why">Not while the chamber is {view.chamber}: venting voids the answer. Confirm when the stage is as it will be and the chamber is closed and pumping.</small>}</>}
       {notes.stage && <small className="why bad" role="alert">{notes.stage}</small>}
     </div>}
     {view.homing?.pending && <p className="why bad" role="status">The stage motors (SmarActs) were not homed after a bar was loaded by hand ({view.homing.by}, {when(view.homing.since || view.homing.at)}). Saved positions and alignments may be off. Loading by the exchanger homes them.</p>}
     {reasonLoad && <p className="exchange-why" role="status">Loading is not possible now: {reasonLoad}</p>}
     {Object.entries(notes).filter(([k, v]) => v && k.startsWith('load')).map(([k, v]) => <p key={k} className="why bad" role="alert">{v}</p>)}
-    {staff && !moving && <div className="setup-row"><button disabled={busy} title="The exchanger reads its sensors again, if it offers that" onClick={() => act('look', () => send('rescan'))}>Look again at the places</button>
+    {staff && !moving && !stopped && view.gripper === null && <div className="setup-row"><span>The gripper: not known.</span><GripperCheck view={view} bars={view.bars} command={command} />
+      {command.problem && <small className="why bad" role="alert">{command.problem}</small>}</div>}
+    {view.gripper_check && !moving && !stopped && <small>The gripper was looked at by {view.gripper_check.by}, {when(view.gripper_check.at)}: {view.gripper_check.holds ? `it holds ${byPlace[view.gripper_check.holds]?.name || `the bar of place ${view.gripper_check.holds}`}` : 'it is empty'}.</small>}
+    {!moving && <div className="setup-row"><button disabled={busy} title="The sensors of the places are read again, if the exchanger offers that. Nothing moves" onClick={() => act('look', () => send('rescan'))}>Look again at the places</button>
+      <small>{view.look?.at ? `The sensors were last read ${when(view.look.at)}.` : 'Nobody has asked the sensors since the exchanger started.'} Nothing moves.</small>
       {notes.look && <small className="why bad" role="alert">{notes.look}</small>}</div>}
     {(view.places || []).length === 8 ? <div className="exchange-garage" aria-label="The garage">
       {rows.flatMap((r) => [0, 1].map((c) => { const cell = here(r, c); return cell ? <Place key={cell.place} {...{ cell, bars, bookmarks, view, caps, act, busy, staff }} holder={byPlace[cell.place]} /> : null; }))}

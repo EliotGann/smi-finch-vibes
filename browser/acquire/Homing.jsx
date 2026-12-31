@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { request, usePoll } from './app';
+import { useExchangerCommand } from './ExchangeBanner';
 import { when } from './setupLogic';
 
 // Asked after somebody says that another bar is on the stage, when the exchanger did not bring it: the SmarActs can lose their position then.
@@ -53,4 +54,23 @@ export function StageNote() {
   const [status] = usePoll('beamline-status', 2000), stage = status?.exchange?.on_stage;
   if (!status?.exchange?.configured || !stage || !(stage.told || ['hand', 'claimed', 'unknown', 'nameless'].includes(stage.kind))) return null;
   return <p className="homing-reminder" role="status">{stage.told ? `${stage.told} ` : ''}{stage.text}</p>;
+}
+
+// After a bar was loaded by hand Finch cannot see which one is in a place: somebody compares it, once for each bar after a venting.
+export function BarCheck({ check, command }) {
+  const { send, busy, problem } = command, [other, setOther] = React.useState('');
+  const swap = check.others.find((b) => b.id === other);
+  return <div className="bar-check" role="group" aria-label={`Is this ${check.name}?`}>
+    <span><b>Is this {check.name}?</b> Compare it with the label of the bar or with what you see: {check.name} has {check.films} {check.films === 1 ? 'film' : 'films'}{check.first ? `, the first one is ${check.first}${check.first_notes ? ` (${check.first_notes})` : ''}` : ''}.
+      Finch cannot see which bar is in a place.</span>
+    <button className="primary" disabled={busy} onClick={() => send('bar_ok', { holder_id: check.holder_id })}>Yes, this is {check.name}</button>
+    <select aria-label="Another bar" value={other} onChange={(e) => setOther(e.target.value)}><option value="">Another bar…</option>{check.others.map((b) => <option key={b.id} value={b.id}>{b.name}{b.place ? ` (place ${b.place})` : ''}</option>)}</select>
+    <button disabled={busy || !other} onClick={() => window.confirm(`It is ${swap?.name}, not ${check.name}?\n\nThe places of the two bars change: ${swap?.name} is kept in place ${check.place}${swap?.place ? ` and ${check.name} in place ${swap.place}` : `, and ${check.name} in no place`}. No sample is renamed.`) && send('bar_other', { holder_id: check.holder_id, other_id: other })}>It is this one</button>
+    {problem && <small className="why bad" role="alert">{problem}</small>}
+  </div>;
+}
+
+export function StageCheck() {
+  const [status] = usePoll('beamline-status', 2000), command = useExchangerCommand(), check = status?.exchange?.check;
+  return check ? <BarCheck check={check} command={command} /> : null;
 }
