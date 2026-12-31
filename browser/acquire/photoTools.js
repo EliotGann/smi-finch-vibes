@@ -47,6 +47,6 @@ export function following(name) {
   return found ? `${found[1]}${String(Number(found[2]) + 1).padStart(found[2].length, '0')}${found[3]}` : '';
 }
 
-export const EMPTY = { length: null, width: null, kind: '', outboard: null, edge: null, mirrored: false, a: null, b: null, corners: [], samples: [] };
+export const EMPTY = { length: null, width: null, kind: '', mirrored: false, a: null, b: null, corners: [], samples: [], names: [], absent: [], names_ok: false };
 
 export const kilobytes = (bytes) => (bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.round(bytes / 1e3)} kB`);

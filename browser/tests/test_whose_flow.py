@@ -21,7 +21,7 @@ def test_owner_at_import_only_ours_and_the_question_before_deleting_others(monke
         until(lambda: {s["name"]: s["md"].get("owner") for s in page.book.read(fresh=True)["samples"]} == {"Ortiz film": "Ortiz", "Lee film 1": "Lee group", "Lee film 2": "Lee group"})
         assert {h["name"]: h["owner"] for h in page.book.read()["holders"]} == {"O1": "Ortiz", "L1": "Lee group"}
         # The first import made "Lee group" ours; the switch hides what is not ours, and the choice is kept in this browser.
-        assert page.js("return localStorage.getItem('smi.ours')") == "Lee group"
+        until(lambda: page.js("return localStorage.getItem('smi.ours')") == "Lee group")
         until(lambda: page.shows("Ortiz film"))
         page.js("document.querySelector('.ours-switch input[type=checkbox]').click()")
         until(lambda: not page.shows("Ortiz film") and page.shows("Lee film 1"))

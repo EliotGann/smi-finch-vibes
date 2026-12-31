@@ -2,7 +2,7 @@
 // It answers with what is missing first, or null when the page itself shows what to do.
 const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export function nextStep({ page, idle, paused, waiting, chamber, samples, bar, listed, placed, unsure, left, problems }) {
+export function nextStep({ page, idle, paused, waiting, chamber, samples, bar, listed, placed, unsure, left, problems, photo = 0 }) {
   const to = (text, button, go) => ({ text, button, go }), here = (go) => page === go;
   if (paused) return here('QueueServer') ? null : to('the scan is paused. Continue or stop it in the bar above.');
   if (!idle && chamber !== 'pumping') return null; // something runs
@@ -17,6 +17,7 @@ export function nextStep({ page, idle, paused, waiting, chamber, samples, bar, l
     const text = chamber === 'vented' ? 'the chamber is vented. When your samples are in and the door is closed, pump it.' : 'the chamber is not ready for scans. Pump it, or ask staff if it does not get there.';
     return here('Environment') ? to(text) : to(text, 'Go to the chamber', 'Environment');
   }
+  if (open && photo) return to(`${open}. ${photo === listed - placed ? 'All of them are' : `${many(photo, 'sample')} ${photo === 1 ? 'is' : 'are'}`} marked on the photo of ${bar}: find the bar on the camera next.`, 'Find the bar', 'find');
   if (open) return to(`${open}.`, 'Place them', 'place');
   if (problems && !here('QueueServer')) return to(`${many(problems, 'sample')} to look at again.`, 'Show what went wrong', 'QueueServer');
   if (unsure && left) return to(`${unsure} of ${placed} positions on ${bar} were never looked at.`, 'Check on the camera', 'check');

@@ -193,6 +193,12 @@ class PhotoFill(Spec):
     overwrite: bool = False  # also replace positions that were confirmed
 
 
+class Unplace(Spec):
+    """Samples lose their position; it is kept in their history."""
+    op: Literal["unplace"]
+    samples: list[Version] = Field(min_length=1, max_length=SAMPLES_AT_ONCE)
+
+
 class Import(Spec):
     op: Literal["import"]
     headers: list[str] = Field(max_length=100)
@@ -211,7 +217,7 @@ class Import(Spec):
 
 EDITS = TypeAdapter(Annotated[
     AddHolder | RenameHolder | RemoveHolder | Mount | Unmount | BarPlace | Homing | Order | Add | Place | Edit | SetXYZ | Duplicate | Active
-    | Assign | Confirm | Realign | Shift | Swap | Remove | PhotoFill | Import, Field(discriminator="op")])
+    | Assign | Confirm | Realign | Shift | Swap | Remove | PhotoFill | Unplace | Import, Field(discriminator="op")])
 
 
 class Recall(Version):
@@ -233,6 +239,7 @@ class Row(Spec):
 def set_pose(sample, pose, proposed=False):
     """A proposed position was worked out, not seen, and stays marked until someone confirms it."""
     sample.md.pop("checked", None)
+    sample.md.pop("from_photo", None)  # a place from a photo says so only when the photo fill sets it again
     if proposed:
         sample.md["to_confirm"] = True
     else:
@@ -259,6 +266,7 @@ def clear_pose(sample):
         setattr(sample, f"hexa_{axis}", None)
     sample.md.pop("capture_piezo_chi", None)
     sample.md.pop("to_confirm", None)
+    sample.md.pop("from_photo", None)
 
 
 def remember(sample, holder):
@@ -281,7 +289,7 @@ def summary(record):
         aligned=record.get("aligned"),
         scans=len(record.get("history") or []) + len(record.get("alignments") or []),
         md={k: md[k] for k in ("notes", "priority", "project_name", "proposal", "columns", "capture_piezo_chi",
-                               "past_positions", "to_confirm", "gone", "owner", "checked") if k in md})
+                               "past_positions", "to_confirm", "gone", "owner", "checked", "from_photo") if k in md})
 
 
 class SampleBook:
@@ -865,6 +873,8 @@ class SampleBook:
         for name in new:
             self.refuse_repeat(name, proposal)
 
+        stamp = time.time()
+
         def edit(records):
             self.check_on_stage(records, hid)
             store = SampleStore(records)
@@ -876,10 +886,25 @@ class SampleBook:
                     sample = self.member(records, Version(sample_id=f["id"], updated=f["updated"]))
                     remember(sample, store.get_holder(hid))
                 set_pose(sample, row.pose, proposed=True)
+                sample.md["from_photo"] = stamp
                 store.put_sample(sample)
         self.transact(["magazine", "holder:" + hid, "index:name", *("sample:" + f["id"] for _, f in wanted if f), *("sample:" + i for i in new.values())], edit)
         done.update(placed=len(wanted) - len(new), added=len(new))
+        placed = {r.name.casefold() for r in spec.rows}
+        done["leftover"] = [s["name"] for s in self.catalogue["samples"] if s["holder_id"] == hid and s["md"].get("from_photo") and s["name"].casefold() not in placed]
         return done
+
+    def unplace(self, spec, proposal):
+        homes = self.many(spec.samples)
+
+        def edit(records):
+            store = SampleStore(records)
+            for version in spec.samples:
+                sample = self.member(records, version)
+                remember(sample, store.get_holder(sample.holder_id) if sample.holder_id else None)
+                clear_pose(sample)
+                store.put_sample(sample)
+        self.transact(["index:name", *map(self.key_of, set(homes.values())), *("sample:" + v.sample_id for v in spec.samples)], edit)
 
     def remove(self, spec, proposal):
         homes = self.many(spec.samples)

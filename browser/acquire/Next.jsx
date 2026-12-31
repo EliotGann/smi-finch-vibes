@@ -3,6 +3,7 @@ import { openWindow } from '../windows';
 import { nextStep } from './whatNext';
 import { problemsOf } from './Problems';
 import { fatesOf, hasPosition, positionState } from './sampleData';
+import { markedOnPhoto } from './usePhoto';
 
 const KEY = 'smi.next.hidden';
 
@@ -20,9 +21,9 @@ export default function Next({ page, state, bookmarks, usePoll, navigate, camera
   const list = samples.filter((s) => s.holder_id === mounted), placed = list.filter(hasPosition), left = placed.filter((s) => !fates[s.id] && !s.md?.gone);
   const step = nextStep({
     page, idle: state.idle, paused: state.re === 'paused', waiting: state.count ? state.scans || state.count : 0, chamber: status.chamber?.state, samples: samples.length, bar: holders.find((h) => h.id === mounted)?.name,
-    listed: list.length, placed: placed.length, unsure: placed.filter((s) => positionState(s) !== 'seen').length, left: left.length, problems: problemsOf(list, state).length });
+    listed: list.length, placed: placed.length, unsure: placed.filter((s) => positionState(s) !== 'seen').length, left: left.length, problems: problemsOf(list, state).length, photo: markedOnPhoto(bookmarks.photo, list, hasPosition) });
   if (!step) return null;
-  const go = { place: () => camera('place'), check: () => camera('check'), measure: () => measure(left), analysis: () => openWindow('analysis') }[step.go] || (() => navigate(step.go));
+  const go = { place: () => camera('place'), find: () => camera('find'), check: () => camera('check'), measure: () => measure(left), analysis: () => openWindow('analysis') }[step.go] || (() => navigate(step.go));
   return <p className="next-step"><b>Next:</b> {step.text}{step.button && <button className="primary" onClick={go}>{step.button}</button>}
     <button className="quiet-link" title="Hides these lines on all pages. They can be shown again in the same place" onClick={() => hide(true)}>Hide</button></p>;
 }

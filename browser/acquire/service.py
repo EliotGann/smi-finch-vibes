@@ -1022,6 +1022,12 @@ class Acquisition:
 
     async def bar_photo(self, body):
         """The photo of a bar and the marks on it; with two clicks on the camera, the positions that follow from them."""
+        try:
+            return await self.bar_photo_op(body)
+        except ValidationError as exc:
+            raise ValueError(bar_photo.plain(exc)) from None
+
+    async def bar_photo_op(self, body):
         if not self.options.get("bookmarks"):
             raise Refused("Samples cannot be changed: Finch was started without --bookmarks")
         photos, op, holder = self.photos(), body.get("op"), body.get("holder_id")
@@ -1036,20 +1042,29 @@ class Acquisition:
         if op == "remove":
             return await asyncio.to_thread(photos.remove, holder)
         info = await asyncio.to_thread(photos.info, holder)
+        if "l" not in (info["found"] or {}):
+            info["found"] = None  # kept by the first version, which named the corners otherwise
         if not info["marks"]:
-            raise Refused("Click the two ends of the bar on its photo first")
+            raise Refused("Click the two corners of the bar on its photo first")
         marks, camera = bar_photo.Marks.model_validate(info["marks"]), bar_photo.Camera.model_validate(body["camera"])
         try:
             limits = await asyncio.to_thread(read_limits, self.get_camera())
         except Exception:
             limits = {}  # the plan says that they are not known
         if op == "near":
-            return bar_photo.near(body["end"], marks, camera, limits, body.get("a_pose"), info["found"])
+            return bar_photo.near(body["which"], marks, camera, limits, body.get("first"), info["found"])
         if op not in ("plan", "fill"):
             raise ValueError("Unknown action")
-        shift = body.get("shift")
-        shift = shift and [float(shift[0]), float(shift[1])]
-        found = bar_photo.plan(marks, body["a_pose"], body["b_pose"], camera, limits, shift, info["found"], body.get("looked"))
+        flip = body.get("flip")
+        flip = bool((info["found"] or {}).get("flip")) if flip is None else flip is True
+        looked = [x for x in (body.get("looked") or [])[:5] if isinstance(x, dict) and x.get("answer") in ("yes", "click", "other")]
+        found = bar_photo.plan(marks, body["p_pose"], body["q_pose"], camera, limits, flip, looked, info["found"])
+        book = self.samples()
+        catalogue = await asyncio.to_thread(book.read)
+        mine = [s for s in catalogue["samples"] if s["holder_id"] == holder and s["md"].get("from_photo")]
+        names = {r["name"].casefold() for r in found["rows"] if r["ok"]}
+        found["renews"] = sorted(s["name"] for s in mine if s["name"].casefold() in names)
+        found["leftover"] = sorted(s["name"] for s in mine if s["name"].casefold() not in names)
         if op == "plan":
             return found
         if not found["ok"]:
@@ -1058,14 +1073,14 @@ class Acquisition:
         if not rows:
             raise Refused("None of the places can be reached by the stages")
         proposal = await self.proposal()
-        reply = await asyncio.to_thread(self.samples().edit, dict(op="photo_fill", holder_id=holder, rows=rows, overwrite=body.get("overwrite") is True), proposal)
+        reply = await asyncio.to_thread(book.edit, dict(op="photo_fill", holder_id=holder, rows=rows, overwrite=body.get("overwrite") is True), proposal)
         reply["catalogue"] = dict(reply["catalogue"], proposal=proposal)
-        await asyncio.to_thread(photos.put_found, holder, body["a_pose"], body["b_pose"])
+        await asyncio.to_thread(photos.put_found, holder, found["left"], found["right"], found["flip"])
         try:
             reply["followed"] = await self.follow_samples()
         except Exception as exc:
             reply["followed_problem"] = f"The waiting scans could not be updated: {exc}"
-        return dict(reply, unreachable=[r["name"] for r in found["rows"] if not r["ok"]])
+        return dict(reply, unreachable=[r["name"] for r in found["rows"] if not r["ok"]], leftover=found["leftover"], checked=found["checked"], accuracy=found["accuracy"]["text"])
 
     async def post(self, resource, body):
         backend, ctrl = self.backend, self.backend.controls

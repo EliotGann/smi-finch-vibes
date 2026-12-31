@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { hasPosition } from './sampleData';
+import { hasPosition, version } from './sampleData';
 
-const NONE = { a: null, b: null, plan: null, near: null, shift: null, looked: null, checking: false, notice: '', done: '', surface: null };
+const NONE = { p: null, q: null, flip: null, looked: {}, going: null, clicking: null, plan: null, near: null, notice: '', done: '', surface: null };
 
-// Finding the bar that has a photo on the camera: two clicks at its corners turn the places marked on the photo into positions.
+// Finding the bar that has a photo on the camera: the top corners at its two ends, then a look at three films, then the places are filled in.
 // The server works everything out and checks it; nothing here decides what is allowed.
 export function useFindBar({ request, bookmarks, state, scope, ready, goTo, accept }) {
   const { mounted, holders = [], samples = [] } = bookmarks;
@@ -12,8 +12,8 @@ export function useFindBar({ request, bookmarks, state, scope, ready, goTo, acce
   const set = useCallback((change) => setNow((was) => ({ ...was, ...change })), []);
   const holder = holders.find((h) => h.id === mounted);
   const camera = scope?.matrix && { matrix: scope.matrix, huber_matrix: scope.huber_matrix || null };
-  const latest = useRef({});
-  latest.current = { camera, mounted };
+  const latest = useRef(now);
+  latest.current = now;
   useEffect(() => {
     setOpen(false);
     setNow(NONE);
@@ -27,30 +27,31 @@ export function useFindBar({ request, bookmarks, state, scope, ready, goTo, acce
   const why = !state?.bookmarks_enabled ? 'Start Finch with --bookmarks.' : !mounted ? 'Say which bar is on the stage first.'
     : !info ? '' : !info.has ? `${holder?.name} has no photo yet. Samples, Samples from a photo….`
       : !(marks?.a && marks?.b && marks?.length) ? 'Its photo needs both corners and the length of the bar.' : !named ? 'No sample is marked on its photo.' : '';
-  const step = !now.a ? 'a' : !now.b ? 'b' : 'review';
+  const step = !now.p ? 'first' : !now.q ? 'second' : 'review';
   const body = (extra) => ({ holder_id: mounted, camera, ...extra });
   const send = (extra) => request('bar-photo', undefined, 'POST', body(extra)).then((r) => r.json());
+  const answers = Object.values(now.looked);
 
-  const key = JSON.stringify([open, now.a, now.b, now.shift, now.looked?.pose, camera]);
+  const key = JSON.stringify([open, now.p, now.q, now.flip, answers, camera]);
   useEffect(() => {
-    if (!open || !now.a || !now.b || !camera) return undefined;
+    if (!open || !now.p || !now.q || !camera) return undefined;
     let current = true;
-    send({ op: 'plan', a_pose: now.a, b_pose: now.b, shift: now.shift, looked: now.looked }).then(
-      (plan) => current && set({ plan }), (err) => current && set({ plan: { ok: false, problems: [err.message], rows: [], notes: [], warnings: [] } }));
+    send({ op: 'plan', p_pose: now.p, q_pose: now.q, flip: now.flip, looked: answers }).then(
+      (plan) => current && set({ plan }), (err) => current && set({ plan: { ok: false, problems: [err.message], rows: [], notes: [], warnings: [], checks: [], check_ids: [] } }));
     return () => { current = false; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const flagged = (plan) => (plan?.rows || []).filter((r) => samples.some((s) => s.holder_id === mounted && s.name.toLowerCase() === r.name.toLowerCase() && hasPosition(s) && !s.md.to_confirm));
   const planned = useMemo(() => (open ? [
     ...(now.plan?.rows || []).filter((r) => r.ok).map((r) => ({ id: `photo:${r.id}`, name: r.name, holder_id: mounted, nominal: { frame: 'lab', ...r.pose }, md: { to_confirm: true } })),
-    ...[['corner A', now.a], ['corner B', now.b]].filter(([, p]) => p).map(([name, p]) => ({ id: `corner:${name}`, name, holder_id: mounted, nominal: { frame: 'lab', ...p }, md: {} })),
-  ] : []), [open, now.plan, now.a, now.b, mounted]);
-  const listening = open && (step !== 'review' || now.checking);
-  const hint = step === 'a' ? 'Click corner A of the bar in the picture.' : step === 'b' ? 'Click corner B of the bar in the picture.'
-    : now.checking ? 'Click the middle of the sample in the picture, or press It is in the beam.' : 'Press Go to the sample to look at one, or Click the corners again.';
+    ...[['corner', now.p], ['corner', now.q]].filter(([, p]) => p).map(([name, p], i) => ({ id: `corner:${i}`, name, holder_id: mounted, nominal: { frame: 'lab', ...p }, md: {} })),
+  ] : []), [open, now.plan, now.p, now.q, mounted]);
+  const listening = open && (step !== 'review' || Boolean(now.clicking));
+  const hint = step === 'first' ? 'Click the top corner of one end of the bar in the picture.' : step === 'second' ? 'Click the top corner at the other end of the bar.'
+    : now.clicking ? 'Click the middle of the film that is under the mark, or where the mark should be.' : 'Press Go to a film below, to look at it.';
 
   return {
-    info, open, why, step, now, set, holder, planned, listening, hint, busy, replace, setReplace, camera, kept: flagged(now.plan),
+    info, open, why, step, now, set, holder, planned, listening, hint, busy, replace, setReplace, camera, kept: flagged(now.plan), answers,
     start() {
       setNow(NONE);
       setReplace(false);
@@ -61,45 +62,61 @@ export function useFindBar({ request, bookmarks, state, scope, ready, goTo, acce
       setNow(NONE);
     },
     again() {
-      setNow({ ...NONE, notice: 'Click corner A again.' });
+      setNow({ ...NONE, notice: 'Click the corners again.' });
+    },
+    turn() {
+      setNow((was) => ({ ...was, flip: !(was.plan?.flip), looked: {}, going: null, clicking: null }));
     },
     async click(p, cam) {
       set({ notice: '' });
       try {
         const pose = await (await request('click-position?' + new URLSearchParams({ x: p.x, y: p.y, width: p.width, height: p.height, camera: cam }))).json();
+        const cur = latest.current;
         if (cam === 'top') {
-          if (now.a) set({ surface: pose.piezo_z, a: { ...now.a, piezo_z: pose.piezo_z }, ...(now.b ? { b: { ...now.b, piezo_z: pose.piezo_z } } : {}), notice: `Z is ${Math.round(pose.piezo_z)} µm at both corners.` });
-          else set({ surface: pose.piezo_z, notice: 'Click corner A in the camera picture first; Z follows.' });
-        } else if (step === 'a') set({ a: pose, near: null, ...(now.surface !== null ? { a: { ...pose, piezo_z: now.surface } } : {}) });
-        else if (step === 'b') set({ b: now.surface !== null ? { ...pose, piezo_z: now.surface } : pose, near: null });
-        else if (now.checking) {
-          const id = now.plan?.check;
-          set({ looked: { id, pose }, checking: false });
-        }
+          set({ surface: pose.piezo_z, ...(cur.p ? { p: { ...cur.p, piezo_z: pose.piezo_z } } : {}), ...(cur.q ? { q: { ...cur.q, piezo_z: pose.piezo_z } } : {}),
+            notice: cur.p ? `Z is ${Math.round(pose.piezo_z)} µm at both corners.` : 'Click a corner in the camera picture first; Z follows.' });
+        } else if (!cur.p) set({ p: cur.surface !== null ? { ...pose, piezo_z: cur.surface } : pose, near: null, looked: {} });
+        else if (!cur.q) set({ q: cur.surface !== null ? { ...pose, piezo_z: cur.surface } : pose, near: null, looked: {} });
+        else if (cur.clicking) set({ looked: { ...cur.looked, [cur.clicking]: { id: cur.clicking, answer: 'click', pose } }, clicking: null, going: null });
       } catch (err) {
         set({ notice: err.message });
       }
     },
-    async near(end, side) {
+    async near(which, side) {
       set({ notice: '' });
       try {
-        const found = await send({ op: 'near', end, a_pose: now.a });
+        const found = await send({ op: 'near', which, first: now.p });
         const pose = found.pose || found.candidates?.find((c) => c.side === side)?.pose;
         if (pose) {
           await goTo(pose);
-          set({ near: null });
+          set({ near: null, notice: found.why });
         } else set({ near: found.candidates ? found : null, notice: found.why });
       } catch (err) {
         set({ notice: err.message });
       }
     },
-    async check() {
-      const row = now.plan?.rows.find((r) => r.id === now.plan.check);
+    async look(id) {
+      const row = now.plan?.rows.find((r) => r.id === id);
       if (!row) return;
-      set({ notice: '', looked: null });
+      set({ notice: '', going: null, clicking: null });
       try {
-        await goTo(row.pose);
-        set({ checking: true });
+        await goTo(row.base);
+        set({ going: id });
+      } catch (err) {
+        set({ notice: err.message });
+      }
+    },
+    answer(id, answer, extra = {}) {
+      setNow((was) => ({ ...was, looked: { ...was.looked, [id]: { id, answer, ...extra } }, going: null, clicking: answer === 'click' ? id : null }));
+    },
+    forget(id) {
+      setNow((was) => ({ ...was, looked: Object.fromEntries(Object.entries(was.looked).filter(([k]) => k !== id)), going: null, clicking: null }));
+    },
+    async takeAway(names) {
+      const found = samples.filter((s) => s.holder_id === mounted && names.some((n) => n.toLowerCase() === s.name.toLowerCase()));
+      try {
+        await bookmarks.edit({ op: 'unplace', samples: found.map(version) });
+        set({ notice: `${found.length === 1 ? 'The place' : 'The places'} of ${names.join(', ')} taken away.` });
       } catch (err) {
         set({ notice: err.message });
       }
@@ -108,10 +125,11 @@ export function useFindBar({ request, bookmarks, state, scope, ready, goTo, acce
       setBusy(true);
       set({ notice: '' });
       try {
-        const reply = await send({ op: 'fill', a_pose: now.a, b_pose: now.b, shift: now.shift, looked: now.looked, overwrite: replace });
+        const reply = await send({ op: 'fill', p_pose: now.p, q_pose: now.q, flip: now.flip, looked: answers, overwrite: replace });
         accept(reply.catalogue);
         const bits = [`${reply.placed + reply.added} places filled in, to be confirmed`, reply.kept.length && `${reply.kept.length} confirmed kept`,
-          reply.skipped.length && reply.skipped.join('; '), reply.unreachable.length && `${reply.unreachable.length} out of reach: ${reply.unreachable.join(', ')}`].filter(Boolean);
+          reply.skipped.length && reply.skipped.join('; '), reply.unreachable.length && `${reply.unreachable.length} out of reach: ${reply.unreachable.join(', ')}`,
+          reply.checked < 3 && 'not checked on three films', reply.leftover.length && `${reply.leftover.join(', ')} still ${reply.leftover.length === 1 ? 'has' : 'have'} a place from an earlier fill`].filter(Boolean);
         setNow({ ...NONE, done: `${bits.join('. ')}.` });
         setOpen(false);
         setInfo(await (await request(`bar-photo?${new URLSearchParams({ holder_id: mounted })}`)).json());
