@@ -62,9 +62,10 @@ class SmiTiledBackend:
         cache.clear_peakfit()
         cache.write_peakfit_dataset(result.peak_fits)
 
-    def products(self, result, frame):
+    def products(self, result, frame, params=None):
         return dict(
-            **science.products(result, frame), resolved=science.from_result(result)
+            **science.products(result, frame), resolved=science.from_result(result),
+            merged=science.merged_text(science.merged_frames(result, params)),
         )
 
     def map_preview(self, result):
@@ -106,11 +107,10 @@ class SmiTiledBackend:
             return pd.DataFrame()
         n = stack.sizes["frame"]
         bundled = {
-            k: v.values for k, v in stack.data_vars.items() if v.dims == ("frame",)
+            ("frame" if k == "recorded_frame" else k): v.values for k, v in stack.data_vars.items() if v.dims == ("frame",)
         }
         axes = science.derive_virtual_columns(pd.DataFrame(bundled, index=range(n)))
-        streams = set(science.tb.stream_names(run)) - {"baseline"}
-        if streams == {"primary"}:
+        if "primary" in science.tb.stream_names(run):
             frame, _ = science.scalar_frame(run, "primary", uid)
             if len(frame) == n:
                 for k in frame:
@@ -140,12 +140,14 @@ class SmiTiledBackend:
         total = stack.sizes["frame"]
         indices = list(range(offset, total, step))[:limit]
         page = stack.isel(frame=indices)
+        labels = science.scan_axes(axes)["labels"]
         return dict(
             total=total,
             indices=indices,
             q=page.q.values,
             intensities=page.I.transpose("frame", "q").values,
             axes=axes.iloc[indices].to_dict("list"),
+            labels=[labels[i] for i in indices],
         )
 
     def analyze(self, uid, result, settings, cancel, progress):
