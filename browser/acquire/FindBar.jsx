@@ -85,8 +85,8 @@ export default function FindBar({ find, blocker }) {
               <small>{state(id)}</small>{plan.checks.some((c) => c.id === id) && <button className="quiet-link" onClick={() => find.forget(id)}>Look again</button>}</div>
             {card(id)}
           </li>)}</ol>
-          {plan.summary && <p role="status" className="find-summary">{plan.summary}.{plan.fitted && ' The places are corrected by it.'}</p>}
-          {plan.cause && <p role="status" className="find-cause">{plan.cause}.</p>}
+          {plan.summary && plan.fitted && <p role="status" className="find-summary">{plan.summary}. The places are corrected by it.</p>}
+          {plan.cause && !plan.problems.some((p) => p.startsWith(plan.cause)) && <p role="status" className="find-cause">{plan.cause}.</p>}
           {plan.suggest_flip && <div className="actions"><button className="primary" onClick={find.turn}>Turn the bar round and look again</button></div>}
         </div>}
         {plan.ok && <p className="find-accuracy">{plan.accuracy.text}</p>}

@@ -946,6 +946,8 @@ class Acquisition:
         if op == "remove":
             return await asyncio.to_thread(photos.remove, holder)
         info = await asyncio.to_thread(photos.info, holder)
+        if "l" not in (info["found"] or {}):
+            info["found"] = None  # kept by the first version, which named the corners otherwise
         if not info["marks"]:
             raise Refused("Click the two corners of the bar on its photo first")
         marks, camera = bar_photo.Marks.model_validate(info["marks"]), bar_photo.Camera.model_validate(body["camera"])

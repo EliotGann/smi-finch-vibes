@@ -163,7 +163,7 @@ function Names({ pool, marks, next, setNext, noFilm, restore, select, pasteNames
 
 // The marks in order along the bar, each with a piece of the photo around it, to be read against the writing on the bar.
 function NamesFit({ url, size: [W, H], marks, solved, ok, later }) {
-  const order = [...marks.samples].sort((a, b) => (solved?.rows.find((r) => r.id === a.id)?.s ?? 0) - (solved?.rows.find((r) => r.id === b.id)?.s ?? 0)), crop = 150, show = 64, k = show / crop;
+  const order = [...marks.samples].sort((a, b) => (solved?.rows.find((r) => r.id === a.id)?.s ?? 0) - (solved?.rows.find((r) => r.id === b.id)?.s ?? 0)), crop = Math.max(60, 12 * (solved?.px_per_mm || 12)), show = 72, k = show / crop; // 12 mm around the middle: the film and what is written beside it
   return <div className="photo-fit" role="group" aria-label="Do the names fit?">
     <b>Look at the writing on the photo next to each film. Do the names fit?</b>
     <ol>{order.map((m) => <li key={m.id}><span style={{ backgroundImage: `url(${url})`, backgroundSize: `${W * k}px ${H * k}px`, backgroundPosition: `${-(m.c[0] - crop / 2) * k}px ${-(m.c[1] - crop / 2) * k}px` }} /><small>{m.name || '?'}</small></li>)}</ol>

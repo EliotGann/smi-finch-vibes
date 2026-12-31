@@ -316,7 +316,8 @@ def judge(rows, looked, ratio, length, camera):
             bend = abs(dx[order][1] - (dx[order][0] + dx[order][-1]) / 2) / 1000
             slope = abs(dx[order][-1] - dx[order][0]) / 1000
             if bend > 0.4 and bend > 0.5 * slope:
-                out["cause"] = "The error bends in the middle: the photo is probably slanted. Click the other two corners, or take the photo straight from above"
+                out["cause"] = "The error bends in the middle: the photo is probably slanted. Click the other two corners, or take the photo straight from above. Meanwhile the places follow a curve through the three films"
+                out["fit"] = [[float(c) for c in numpy.polyfit(f, v, 2)] for v in (dx, dy)]
             elif slope > 0.4:
                 out["cause"] = "The error grows along the bar: the length of the bar, or the scale of the photo, is a little off. The places are corrected by what was found"
             elif off.max() > 0.3:
@@ -439,7 +440,8 @@ class Photos:
 
     def info(self, holder):
         meta = self.read(self.key(holder, "meta"))
-        return dict(has=bool(meta), meta=meta, marks=self.read(self.key(holder, "marks")), found=self.read(self.key(holder, "found")), kinds=self.kinds())
+        found = self.read(self.key(holder, "found"))
+        return dict(has=bool(meta), meta=meta, marks=self.read(self.key(holder, "marks")), found=found if found and "l" in found else None, kinds=self.kinds())
 
     def image(self, holder):
         raw, meta = self.client.get(self.key(holder, "image")), self.read(self.key(holder, "meta"))

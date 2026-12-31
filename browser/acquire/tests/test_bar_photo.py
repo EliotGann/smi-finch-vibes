@@ -205,6 +205,8 @@ def test_three_looks_say_the_error_found_improve_the_fit_and_name_the_likely_cau
     # an error that bends in the middle is a slanted photo
     bend = plan(marks, a, b, CAMERA, LIMITS, looked=look([(0, 0), (-900, 0), (0, 0)]))
     assert "slanted" in bend["cause"] and "other two corners" in bend["cause"]
+    mid = {r["id"]: r for r in bend["rows"]}[far[1]]
+    assert at(mid["pose"]) == pytest.approx(at(rows[far[1]]["base"]) - 900, abs=2)  # a curve through the three: the middle one is where it was looked at
     # several millimetres, a film's width: another bar
     wrong = plan(marks, a, b, CAMERA, LIMITS, looked=look([(4000, 0), (-3500, 0), (5000, 0)]))
     assert "another bar" in wrong["cause"]
@@ -289,8 +291,8 @@ def test_photos_are_kept_for_a_bar_and_refused_in_words(client):  # noqa: F811
                            (photo((3200, 100)), "3000"), (base64.b64encode(bytes(bar_photo.MAX_BYTES + 1)).decode(), "MB"), ("%%%", "whole")):
         with pytest.raises(Refused, match=words):
             store.put_image("bar3", refused)
-    with pytest.raises(Refused, match="Choose a photo"):
-        store.put_marks("bar3", Marks())
+    store.put_marks("bar3", Marks(length=80, a=(1, 2), names=["F1"]))  # without a photo only what is about the bar is kept
+    assert store.info("bar3")["marks"] == dict(kind="", length=80.0, width=None, names=["F1"], absent=[])
     store.put_marks("bar1", Marks(length=100, kind="Long bar", width=12, names=["Film 1", "Film 2"], absent=["Film 2"], a=(10, 10), b=(300, 12)))
     assert store.info("bar1")["marks"]["length"] == 100 and store.kinds() == [dict(name="Long bar", length=100.0, width=12.0)]
     store.put_found("bar1", dict(piezo_x=1.0, piezo_y=2.0), dict(piezo_x=-99999.0, piezo_y=2.0), True)

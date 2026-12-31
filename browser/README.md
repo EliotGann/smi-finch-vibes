@@ -140,15 +140,18 @@ opening a scan opens one.
 - **Energy scans** (`acquire/edges.js`, `planner.measure`): from 3 % below the edge to 10 % above with steps of 5 : 1 : 3, finest
   within 1 %, about 80 energies. Always up or in turn, again backwards to check for damage, and a new spot for each energy.
   The last needs `energy_path` from smi-plans in the worker, and is greyed out without it.
-- **Samples from a photo** (`acquire/bar_photo.py`, `BarPhoto.jsx`, `FindBar.jsx`, `useFindBar.js`): a photo of a bar (JPEG or PNG; the browser turns it upright by its
-  EXIF, shrinks it to at most 2500 px and drops the EXIF; at most 3 MB, 40 bars) is kept in Redis db 2 under `swaxsphotos:bar:<holder>:*` with the marks made on it
-  (two corners of one long edge, optionally the other two, the samples with a click or a dragged width, the length, kind, edge and outboard end). Samples, *Samples from a photo…* works
-  without the beamline. `Frame` turns pixels into millimetres along the bar and across it (a line, or a homography from the four corners). On the Camera page *Find this bar on
-  the camera…* takes two clicks (`click-position`, the same as placing a sample), puts the places between the two poses axis by axis as Fill the bar does, adds the across offset
-  by the camera's handedness, divides what the limits (`read_limits`) do not allow between the stages, and returns how well the clicks agree with the photo. `problems` (length off by more
-  than 3 %, tilt of more than 3°, corners swapped: by the photo's own edge and A-left-or-right, or by the last time the bar was found) stop the fill; the edit `photo_fill` then
-  marks every place `to_confirm` and keeps confirmed ones unless asked. Z is where the stage was at the clicks; the alignment finds the rest. Design and accuracy: `campaign/bar-photo/DESIGN.md`.
-  Try it without hardware: `ui-deep-clean/practice-photo` (`make_photo.py` writes the photos and the true places, `rebar` moves the bar as an exchange does, `truth` measures the filled-in places).
+- **Samples from a photo** (`acquire/bar_photo.py`, `BarPhoto.jsx`, `FindBar.jsx`, `useFindBar.js`, `usePhoto.js`): a photo of a bar (JPEG or PNG; the browser turns it upright by its
+  EXIF, shrinks it to at most 2500 px and drops the EXIF; at most 3 MB, 40 bars) is kept in Redis db 2 under `swaxsphotos:bar:<holder>:*` with the marks made on it (two corners of one
+  long edge, optionally the other two, the samples with a click or a dragged width) and what is about the bar and not the photo (kind, length, width, the names, the names with no film);
+  that stays when the photo is removed or replaced. Samples, *Samples from a photo…* works without the beamline and asks nothing about the stage. `Frame` turns pixels into millimetres along the
+  bar and across it (a line, or a homography from the four corners). On the Camera page *Find this bar on the camera…* takes the top corners at the two ends of the bar (`click-position`; the
+  left one in the picture is the left end, whatever the order), puts the places between the two poses axis by axis as Fill the bar does, goes down from the top edge by the camera's handedness,
+  divides what the limits (`read_limits`) do not allow between the stages, and returns how the clicks agree with the typed length and tilt. Which way round the bar is (`flip`: the photo's end B is
+  at the left in the camera) is not in the photo: three films (first, middle, last) are looked at, each answered under the mark / clicked / another film. `judge` turns the answers into the error
+  found, a shift or drift fitted to it, and the likely cause (opposite order, length, a bend that means a slanted photo, another bar). `problems` (length off by more than 3 %, tilt of more than
+  3°, another film under the mark) stop the fill; `photo_fill` marks every place `to_confirm` and `from_photo`, keeps confirmed ones unless asked, and reports places from an earlier fill that
+  this photo does not give (`unplace` takes them away). Z is where the stage was at the clicks; the alignment finds the rest. Design and accuracy: `campaign/bar-photo/DESIGN.md`.
+  Try it without hardware: `ui-deep-clean/practice-photo` (`make_photo.py` writes the photos, one of another bar, and the true places; `drive2.py` walks through it; `rebar` moves the bar as an exchange does; `truth` measures the filled-in places).
 - **Samples on both cameras** (`acquire/SampleMarks.jsx`): the on-axis camera shows X and Y, the one from above X and Z, once
   calibrated for the piezo. An arrow says that the sample is above or below the present position in the third axis.
   Either camera moves to a clicked spot or saves it as a sample; the third axis is then the present one.

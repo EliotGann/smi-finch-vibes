@@ -1643,8 +1643,8 @@ button.urgent { background: #b3261e; border-color: #b3261e; color: white; animat
 .photo-fit { position: absolute; left: .5rem; right: .5rem; bottom: .5rem; display: grid; gap: .3rem; padding: .5rem .7rem; background: #fffffff0; border: 2px solid #105c78; box-shadow: 0 2px 10px #0006; }
 .photo-fit ol { display: flex; gap: .3rem; margin: 0; padding: 0 0 .2rem; list-style: none; overflow-x: auto; }
 .photo-fit li { display: grid; justify-items: center; gap: .1rem; flex: none; }
-.photo-fit li span { display: block; width: 64px; height: 64px; border: 1px solid #6b7580; background-repeat: no-repeat; }
-.photo-fit small { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.photo-fit li span { display: block; width: 72px; height: 72px; border: 1px solid #6b7580; background-repeat: no-repeat; }
+.photo-fit small { max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .photo-names .photo-next { display: flex; align-items: center; gap: .4rem; }
 .photo-names .photo-next label { display: flex; flex: 1; align-items: center; gap: .4rem; }
 .photo-names .photo-next input { flex: 1; min-width: 0; }
