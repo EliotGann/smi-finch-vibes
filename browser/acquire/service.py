@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from redis.exceptions import RedisError
 from tornado.httpclient import HTTPClientError
 
-from . import alignment, bar_photo, bars_many, beam_setup, exchanger, night, overlays, planner
+from . import alignment, bar_photo, bars_many, beam_setup, exchanger, night, night_check, overlays, planner
 from .beamline_status import HEATERS_USED, StatusStore, beamline_status, direct_beam, login_records, use_heater
 from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, check_setpoint, idle_blocker, pose_key
 from .lights import Lights
@@ -791,7 +791,7 @@ class Acquisition:
             queued_end = None
         plan = await asyncio.to_thread(partial(
             planner.measure_bars, draft, cap, proposals, active, mounted=queued_end if queued_end in holders["names"] else holders["mounted"], bars=holders["names"],
-            exchange="exchange_holder" in caps["plans"], places=holders.get("places"), energy_now=energy, home=home, aligned=aligned, phi_now=phi, limits=limits, used=used, batch="align_samples" in caps["plans"]))
+            exchange="exchange_holder" in caps["plans"], places=holders.get("places"), waitable="wait_for_go" in caps["plans"], waits=caps.get("wait_timeout", ""), energy_now=energy, home=home, aligned=aligned, phi_now=phi, limits=limits, used=used, batch="align_samples" in caps["plans"]))
         missing = {i["name"] for i in plan["items"] if i["item_type"] == "plan"} - set(caps["plans"])
         if missing:
             raise Refused(f"The worker does not offer {', '.join(sorted(missing))}")
@@ -1063,6 +1063,15 @@ class Acquisition:
             return await self.fill_bar(body)
         if resource == "bars-many":
             return await self.many_bars(body)
+        if resource == "night-check":
+            action = body.get("action", "summary")
+            if action not in ("summary", "tour", "stops") or not self.backend.queue_controls or self.add_batch is None:
+                raise Refused("Looking at the queue before it starts is not available here")
+            seconds = body.get("seconds") or 0
+            if not isinstance(seconds, int) or not 0 <= seconds <= 86400:
+                raise Refused("The time must be between 0 and 24 hours")
+            return await {"summary": lambda: night_check.summary(self), "tour": lambda: night_check.tour(self, body.get("expected")),
+                          "stops": lambda: night_check.stops(self, body.get("expected"), seconds)}[action]()
         if resource == "login":
             return await self.change_login(body)
         if resource == "note":

@@ -4,6 +4,7 @@ import { HelpLink } from '../help/topic';
 import { openRun } from '../windows';
 import { usePassing } from './usePassing';
 import NoteControl from './NoteControl';
+import StartCheck, { look } from './StartCheck';
 
 export const duration = (s) => (s < 10 ? `${+s.toFixed(2)} s` : s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
 export const STRAY = 'The fast shutter is open although nothing runs. It was opened in Phoebus or the console, so the beam hits the sample all the time.\n\nStart anyway? Cancel to close it first, with the button in the red bar.';
@@ -28,7 +29,7 @@ function CutFilm({ state, status }) {
 }
 
 export default function QueueBar({ state, status, navigate, staff }) {
-  const [busy, setBusy] = useState(false), [notice, setNotice] = usePassing(), [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false), [notice, setNotice] = usePassing(), [asking, setAsking] = useState(false), [check, setCheck] = useState(null);
   if (!state?.queue_enabled) return null;
   const held = status?.direct_beam; // nothing starts while staff hold the fast shutter open
   const can = (action) => !busy && !(held && ['start', 'resume'].includes(action)) && !(state.exchanging && ['start', 'resume'].includes(action)) && !state.errors?.queue && state.queue_actions?.includes(action);
@@ -73,8 +74,8 @@ export default function QueueBar({ state, status, navigate, staff }) {
       {paused ? <button className="primary" disabled={!can('resume')} onClick={() => send('resume', dim && `Continue without beam?\n\n${dim}`)}>Continue</button>
         : active ? state.pause_pending ? <button disabled={!can('pause-immediate') || exchanging} onClick={() => send('pause-immediate')} title={exchanging ? arm : 'Pause now, in the middle of an image if need be'}>Pause at once</button>
           : <button disabled={!can('pause-deferred') || exchanging} title={exchanging ? arm : 'Pause after the present image. Continue picks up from there'} onClick={() => send('pause-deferred')}>Pause</button>
-          : <button className={waits ? 'primary' : ''} disabled={!can('start')} onClick={() => (stray && !window.confirm(STRAY) ? null : unlit ? setAsking(true) : send('start',
-            `Start the queue now?\n\n${more}${waiting[0] ? `\nFirst: ${itemText(waiting[0])}` : ''}\n\nNew data goes to ${status?.proposal || 'an unknown proposal'}.${status && !(status.ring_current > 1) ? '\n\nTHERE IS NO BEAM IN THE RING NOW, so images would be empty.' : ''}`))}>Start</button>}
+          : <button className={waits ? 'primary' : ''} disabled={!can('start')} onClick={() => (stray && !window.confirm(STRAY) ? null : look(state, setCheck, () => (unlit ? setAsking(true) : send('start',
+            `Start the queue now?\n\n${more}${waiting[0] ? `\nFirst: ${itemText(waiting[0])}` : ''}\n\nNew data goes to ${status?.proposal || 'an unknown proposal'}.${status && !(status.ring_current > 1) ? '\n\nTHERE IS NO BEAM IN THE RING NOW, so images would be empty.' : ''}`))))}>Start</button>}
       {state.stop_pending ? <button disabled={!can('cancel-stop')} onClick={() => send('cancel-stop')}>Carry on instead</button>
         : <button disabled={!can('stop-after')} title="Finish the running scan, then do not start the next" onClick={() => send('stop-after')}>Stop after this</button>}
       <button className="risky" title={exchanging ? arm : 'Stop the running scan at once. The film in progress is not kept as measured, and it does not stay in the queue'} disabled={!can('stop-plan') || exchanging} onClick={() => send('stop-plan',
@@ -93,6 +94,7 @@ export default function QueueBar({ state, status, navigate, staff }) {
           : <span>{beamOn}</span>}</div>
     </div>
     <NoteControl staff={staff} />
+    {check && <StartCheck found={check} state={state} close={() => setCheck(null)} />}
     {notice.length > 60 && <div className="shutter-question" role="alertdialog" aria-label="Queue message"><span>{notice}</span><button onClick={() => setNotice('')}>Close</button></div>}
     {asking && waits && <div className="shutter-question" role="alertdialog" aria-label="The photon shutter is closed">
       <strong>The photon shutter is closed, and this queue does not open it.</strong>

@@ -402,6 +402,20 @@ class SampleBook:
             found = [self.records.get("sample:" + i) for i in ids]
         return {s["id"]: (s["name"], s["md"].get("proposal")) for s in found if s}
 
+    def looked_at(self, ids):
+        """[(id, name, holder id, holder name, state)] where state is none, seen, worked or taken: whether somebody looked at the position."""
+        with self.lock:
+            self.load()
+            found = [self.records.get("sample:" + i) for i in ids]
+            names = {h["id"]: h["name"] for h in self.catalogue["holders"]}
+        out = []
+        for s in found:
+            if s:
+                pose = s.get("refined") or s.get("nominal") or {}
+                has = pose.get("frame") == "lab" and isinstance(pose.get("piezo_x"), (int, float))
+                out.append((s["id"], s["name"], s["holder_id"], names.get(s["holder_id"]), "none" if not has else "worked" if s["md"].get("to_confirm") else "taken" if s["md"].get("checked") == "taken" else "seen"))
+        return out
+
     def fallen(self, ids):
         """The names of those samples that fell off their bar."""
         with self.lock:

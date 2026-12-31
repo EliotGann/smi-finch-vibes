@@ -171,6 +171,11 @@ opening a scan opens one.
 - **Seen or taken over** (`sampleData.positionState`): a position is *seen* (placed on the camera, or confirmed one by one with `confirm`), *worked out* (`md.to_confirm`) or *taken over*
   (`confirm` with `how: taken`, from "Take over the rest without looking…", kept as `md.checked`). Counts say so everywhere ("3 seen, 5 taken over from them"), and the plan's question counts
   what nobody looked at: "68 of 78 positions were never looked at … those films are missed".
+- **The question at Start** (`acquire/StartCheck.jsx`, `acquire/night_check.py`, resource `night-check`): before the queue starts Finch counts the positions in it that nobody looked at and the stops
+  it will make. If there are any, one sentence with three ways: **look at the first film of each bar now** (a tour put in front of the queue: each bar with unseen positions is brought, the queue stops at
+  its first film, and the bar the queue starts with is brought back; the exchanges and minutes are told), **stop at the first film of each bar** (a go-to step and a wait after each bar's exchange), or
+  start as it is. The wait is the worker's `wait_for_go`, which ends by itself after `timeout_s` seconds only if the worker's plan names that parameter (`caps.wait_timeout`; the contract is in
+  `campaign/exchanger/CONTRACT.md`); else `queue_stop`. The Measure page has the same option (`check_first`, `check_timeout`) and the plan says how often it will wait.
 - **Energy scans** (`acquire/edges.js`, `planner.measure`): from 3 % below the edge to 10 % above with steps of 5 : 1 : 3, finest
   within 1 %, about 80 energies. Always up or in turn, again backwards to check for damage, and a new spot for each energy.
   The last needs `energy_path` from smi-plans in the worker, and is greyed out without it.

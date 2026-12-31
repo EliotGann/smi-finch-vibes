@@ -7,7 +7,7 @@ import MeasureAdvanced from './MeasureAdvanced';
 import MeasureChanges from './MeasureChanges';
 import NightPlan from './NightPlan';
 import { askOthers, foreign, othersIn, useOurs } from './owner';
-import { useCheckFirst } from './checkFirst';
+import { useCheckFirst, useCheckWait } from './checkFirst';
 import { details, fatesOf, hasPosition, poseOf } from './sampleData';
 
 const stored = (key, otherwise) => { try { return JSON.parse(localStorage.getItem(key)) || otherwise; } catch { return otherwise; } };
@@ -70,7 +70,7 @@ export default function Measure({ state, bookmarks, request }) {
   const [here, setHere] = useState(false), [name, setName] = useState('');
   const [status] = usePoll('beamline-status', 5000), stages = ['linkam', 'lakeshore'].filter((k) => Number.isFinite(status?.[k]?.temperature)), heater = stages.length > 0;
   const [plan, setPlan] = useState(null), [notice, setNotice] = usePassing(), [busy, setBusy] = useState(false);
-  const [wish, setWish] = useState({ order: [], important: 0 }), [checkFirst, setCheckFirst, byHand] = useCheckFirst();
+  const [wish, setWish] = useState({ order: [], important: 0 }), [checkFirst, setCheckFirst, byHand] = useCheckFirst(), [waitMin, setWaitMin] = useCheckWait();
   const ours = useOurs(), mineOnly = ours.only && Boolean(ours.name);
   const everyChosen = marked.map(m => samples.find(s => s.id === m.id)).filter(Boolean);
   const chosen = mineOnly ? everyChosen.filter(s => !foreign(s, ours.name)) : everyChosen, hidden = everyChosen.length - chosen.length;
@@ -92,7 +92,7 @@ export default function Measure({ state, bookmarks, request }) {
     samples: here ? [] : chosen.map(s => ({ id: s.id, holder_id: s.holder_id, updated: s.updated, name: s.name, project: s.md?.project_name || '', owner: s.md?.owner || '', metadata: details(s), ...own.get(s.id),
       ...(hasPosition(s) ? { at: [poseOf(s).piezo_x, poseOf(s).piezo_y] } : {}) })),
     here: here ? name : '', q, exposure: Number(exposure), open_shutter: open, close_shutter: close, ...wire(settings),
-    ...(here ? {} : { important: wish.important > 0 ? chosen.slice(0, wish.important).map(s => s.id) : [], bars_order: wish.order, check_first: checkFirst }) };
+    ...(here ? {} : { important: wish.important > 0 ? chosen.slice(0, wish.important).map(s => s.id) : [], bars_order: wish.order, check_first: checkFirst, check_timeout: checkFirst && state?.capabilities?.wait_timeout ? Math.round(waitMin * 60) : 0 }) };
   const fresh = state?.capabilities?.fresh_spots, counts = imagesOf(settings);
   const plans = state?.capabilities?.plans || [];
   const caps = { align: state?.capabilities?.aligns, together: plans.includes('align_samples'), wait: plans.includes('wait_for_go'), exposures: state?.capabilities?.exposures, stages };
@@ -184,6 +184,11 @@ export default function Measure({ state, bookmarks, request }) {
         <label className="choice"><input type="checkbox" checked={open} onChange={e => set({ open: e.target.checked })} /> open first</label>
         <label className="choice"><input type="checkbox" checked={close} onChange={e => set({ close: e.target.checked })} /> close at the end</label></span>
       {!here && <label className="choice" title="The queue goes to the first sample of each bar and stops, so that you see on the camera that the right bar is there. Press Start to go on"><input type="checkbox" checked={checkFirst} onChange={e => setCheckFirst(e.target.checked)} /> Stop at the first sample of each bar, to look at it on the camera{byHand && checkFirst ? ' (bars put in by hand)' : ''}</label>}
+      {!here && checkFirst && <span className="check-wait"><small>{state?.capabilities?.plans?.includes('wait_for_go') ? 'The queue waits there for Go, and you press it on any page.' : 'The queue stops there, and you press Start.'}{chosen.length ? ` It waits once for each bar: ${new Set(chosen.map(s => s.holder_id)).size} times.` : ''}</small>
+        <label className="choice" title={state?.capabilities?.wait_timeout ? 'If nobody answers, the queue goes on by itself, as if you had looked and all was right' : 'The worker\'s wait for Go has no time limit yet, so the night could stand still until somebody comes'}>
+          <input type="checkbox" disabled={!state?.capabilities?.wait_timeout} checked={Boolean(state?.capabilities?.wait_timeout) && waitMin > 0} onChange={e => setWaitMin(e.target.checked ? 10 : 0)} /> Go on by itself after
+          <input type="number" min="1" max="600" aria-label="Minutes until it goes on by itself" disabled={!state?.capabilities?.wait_timeout || !waitMin} value={waitMin || 10} onChange={e => setWaitMin(Math.max(1, +e.target.value || 10))} /> min if nobody answers
+          {!state?.capabilities?.wait_timeout && <small className="why"> (the worker cannot yet: see CONTRACT.md)</small>}</label></span>}
       {q === 'both' && <small>Below about 15° the WAXS detector shadows part of the SAXS image.</small>}
     </fieldset>
     <div className="outcome">

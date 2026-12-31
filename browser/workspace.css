@@ -1722,3 +1722,6 @@ button.urgent { background: #b3261e; border-color: #b3261e; color: white; animat
 .ours-switch input[type=text], .ours-switch input:not([type]) { width: 12rem; }
 .owner-tag { color: #5b6770; }
 .whose-plan { margin: 0; font-weight: 600; }
+.start-check { display: grid; gap: .5rem; }
+.start-check input[type=number], .check-wait input[type=number] { width: 4.5rem; }
+.check-wait { display: grid; gap: .2rem; }
