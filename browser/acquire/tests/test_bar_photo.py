@@ -39,7 +39,7 @@ def camera_of(angle=0.0, tilt=0.0, scale=20.0, centre=(1200., 900.), turn=0.0, k
 
 def marked(project, corners=False, **more):
     """Marks as a person would click them: the two corners on the top edge, perhaps the other two, and each film."""
-    base = dict(length=LENGTH, width=WIDTH, outboard="A", edge="top", a=project(0, WIDTH / 2), b=project(LENGTH, WIDTH / 2))
+    base = dict(length=LENGTH, width=WIDTH, a=project(0, WIDTH / 2), b=project(LENGTH, WIDTH / 2))
     if corners:
         base["corners"] = [project(0, -WIDTH / 2), project(LENGTH, -WIDTH / 2)]
     films = [dict(id=f"m{i}", name=n, c=project(s, 0), e=(project(s - 3, 0), project(s + 3, 0))) for i, (n, s) in enumerate(TRUE.items())]
@@ -53,7 +53,7 @@ def worst(found):
 def test_a_turned_photo_gives_the_millimetres_along_the_bar():
     for turn in (0, 17, 90, 180, 203):
         found = solve(marked(camera_of(turn=turn)))
-        assert worst(found) < 0.01 and found["mode"] == "line" and abs(found["rows"][0]["t"] + 6) < 0.01 and found["a_left"] is True
+        assert worst(found) < 0.01 and found["mode"] == "line" and abs(found["rows"][0]["t"] + 6) < 0.01 and found["body_right"] is True
         assert found["rows"][0]["width"] == pytest.approx(6, abs=0.01) and found["rows"][1]["pitch"] == pytest.approx(8, abs=0.01)
 
 
@@ -70,7 +70,7 @@ def test_the_other_corners_are_found_whatever_the_order_and_the_way_the_photo_is
         project = camera_of(angle=15, turn=turn)
         shuffled = marked(project, corners=True)
         shuffled.corners.reverse()
-        assert worst(solve(shuffled)) < 0.01 and solve(shuffled)["a_left"] is True
+        assert worst(solve(shuffled)) < 0.01 and solve(shuffled)["body_right"] is True
 
 
 def test_across_the_bar_is_positive_to_the_left_of_the_way_from_a_to_b_and_a_mirror_image_flips_it():
@@ -79,12 +79,12 @@ def test_across_the_bar_is_positive_to_the_left_of_the_way_from_a_to_b_and_a_mir
     up.samples[0].c = project(14, 4)
     assert solve(up)["rows"][0]["t"] == pytest.approx(-2, abs=0.01)  # 2 mm below the top edge
     up.mirrored = True
-    assert solve(up)["rows"][0]["t"] == pytest.approx(2, abs=0.01) and solve(up)["a_left"] is False
+    assert solve(up)["rows"][0]["t"] == pytest.approx(2, abs=0.01) and solve(up)["body_right"] is False
 
 
 def test_bad_marks_are_refused_in_words():
     project = camera_of()
-    with pytest.raises(ValueError, match="both of the other corners"):
+    with pytest.raises(ValueError, match="needs the width"):
         solve(marked(project, corners=True, width=None))
     two = marked(project)
     two.b = two.a
@@ -102,10 +102,9 @@ def test_overlap_outside_and_names_are_noticed():
     marks.samples[1].e = (project(TRUE["Film 2"] - 7, 0), project(TRUE["Film 2"] + 7, 0))  # 14 wide at a pitch of 8
     marks.samples[2].name = ""
     marks.samples.append(marks.samples[3].model_copy(update=dict(id="x", c=project(LENGTH + 5, 0), e=None)))
-    marks.outboard = None
     words = " ".join(solve(marks)["warnings"])
-    assert "overlap by" in words and "outside the bar" in words and "Used twice" in words and "without a name" in words and "outboard" in words
-    assert solve(marked(project))["inboard"] == "B"
+    assert "overlap by" in words and "outside the bar" in words and "Used twice" in words and "without a name" in words and "other two corners" in words
+    assert "outboard" not in words
 
 
 def stage(x, y, z=5000.0):
@@ -132,14 +131,14 @@ def test_the_clicks_agree_with_the_photo_and_the_tilt_is_said():
     rows = {r["name"]: r for r in found["rows"]}
     assert at(rows["Film 1"]["pose"]) == pytest.approx(at(a) - 14000, abs=40) and (rows["Film 11"]["pose"]["piezo_y"] + 1000 * rows["Film 11"]["pose"]["stage_y"]) == pytest.approx(  # the coarse stage takes what the fine one cannot reach
         a["piezo_y"] - 6000 - 94000 * math.tan(math.radians(0.2)), abs=40)
-    assert found["check"] in {r["id"] for r in found["rows"]}
+    assert len(found["check_ids"]) == 3 and found["checks"] == []
 
 
 def test_length_off_a_little_is_a_note_and_off_by_a_few_percent_is_refused():
     marks = marked(camera_of())
     a, b = bar_on_stage(length=LENGTH + 0.9)
     found = plan(marks, a, b, CAMERA, LIMITS)
-    assert found["ok"] and any("off by +0.9 mm" in n for n in found["notes"])
+    assert found["ok"] and any("+0.9 mm from the length you gave" in n for n in found["notes"])
     assert at(found["rows"][-1]["pose"]) == pytest.approx(at(a) - 94 / 100 * 100900, abs=2)  # the samples are spread over what was measured
     a, b = bar_on_stage(length=LENGTH * 1.06)
     found = plan(marks, a, b, CAMERA, LIMITS)
@@ -151,24 +150,86 @@ def test_a_steep_bar_is_refused_for_its_tilt():
     assert not found["ok"] and "tilted by 4.0°" in found["problems"][0]
 
 
-def test_swapped_ends_are_caught_by_the_photo_and_by_the_last_time_and_the_check_sample_tells_them_apart():
+def test_the_order_of_the_clicks_and_the_old_edge_and_outboard_answers_change_nothing():
     marks = marked(camera_of())
     a, b = bar_on_stage()
-    earlier = dict(a=a, b=b)
-    found = plan(marks, b, a, CAMERA, LIMITS)
-    assert not found["ok"] and "A is on the left" in found["problems"][0] and "swapped" in found["problems"][0]
-    marks.edge = None  # without the photo's word the last time still tells
-    assert plan(marks, b, a, CAMERA, LIMITS)["ok"]
-    found = plan(marks, b, a, CAMERA, LIMITS, earlier=earlier)
-    assert not found["ok"] and "swapped" in found["problems"][0]
-    marks.edge = "bottom"  # the corners were on the bottom edge: the same clicks are then right the other way round
-    assert "A is on the right" in plan(marks, a, b, CAMERA, LIMITS)["problems"][0]
-    marks.edge = "top"
-    assert plan(marks, a, b, CAMERA, LIMITS, earlier=earlier)["ok"]
-    here = plan(marks, a, b, CAMERA, LIMITS)
-    pick = next(r for r in here["rows"] if r["id"] == here["check"])
-    mirror = LENGTH - pick["s"]
-    assert min(abs(mirror - r["s"]) for r in here["rows"] if r is not pick) > 1.5  # swapped, it would be beside no sample
+    one, two = plan(marks, a, b, CAMERA, LIMITS), plan(marks, b, a, CAMERA, LIMITS)
+    assert one["ok"] and [r["pose"] for r in one["rows"]] == [r["pose"] for r in two["rows"]] and two["left"] == one["left"]
+    old = Marks.model_validate(dict(marks.model_dump(mode="json"), edge="bottom", outboard="B"))  # kept by an older version: nothing reads them
+    assert [r["pose"] for r in plan(old, a, b, CAMERA, LIMITS)["rows"]] == [r["pose"] for r in one["rows"]] and "edge" not in old.model_dump()
+
+
+def test_the_bar_turned_half_a_round_is_decided_by_looking_and_flip_puts_every_film_at_the_other_end():
+    marks = marked(camera_of())
+    a, b = bar_on_stage()
+    straight, turned = plan(marks, a, b, CAMERA, LIMITS), plan(marks, a, b, CAMERA, LIMITS, flip=True)
+    by = lambda found: {r["name"]: at(r["pose"]) for r in found["rows"]}  # noqa: E731
+    assert by(straight)["Film 1"] == pytest.approx(at(a) - 14000, abs=40) and by(turned)["Film 1"] == pytest.approx(at(a) - 86000, abs=40)
+    far = straight["check_ids"]
+    names = {r["id"]: r["name"] for r in straight["rows"]}
+    assert [names[i] for i in far][0] == "Film 1" and [names[i] for i in far][-1] == "Film 11" and len(far) == 3
+    # the person finds Film 10 (86 mm from A) where the first film was meant to be, 14 mm from the left end: the opposite order, and flipping explains it
+    said = plan(marks, a, b, CAMERA, LIMITS, looked=[dict(id=far[0], answer="other", name="Film 10")])
+    assert not said["ok"] and said["suggest_flip"] and "opposite order" in said["problems"][0]
+    now = plan(marks, a, b, CAMERA, LIMITS, flip=True)
+    first = {r["name"]: r for r in now["rows"]}["Film 10"]["pose"]
+    assert at(first) == pytest.approx(at(a) - 14000, abs=40)  # Film 10 is where it was looked at
+    # a film that is not on the photo's list of places is another bar
+    other = plan(marks, a, b, CAMERA, LIMITS, looked=[dict(id=far[0], answer="other", name="")])
+    assert not other["suggest_flip"] and "another bar" in other["problems"][0]
+    # the two ends are told apart across the bar too: turned, the bar's top edge in the camera is the photo's other edge, so the width is needed
+    marks.width = None
+    assert "width" in plan(marks, a, b, CAMERA, LIMITS, flip=True)["problems"][0] and plan(marks, a, b, CAMERA, LIMITS)["ok"]
+
+
+def test_three_looks_say_the_error_found_improve_the_fit_and_name_the_likely_cause():
+    marks = marked(camera_of())
+    a, b = bar_on_stage()
+    base = plan(marks, a, b, CAMERA, LIMITS)
+    far, rows = base["check_ids"], {r["id"]: r for r in base["rows"]}
+
+    def look(errors):
+        """Clicks where the films really are: the planned place plus an error in µm for each of the three."""
+        return [dict(id=i, answer="click", pose=dict(rows[i]["base"], piezo_x=rows[i]["base"]["piezo_x"] + e[0], piezo_y=rows[i]["base"]["piezo_y"] + e[1])) for i, e in zip(far, errors)]
+    good = plan(marks, a, b, CAMERA, LIMITS, looked=look([(100, 0), (-200, 50), (100, 0)]))
+    assert good["summary"] == "The 3 films were 0.1, 0.2 and 0.1 mm off" and good["checked"] == 3 and good["ok"]
+    assert good["accuracy"]["likely"] < 0.3 and "looking at 3 films" in good["accuracy"]["text"]
+    # a common shift: every place moves by it, and the cause says so
+    shifted = plan(marks, a, b, CAMERA, LIMITS, looked=look([(600, 0)] * 3))
+    assert "differently" in shifted["cause"] and shifted["fitted"]
+    assert at(shifted["rows"][0]["pose"]) == pytest.approx(at(base["rows"][0]["pose"]) + 600, abs=1) and at(shifted["rows"][-1]["pose"]) == pytest.approx(at(base["rows"][-1]["pose"]) + 600, abs=1)
+    # a drift along the bar (a wrong length): the fit follows it, the places at both ends and in the middle end within 0.05 mm
+    drift = plan(marks, a, b, CAMERA, LIMITS, looked=look([(0, 0), (-1000 * 0.5 * 0.9, 0), (-1000, 0)]))
+    assert "grows along the bar" in drift["cause"]
+    assert abs(at(drift["rows"][-1]["pose"]) - (at(base["rows"][-1]["pose"]) - 1000 * rows_f(base, -1))) < 60
+    # an error that bends in the middle is a slanted photo
+    bend = plan(marks, a, b, CAMERA, LIMITS, looked=look([(0, 0), (-900, 0), (0, 0)]))
+    assert "slanted" in bend["cause"] and "other two corners" in bend["cause"]
+    # several millimetres, a film's width: another bar
+    wrong = plan(marks, a, b, CAMERA, LIMITS, looked=look([(4000, 0), (-3500, 0), (5000, 0)]))
+    assert "another bar" in wrong["cause"]
+
+
+def rows_f(found, i):
+    return found["rows"][i]["f"]
+
+
+def test_the_figure_for_samples_says_what_it_is_good_for_and_asks_for_a_look_at_small_ones():
+    big, small = marked(camera_of()), marked(camera_of())
+    small.samples[0].e = (camera_of()(TRUE["Film 1"] - 0.6, 0), camera_of()(TRUE["Film 1"] + 0.6, 0))  # 1.2 mm wide
+    a, b = bar_on_stage()
+    assert "scan across" not in plan(big, a, b, CAMERA, LIMITS)["accuracy"]["text"]
+    text = plan(small, a, b, CAMERA, LIMITS)["accuracy"]["text"]
+    assert "1.2 mm wide" in text and "scan across" in text and "about 0.4 mm" in text and "not looked at" in text
+    assert "up to 1.5 mm" in text and "up to 1.5 mm" not in plan(marked(camera_of(), corners=True), a, b, CAMERA, LIMITS)["accuracy"]["text"]
+
+
+def test_one_more_corner_says_whether_the_photo_is_slanted_before_it_is_used():
+    slanted, straight = marked(camera_of(angle=30)), marked(camera_of())
+    for marks in (slanted, straight):
+        marks.corners = [camera_of(angle=30 if marks is slanted else 0)(0, -WIDTH / 2)]
+    assert any("looks slanted" in w for w in solve(slanted)["warnings"]) and not any("slanted" in w for w in solve(straight)["warnings"])
+    assert solve(straight)["mode"] == "line"
 
 
 def test_the_across_offset_follows_the_camera_and_the_bars_direction():
@@ -195,20 +256,22 @@ def test_a_long_bar_is_divided_between_the_stages_and_every_place_is_inside_the_
     assert not tight["rows"][0]["ok"] and "beyond the limit" in tight["rows"][0]["why"] and tight["rows"][5]["ok"]
 
 
-def test_near_goes_where_the_bar_was_before_or_only_the_way_that_fits():
+def test_near_goes_where_the_bar_was_before_or_by_the_length_the_way_that_fits():
     marks = marked(camera_of())
     a, b = bar_on_stage()
-    assert near("A", marks, CAMERA, LIMITS)["pose"] is None
-    assert near("A", marks, CAMERA, LIMITS, found=dict(a=a, b=b))["pose"]["piezo_x"] == a["piezo_x"]
-    one_way = near("B", marks, CAMERA, LIMITS, a_pose=a)
-    assert (one_way["pose"]["stage_x"], one_way["pose"]["piezo_x"]) == (-50.0, -4000.0) and "to the right" in one_way["why"]  # the coarse stage to its limit, the fine one the rest
-    marks.edge = None
-    either = near("B", marks, CAMERA, dict(LIMITS, piezo_x=(-65000., 65000.)), a_pose=stage(0.0, 0.0))
-    assert {c["side"] for c in either["candidates"]} == {"left", "right"} and either["pose"] is None
+    assert near("first", marks, CAMERA, LIMITS)["pose"] is None
+    found = dict(l=a, r=b, flip=False)
+    assert near("first", marks, CAMERA, LIMITS, found=found)["pose"]["piezo_x"] == a["piezo_x"]
+    assert near("other", marks, CAMERA, LIMITS, first=a, found=found)["pose"]["stage_x"] == b["stage_x"]  # from the left end to the right one
+    assert near("other", marks, CAMERA, LIMITS, first=b, found=found)["pose"]["stage_x"] == a["stage_x"]  # and from the right one to the left
+    one_way = near("other", marks, CAMERA, LIMITS, first=a)
+    assert (one_way["pose"]["stage_x"], one_way["pose"]["piezo_x"]) == (-50.0, -4000.0) and "100 mm to the right" in one_way["why"]  # the coarse stage to its limit, the fine one the rest
+    either = near("other", marks, CAMERA, dict(LIMITS, piezo_x=(-65000., 65000.)), first=stage(0.0, 0.0))
+    assert {c["side"] for c in either["candidates"]} == {"left", "right"} and either["pose"] is None and "left or to the right" in either["why"]
     with pytest.raises(Refused, match="reach"):
-        near("B", marks, CAMERA, dict(LIMITS, stage_x=(-1., 1.), piezo_x=(-1000., 1000.)), a_pose=dict(a, stage_x=0.0, piezo_x=0.0))
-    with pytest.raises(Refused, match="Click corner A"):
-        near("B", marks, CAMERA, LIMITS)
+        near("other", marks, CAMERA, dict(LIMITS, stage_x=(-1., 1.), piezo_x=(-1000., 1000.)), first=dict(a, stage_x=0.0, piezo_x=0.0))
+    with pytest.raises(Refused, match="first corner"):
+        near("other", marks, CAMERA, LIMITS)
 
 
 def photo(size=(800, 600), kind="JPEG"):
@@ -228,12 +291,16 @@ def test_photos_are_kept_for_a_bar_and_refused_in_words(client):  # noqa: F811
             store.put_image("bar3", refused)
     with pytest.raises(Refused, match="Choose a photo"):
         store.put_marks("bar3", Marks())
-    store.put_marks("bar1", Marks(length=100, kind="Long bar", width=12))
+    store.put_marks("bar1", Marks(length=100, kind="Long bar", width=12, names=["Film 1", "Film 2"], absent=["Film 2"], a=(10, 10), b=(300, 12)))
     assert store.info("bar1")["marks"]["length"] == 100 and store.kinds() == [dict(name="Long bar", length=100.0, width=12.0)]
+    store.put_found("bar1", dict(piezo_x=1.0, piezo_y=2.0), dict(piezo_x=-99999.0, piezo_y=2.0), True)
+    setup = dict(kind="Long bar", length=100.0, width=12.0, names=["Film 1", "Film 2"], absent=["Film 2"])
     store.put_image("bar1", photo())
-    assert store.info("bar1")["marks"] is None  # other pixels: the old marks are not about this picture
+    assert store.info("bar1")["marks"] == setup  # other pixels: the marks are not about this picture; the bar's own facts stay
     store.remove("bar1")
-    assert not store.info("bar1")["has"] and store.client.get(bar_photo.PREFIX + "index") == b'["bar2"]'
+    info = store.info("bar1")
+    assert not info["has"] and info["marks"] == setup and info["found"]["flip"] is True  # kind, size, names and the corners found at the camera stay
+    assert store.client.get(bar_photo.PREFIX + "index") == b'["bar2"]'
     for n in range(bar_photo.MOST_PHOTOS):
         try:
             store.put_image(f"x{n}", photo((10, 10)))
@@ -309,14 +376,31 @@ def test_the_service_refuses_nonsense_with_the_reason_and_fills_nothing(monkeypa
     project = camera_of()
     marks = marked(project).model_dump(mode="json")
     run(dict(op="marks", holder_id=hid, marks=marks))
+    with pytest.raises(ValueError, match="length of the bar can be at most 2000 mm"):  # words, not the validator's
+        run(dict(op="marks", holder_id=hid, marks=dict(marks, length=20000)))
+    with pytest.raises(ValueError, match="width of the bar must be more than 0 mm"):
+        run(dict(op="solve", marks=dict(marks, width=-1)))
     cam = dict(matrix=CAMERA.matrix, huber_matrix=CAMERA.huber_matrix)
     a, b = bar_on_stage()
-    shown = run(dict(op="plan", holder_id=hid, a_pose=a, b_pose=b, camera=cam))
-    assert shown["ok"] and not book.catalogue["samples"]  # looking changes nothing
+    shown = run(dict(op="plan", holder_id=hid, p_pose=a, q_pose=b, camera=cam))
+    assert shown["ok"] and not book.catalogue["samples"] and shown["renews"] == [] and shown["leftover"] == []  # looking changes nothing
     with pytest.raises(Refused, match="mm apart"):
-        run(dict(op="fill", holder_id=hid, a_pose=a, b_pose=bar_on_stage(length=LENGTH * 1.1)[1], camera=cam))
+        run(dict(op="fill", holder_id=hid, p_pose=a, q_pose=bar_on_stage(length=LENGTH * 1.1)[1], camera=cam))
     assert not book.catalogue["samples"]
-    reply = run(dict(op="fill", holder_id=hid, a_pose=a, b_pose=b, camera=cam))
-    assert reply["added"] == 10 and len(book.catalogue["samples"]) == 10 and Photos.info(service.photo_book, hid)["found"]["a"]["piezo_x"] == a["piezo_x"]
-    assert run(dict(op="near", holder_id=hid, end="A", camera=cam))["pose"]["piezo_x"] == a["piezo_x"]
+    reply = run(dict(op="fill", holder_id=hid, p_pose=a, q_pose=b, camera=cam))
+    assert reply["added"] == 10 and len(book.catalogue["samples"]) == 10 and reply["leftover"] == [] and "not looked at" in reply["accuracy"]
+    found = Photos.info(service.photo_book, hid)["found"]
+    assert found["l"]["piezo_x"] == a["piezo_x"] and found["flip"] is False
+    assert run(dict(op="near", holder_id=hid, which="first", camera=cam))["pose"]["piezo_x"] == a["piezo_x"]
+    # the same bar again: the places of the earlier fill are said to be renewed; one that this photo does not have is left over
+    marks["samples"] = marks["samples"][1:]
+    run(dict(op="marks", holder_id=hid, marks=marks))
+    again = run(dict(op="plan", holder_id=hid, p_pose=a, q_pose=b, camera=cam))
+    assert len(again["renews"]) == 9 and again["leftover"] == ["Film 1"]
+    reply = run(dict(op="fill", holder_id=hid, p_pose=a, q_pose=b, camera=cam))
+    assert reply["leftover"] == ["Film 1"]
+    old = next(s for s in book.catalogue["samples"] if s["name"] == "Film 1")
+    book.edit(dict(op="unplace", samples=[dict(sample_id=old["id"], updated=old["updated"])]), "pass-1")
+    old = next(s for s in book.catalogue["samples"] if s["name"] == "Film 1")
+    assert old["nominal"]["frame"] != "lab" and "from_photo" not in old["md"] and "to_confirm" not in old["md"]
     assert homography([[0, 0], [1, 0], [1, 1], [0, 1]], [[0, 0], [2, 0], [2, 2], [0, 2]]).shape == (3, 3)

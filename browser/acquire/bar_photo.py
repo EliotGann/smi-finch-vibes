@@ -39,15 +39,17 @@ class Mark(Spec):
 
 
 class Marks(Spec):
+    model_config = ConfigDict(extra="ignore")  # older marks carried an edge and an outboard end; nothing reads them any more
     length: Annotated[float, Field(gt=0, le=2000, allow_inf_nan=False)] | None = None
     width: Annotated[float, Field(gt=0, le=500, allow_inf_nan=False)] | None = None
     kind: Annotated[str, StringConstraints(strip_whitespace=True, max_length=64)] = ""
-    outboard: Literal["A", "B", "?"] | None = None
-    edge: Literal["top", "bottom"] | None = None  # which long edge of the mounted bar the corners A and B are on
     mirrored: bool = False
-    a: Point | None = None  # the corner of end A on that edge
+    a: Point | None = None  # a corner of the bar, and b the corner at its other end on the same long edge; which edge or end does not matter
     b: Point | None = None
     corners: list[Point] = Field([], max_length=2)  # the other corner at each end, to straighten a photo taken at an angle
+    names: list[Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)]] = Field([], max_length=400)  # the list of names, in the order of the bar
+    absent: list[Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)]] = Field([], max_length=400)  # names with no film on this bar
+    names_ok: bool = False  # somebody compared the names with the writing on the photo
     samples: list[Mark] = Field([], max_length=400)
 
 
@@ -55,6 +57,23 @@ class Camera(Spec):
     """The calibration of the camera as the page has it: pixels for a step of the stage."""
     matrix: tuple[tuple[Number, Number], tuple[Number, Number]]
     huber_matrix: tuple[tuple[Number, Number], tuple[Number, Number]] | None = None
+
+
+def plain(exc):
+    """The first thing wrong in a set of marks, in words for the person who made them."""
+    first = exc.errors()[0]
+    field = str(first["loc"][-1] if first["loc"] else "")
+    what = dict(length="The length of the bar", width="The width of the bar", kind="The kind of bar").get(field, "A value in the marks")
+    limit = (first.get("ctx") or {}).get("le") or (first.get("ctx") or {}).get("lt")
+    if first["type"] in ("less_than_equal", "less_than") and limit:
+        return f"{what} can be at most {limit:g} mm" if field in ("length", "width") else f"{what} is too large"
+    if first["type"] in ("greater_than", "greater_than_equal"):
+        return f"{what} must be more than 0" + (" mm" if field in ("length", "width") else "")
+    if first["type"] == "string_too_long":
+        return f"{what} is too long"
+    if first["type"].startswith("too_long"):
+        return "There are too many marks or names"
+    return f"{what} cannot be used: {first['msg'].lower()}"
 
 
 def decimals(value, digits=3):
@@ -102,9 +121,14 @@ class Frame:
         d = numpy.array(marks.b) - marks.a
         self.a_px, self.b_px, self.angle, self.scale = tuple(marks.a), tuple(marks.b), math.degrees(math.atan2(d[1], d[0])), self.length / math.hypot(*d)
         self.e1, self.e2, self.side = d / math.hypot(*d), numpy.array([d[1], -d[0]]) / math.hypot(*d), None
-        if marks.corners:
-            if len(marks.corners) != 2 or not marks.width:
-                raise ValueError("Straightening needs both of the other corners and the width of the bar")
+        self.aspect = None
+        if len(marks.corners) == 1 and marks.width:  # one more corner shows whether the photo is slanted, but does not straighten it
+            near_a = math.dist(marks.corners[0], marks.a) < math.dist(marks.corners[0], marks.b)
+            across = math.dist(marks.corners[0], marks.a if near_a else marks.b) * self.scale
+            self.aspect = across / marks.width
+        elif len(marks.corners) == 2:
+            if not marks.width:
+                raise ValueError("Straightening needs the width of the bar")
             a2, b2 = sorted(marks.corners, key=lambda c: math.dist(c, marks.a) - math.dist(c, marks.b))
             sides = [left_of(marks.a, marks.b, c) for c in (a2, b2)]
             if sides[0] * sides[1] <= 0:
@@ -148,16 +172,15 @@ def solve(marks):
         warnings.append(f"{len(rows) - len(names)} without a name")
     if frame.skew and frame.skew > 1.03:
         warnings.append(f"The photo was taken at an angle: one end looks {100 * (frame.skew - 1):.0f}% shorter than the other. The corners straighten that, for a flat bar")
-    if marks.outboard is None:
-        warnings.append("Which end is outboard when the bar is mounted?")
-    if marks.edge is None:
-        warnings.append("Are the two corners on the top edge or the bottom edge of the mounted bar?")
+    if frame.aspect and abs(frame.aspect - 1) > 0.04:
+        warnings.append(f"The width of the bar looks {100 * abs(frame.aspect - 1):.0f}% {'smaller' if frame.aspect < 1 else 'larger'} than its length says: the photo looks slanted, or the width is wrong. Click the other two corners")
+    elif marks.a and marks.b and not marks.corners and rows:
+        warnings.append("If the photo was not taken straight from above, add the other two corners")
     across = frame.side and frame.side * frame.flip or (sum(r["t"] for r in rows) / len(rows) if rows else 0)
     right = across < -0.5 if abs(across) > 0.5 else None  # the body of the bar is on the right of the way from A to B
-    a_left = None if right is None or marks.edge is None else (marks.edge == "top") == right  # so A is on the left in a camera that looks at the bar
     rows = [{k: decimals(v, 3) if isinstance(v, float) else v for k, v in r.items()} for r in rows]
     return dict(rows=rows, warnings=warnings, length=marks.length, mode=frame.mode, skew=decimals(frame.skew), px_per_mm=decimals(1 / frame.scale),
-                angle=decimals(frame.angle, 1), inboard={"A": "B", "B": "A"}.get(marks.outboard), a_left=a_left, a=[decimals(v, 1) for v in frame.a_px], b=[decimals(v, 1) for v in frame.b_px])
+                angle=decimals(frame.angle, 1), body_right=right, aspect=decimals(frame.aspect), a=[decimals(v, 1) for v in frame.a_px], b=[decimals(v, 1) for v in frame.b_px])
 
 
 # -- the camera
@@ -197,101 +220,200 @@ def reach(pose, axis, delta, limits, ratio, first):
     return False
 
 
-def near(end, marks, camera, limits, a_pose=None, found=None):
-    """The stage positions that bring an end into the camera picture: the last time the bar was found, or end A and the length.
-    When nothing says which way end B lies, `candidates` has every way that fits the limits."""
+def corner_order(p, q, camera, ratio):
+    """The two clicked corners as (left, right) as the camera picture shows them."""
+    d = numpy.array([total(q, "x", ratio) - total(p, "x", ratio), total(q, "y", ratio) - total(p, "y", ratio)])
+    return (p, q) if (-numpy.array(camera.matrix) @ d)[0] >= 0 else (q, p)
+
+
+def near(which, marks, camera, limits, first=None, found=None):
+    """The stage positions that bring one end of the bar into the camera picture. `first` is where the left end of the last find was; `other`
+    goes from the corner already clicked to the other end, the way the last find went or, without one, by the length of the bar. When nothing
+    says which way the other end lies, `candidates` has every way that fits the limits."""
     ratio = ratios(camera)
-    if end == "A":
+    if which == "first":
         if not found:
-            return dict(pose=None, why="Finch has not found this bar before. Bring corner A into the camera picture with the arrows, then click it")
-        return dict(pose=known(found["a"]), why="Where corner A was last time")
-    a = known(a_pose)
-    if not all(finite(a.get(f"piezo_{k}")) for k in "xy"):
-        raise Refused("Click corner A first")
+            return dict(pose=None, why="Finch has not found this bar before. Bring one end of the bar into the camera picture with the arrows, then click its top corner")
+        return dict(pose=known(found["l"]), why="Where the left end was last time")
+    p = known(first)
+    if not all(finite(p.get(f"piezo_{k}")) for k in "xy"):
+        raise Refused("Click the first corner first")
     if found:
-        step = {k: found["b"][k] - found["a"][k] for k in AXES if finite(found["a"].get(k)) and finite(found["b"].get(k)) and k in a}
-        return dict(pose={**a, **{k: a[k] + v for k, v in step.items()}}, why="Where corner B was last time, from corner A")
-    candidates, a_left = [], solve(marks)["a_left"]
+        here = numpy.array([total(p, "x", ratio), total(p, "y", ratio)])
+        l, r = (numpy.array([total(found[k], "x", ratio), total(found[k], "y", ratio)]) for k in "lr")
+        a, b = (found["l"], found["r"]) if math.dist(here, l) <= math.dist(here, r) else (found["r"], found["l"])
+        step = {k: b[k] - a[k] for k in AXES if finite(a.get(k)) and finite(b.get(k)) and k in p}
+        return dict(pose={**p, **{k: p[k] + v for k, v in step.items()}}, why="The other end, where it was last time")
+    candidates = []
     for sign in (1, -1):
-        pose, go = dict(a), sign * marks.length * 1000
-        side = "right" if -camera.matrix[0][0] * go > 0 else "left"
-        if a_left is not None and side != ("right" if a_left else "left"):
-            continue  # the photo says which side of A the other corner is on in the picture
-        if reach(pose, "x", go, limits, ratios(camera), "stage" if abs(go) > BIG_STEP else "piezo"):
-            candidates.append(dict(pose=pose, side=side))
+        pose, go = dict(p), sign * marks.length * 1000
+        if reach(pose, "x", go, limits, ratio, "stage" if abs(go) > BIG_STEP else "piezo"):
+            candidates.append(dict(pose=pose, side="right" if -camera.matrix[0][0] * go > 0 else "left"))
     if not candidates:
-        raise Refused("The stages cannot reach so far from corner A. Check the length of the bar, or bring corner B into the picture yourself")
+        raise Refused("The stages cannot reach so far from this corner. Check the length of the bar, or bring the other end into the picture yourself")
     if len(candidates) == 1:
-        return dict(pose=candidates[0]["pose"], why=f"B is to the {candidates[0]['side']} of A in the picture")
-    return dict(pose=None, candidates=candidates, why="Corner B is to the left or to the right of corner A in the picture. Which?")
+        return dict(pose=candidates[0]["pose"], why=f"The other end is {marks.length:g} mm to the {candidates[0]['side']} of this corner, the length you gave")
+    return dict(pose=None, candidates=candidates, why=f"The other end is {marks.length:g} mm away, the length you gave. To the left or to the right of this corner in the picture?")
 
 
-def plan(marks, a_pose, b_pose, camera, limits, shift=None, earlier=None, looked=None):
-    """Positions for every named sample from the two clicks, and how well the clicks agree with the photo.
-    `problems` stop the fill, `notes` say how good it is; a row that no stage can reach says why.
-    `looked` is {id, pose}: where somebody clicked the middle of that sample when the stage was at its place; the answer says by how much it was off."""
+def spread_of(rows, key="s"):
+    values = sorted(r[key] for r in rows)
+    gaps = sorted(b - a for a, b in zip(values, values[1:]))
+    return gaps[len(gaps) // 2] if gaps else None
+
+
+def far_apart(rows):
+    """The first, the middle and the last sample along the bar, whose places say most about the whole bar."""
+    good = sorted((r for r in rows if r["ok"]), key=lambda r: r["s"])
+    if len(good) < 3:
+        return [r["id"] for r in good]
+    middle = min(good[1:-1], key=lambda r: abs(r["s"] - (good[0]["s"] + good[-1]["s"]) / 2))
+    return [good[0]["id"], middle["id"], good[-1]["id"]]
+
+
+def judge(rows, looked, ratio, length, camera):
+    """What the looks at some samples say. Each `looked` is {id, answer: yes|click|other, pose, name}: under the mark, clicked where it is (pose), or another
+    film is there (name, or none). Returns the errors found in mm, the fit to apply (µm as functions of the place along the bar), and in words the likely cause."""
+    by = {r["id"]: r for r in rows}
+    seen, offsets, other, pitch = [], [], [], spread_of(rows)
+    for item in looked or []:
+        r = by.get(item.get("id"))
+        if not r:
+            continue
+        if item.get("answer") == "click" and item.get("pose"):
+            there = known(item["pose"])
+            dx, dy = (total(there, k, ratio) - total(r["base"], k, ratio) for k in "xy")
+            offsets.append((r["f"], dx, dy, r["name"]))
+            seen.append(dict(id=r["id"], name=r["name"], answer="click", dx=decimals(dx / 1000, 2), dy=decimals(dy / 1000, 2), off=decimals(math.hypot(dx, dy) / 1000, 2)))
+        elif item.get("answer") == "other":
+            true = by.get(next((x["id"] for x in rows if x["name"] == item.get("name")), None))
+            other.append((r, true))
+            seen.append(dict(id=r["id"], name=r["name"], answer="other", under=item.get("name") or None))
+        else:
+            seen.append(dict(id=r["id"], name=r["name"], answer="yes"))
+    out = dict(seen=seen, fit=None, cause="", suggest_flip=False, summary="", error=None)
+    if other:
+        mirror = [true is not None and abs(true["s"] - (length - r["s"])) <= 0.4 * (pitch or length) for r, true in other]
+        if all(mirror):
+            out.update(suggest_flip=True, cause="The films stand in the opposite order from the photo: the bar is probably turned the other way round")
+        else:
+            out.update(cause="A film that is not the one in the photo is under the mark: probably another bar, or the length is wrong")
+        out["summary"] = "Another film is under the mark"
+        return out
+    if offsets:
+        f, dx, dy = (numpy.array([o[i] for o in offsets]) for i in (0, 1, 2))
+        degree = 1 if len(offsets) > 1 and numpy.ptp(f) > 0.2 else 0
+        fit = [numpy.polyfit(f, v, degree) if degree else [float(v.mean())] for v in (dx, dy)]
+        out["fit"] = [[float(c) for c in cs] for cs in fit]
+        off = numpy.hypot(dx, dy) / 1000
+        out["error"] = float(off.max())
+        out["summary"] = (f"The {len(off)} films were " + ", ".join(f"{v:.1f}" for v in off[:-1]) + f" and {off[-1]:.1f} mm off") if len(off) > 1 else f"The film was {off[0]:.1f} mm off"
+        step = pitch or 8.0
+        if off.max() > 0.6 * step:
+            out["cause"] = "Several millimetres off, about as far as the films are apart: probably another bar than the photo's, or a wrong length"
+        elif len(offsets) >= 3:
+            order = numpy.argsort(f)
+            bend = abs(dx[order][1] - (dx[order][0] + dx[order][-1]) / 2) / 1000
+            slope = abs(dx[order][-1] - dx[order][0]) / 1000
+            if bend > 0.4 and bend > 0.5 * slope:
+                out["cause"] = "The error bends in the middle: the photo is probably slanted. Click the other two corners, or take the photo straight from above"
+            elif slope > 0.4:
+                out["cause"] = "The error grows along the bar: the length of the bar, or the scale of the photo, is a little off. The places are corrected by what was found"
+            elif off.max() > 0.3:
+                out["cause"] = "The bar sits a little differently from the corners. The places are moved by what was found"
+        elif off.max() > 0.3:
+            out["cause"] = "The places are moved by what was found. Look at two more films far from this one to see whether it is a shift or a drift"
+    return out
+
+
+def accuracy(marks, solved, verdict, checked):
+    """One sentence with a number for what the fill can be trusted to, and what to do for small samples."""
+    if verdict["error"] is not None and checked >= 2:
+        likely = max(0.15, 0.6 * verdict["error"] + 0.1)
+        basis = f"after looking at {checked} films"
+    elif checked:
+        likely, basis = 0.3, "from the clicks and one look"
+    else:
+        likely = 0.3 if marks.corners else 0.4
+        basis = "not looked at" + ("" if marks.corners else "; up to 1.5 mm if the photo was taken at an angle")
+    widths = [r["width"] for r in solved["rows"] if r.get("width")]
+    small = min(widths) if widths else None
+    text = f"Expect the places to be good to about {likely:.1f} mm ({basis})."
+    if small is not None and small < 2.0 or small is None and not widths:
+        text += (f" The smallest sample is {small:.1f} mm wide: look at each small one, or scan across it." if small is not None
+                 else " Samples smaller than about 2 mm need a look at each one, or a short scan across it.")
+    elif small is not None and likely > small / 3:
+        text += f" The smallest sample is {small:.1f} mm wide: look at it first."
+    return dict(likely=decimals(likely, 2), text=text)
+
+
+def plan(marks, p_pose, q_pose, camera, limits, flip=False, looked=None, earlier=None):
+    """Positions for every named sample from the clicks at the two ends of the bar, and how well the clicks agree with the photo.
+    The camera sees the bar the right way up, so the corners clicked are the upper ones, and the left of the two is the left end. The photo only
+    knows the corners A and B and the samples: `flip` says that the left end of the bar in the camera is B, as the photo names it, and the bar is
+    turned half a round against the photo. `problems` stop the fill, `notes` say how good it is; a row that no stage can reach says why."""
     solved, problems, notes = solve(marks), [], []
-    a, b, ratio, length = known(a_pose), known(b_pose), ratios(camera), marks.length
-    if not all(finite(p.get(f"piezo_{k}")) for p in (a, b) for k in "xy"):
+    p, q, ratio, length = known(p_pose), known(q_pose), ratios(camera), marks.length
+    if not all(finite(x.get(f"piezo_{k}")) for x in (p, q) for k in "xy"):
         raise Refused("Click both corners on the camera picture first")
+    a, b = corner_order(p, q, camera, ratio)
     d = numpy.array([total(b, "x", ratio) - total(a, "x", ratio), total(b, "y", ratio) - total(a, "y", ratio)])
     measured = math.hypot(*d) / 1000
     if measured < 1:
-        raise Refused("The two clicks are at the same place. Click corner A, move to corner B, and click that")
+        raise Refused("The two clicks are at the same place. Click one end of the bar, move to the other end, and click that")
     u = d / math.hypot(*d)
     tilt = math.degrees(math.atan2(d[1], d[0]))
     tilt -= 180 * round(tilt / 180)
     diff = measured - length
     agree = dict(length=decimals(measured, 2), typed=length, difference=decimals(diff, 2), percent=decimals(100 * diff / length, 2), tilt=decimals(tilt, 2))
     if abs(diff) > LENGTH_REFUSE * length:
-        problems.append(f"The ends are {measured:.1f} mm apart on the stage, but the bar is {length:g} mm long ({100 * diff / length:+.1f}%). "
-                        "Was the wrong bar or the wrong corner clicked, or is the length wrong?")
+        problems.append(f"The two ends are {measured:.1f} mm apart on the stage, but the length you gave is {length:g} mm ({100 * diff / length:+.1f}%). "
+                        "Another bar, a wrong corner, or a wrong length?")
     elif abs(diff) > max(0.5, LENGTH_CHECK * length):
-        notes.append(f"The length is off by {diff:+.1f} mm. The samples are spread over the length that was measured")
+        notes.append(f"The two ends are {diff:+.1f} mm from the length you gave. The samples are spread over the length that was measured")
     if abs(tilt) > TILT_REFUSE:
         problems.append(f"The bar is tilted by {tilt:.1f}°, more than {TILT_REFUSE:g}°. Probably a spot other than the corner was clicked")
     elif abs(tilt) > TILT_CHECK:
         notes.append(f"The bar sits tilted by {tilt:.1f}°. The samples are placed along that line")
     if earlier:
-        was_a, was_b = (numpy.array([total(known(earlier[k]), "x", ratio), total(known(earlier[k]), "y", ratio)]) for k in "ab")
+        was = numpy.array([total(known(earlier["l"]), "x", ratio), total(known(earlier["l"]), "y", ratio)])
         here = numpy.array([total(a, "x", ratio), total(a, "y", ratio)])
-        if math.dist(here, was_b) < math.dist(here, was_a) and math.dist(here, was_a) > 5000:
-            problems.append("The corners look swapped: this corner A is where corner B was found last time")
-        elif math.dist(here, was_a) > 3000:
-            notes.append(f"Corner A is {math.dist(here, was_a) / 1000:.1f} mm from where it was found last time")
-    seen_left = -numpy.array(camera.matrix) @ d
-    if solved["a_left"] is not None and abs(seen_left[0]) > abs(seen_left[1]) and (seen_left[0] > 0) != solved["a_left"]:
-        problems.append(f"The photo says that A is on the {'left' if solved['a_left'] else 'right'} in the camera picture, but the clicks put it on the {'right' if solved['a_left'] else 'left'}. "
-                        "The corners are swapped, or the bar is upside down, or they are not on the edge that the photo says")
-    across = handedness(camera) * numpy.array([u[1], -u[0]])
+        if math.dist(here, was) > 3000:
+            notes.append(f"The left end is {math.dist(here, was) / 1000:.1f} mm from where it was last time")
+    up = handedness(camera) * numpy.array([u[1], -u[0]])
+    right, width = solved["body_right"], marks.width
     rows = []
     for r in solved["rows"]:
         if not r["name"]:
             continue
-        f = r["s"] / length
+        f = (length - r["s"] if flip else r["s"]) / length
+        top = right is not None and (right != flip)  # the corners of the photo are on the upper edge of the bar in the camera
+        deep = abs(r["t"]) if top else (width - abs(r["t"]) if width else None)
+        if deep is None:
+            continue
         pose = {k: a[k] + (f * (b[k] - a[k]) if k in b else 0) for k in a}
-        ok = (reach(pose, "x", r["t"] * 1000 * across[0], limits, ratio, "piezo") and reach(pose, "y", r["t"] * 1000 * across[1], limits, ratio, "piezo")
-              and (not shift or reach(pose, "x", shift[0], limits, ratio, "piezo") and reach(pose, "y", shift[1], limits, ratio, "piezo")))
+        ok = reach(pose, "x", -deep * 1000 * up[0], limits, ratio, "piezo") and reach(pose, "y", -deep * 1000 * up[1], limits, ratio, "piezo")
+        rows.append(dict(id=r["id"], name=r["name"], s=r["s"], t=r["t"], width=r["width"], f=f, base={k: round(v, 3) for k, v in pose.items()}, reached=ok, deep=deep))
+    if solved["rows"] and not rows and right is not None:
+        problems.append("The width of the bar is needed to place the samples across it: give it next to the length")
+    verdict = judge(rows, looked, ratio, length, camera)
+    for r in rows:
+        pose = dict(r["base"])
+        ok = r.pop("reached")
+        if verdict["fit"]:
+            fx, fy = verdict["fit"]
+            ok = ok and reach(pose, "x", float(numpy.polyval(fx, r["f"])), limits, ratio, "piezo") and reach(pose, "y", float(numpy.polyval(fy, r["f"])), limits, ratio, "piezo")
         pose = {k: round(v, 3) for k, v in pose.items()}
         why = beyond(pose, list(pose), limits) or ("" if ok else "No stage can go so far across the bar")
-        rows.append(dict(id=r["id"], name=r["name"], s=r["s"], t=r["t"], width=r["width"], pose=pose, ok=not why, why=why))
-    seen = None
-    if looked and (row := next((r for r in rows if r["id"] == looked["id"]), None)):
-        there = known(looked["pose"])
-        dx, dy = (total(there, k, ratio) - total(row["pose"], k, ratio) for k in "xy")
-        seen = dict(name=row["name"], dx=decimals(dx, 1), dy=decimals(dy, 1), shift=[decimals(dx + (shift or (0, 0))[0], 1), decimals(dy + (shift or (0, 0))[1], 1)])
-    return dict(rows=rows, ok=not problems and bool(rows), problems=problems, notes=notes, agree=agree, check=middle(rows, length), shift=shift, looked=seen,
-                limits_known=all(k in limits for k in ("piezo_x", "piezo_y")), warnings=solved["warnings"])
-
-
-def middle(rows, length):
-    """The sample to look at: from the middle half, the one whose mirror image along the bar is farthest from any sample, so that swapped ends show."""
-    good = [r for r in rows if r["ok"]]
-    pool = [r for r in good if 0.25 * length <= r["s"] <= 0.75 * length] or good
-    if not pool:
-        return None
-    gap = lambda r: min((abs(length - r["s"] - o["s"]) for o in good if o is not r), default=0.0)  # noqa: E731
-    return max(pool, key=lambda r: (round(gap(r), 1), -abs(r["s"] - length / 2)))["id"]
+        r.update(pose=pose, ok=not why, why=why)
+    checked = sum(1 for x in verdict["seen"] if x["answer"] in ("yes", "click"))
+    if any(x["answer"] == "other" for x in verdict["seen"]):
+        problems.append(verdict["cause"] + ". Not filled in")
+    elif verdict["cause"]:
+        notes.append(verdict["cause"])
+    return dict(rows=rows, ok=not problems and bool(rows), problems=problems, notes=notes, agree=agree, check_ids=far_apart(rows), checks=verdict["seen"], summary=verdict["summary"],
+                cause=verdict["cause"], suggest_flip=verdict["suggest_flip"], flip=flip, checked=checked, fitted=bool(verdict["fit"]), accuracy=accuracy(marks, solved, verdict, checked),
+                left=a, right=b, limits_known=all(k in limits for k in ("piezo_x", "piezo_y")), warnings=solved["warnings"])
 
 
 # -- the store
@@ -351,8 +473,13 @@ class Photos:
         self.client.set(self.key(holder, "image"), raw)
         meta = dict(size=list(image.size), bytes=len(raw), mime=Image.MIME[image.format], at=time.time())
         self.write(self.key(holder, "meta"), meta)
-        self.client.delete(self.key(holder, "marks"))
+        self.write(self.key(holder, "marks"), self.setup(holder))  # the marks were made on another picture; what is about the bar stays
         return meta
+
+    def setup(self, holder):
+        """What is about the bar and not about one photo of it: its kind and size, the names, the names that have no film."""
+        old = self.read(self.key(holder, "marks")) or {}
+        return {k: old[k] for k in ("kind", "length", "width", "names", "absent") if k in old}
 
     def put_marks(self, holder, marks):
         if self.client.get(self.key(holder, "meta")) is None:
@@ -366,9 +493,13 @@ class Photos:
         return self.read(PREFIX + "kinds") or []
 
     def remove(self, holder):
-        for part in ("image", "meta", "marks", "found"):
+        """The photo and the marks made on it go; the kind, size and names of the bar, and where its corners were found at the camera, stay."""
+        keep = self.setup(holder)
+        for part in ("image", "meta", "marks"):
             self.client.delete(self.key(holder, part))
+        if keep:
+            self.write(self.key(holder, "marks"), keep)
         self.write(PREFIX + "index", [h for h in self.read(PREFIX + "index") or [] if h != holder])
 
-    def put_found(self, holder, a, b):
-        self.write(self.key(holder, "found"), dict(a=known(a), b=known(b), at=time.time()))
+    def put_found(self, holder, left, right, flip):
+        self.write(self.key(holder, "found"), dict(l=known(left), r=known(right), flip=bool(flip), at=time.time()))
