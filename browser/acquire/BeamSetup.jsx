@@ -42,9 +42,10 @@ export default function BeamSetup({ state, staff }) {
   const [status] = usePoll('beamline-status', 2000), [data] = usePoll('setup-state', 2000);
   const setup = data?.published && { ...data.published, beamstop: beamstopNow(data.published.beamstop) }, places = data?.places || [];
   const [tab, setTab] = usePersisted('smi.setup.tab', 'camera');
-  const [open, setOpen] = usePersisted('smi.setup.open', {}), [exposure, setExposure] = usePersisted('smi.setup.exposure', '1');
+  // At most one step is open, and none when the page is opened. Only a click opens one.
+  const [open, setOpen] = useState(null), [exposure, setExposure] = usePersisted('smi.setup.exposure', '1');
   const [log, setLog] = usePersisted('smi.setup.log', true), [scale, setScale] = usePersisted('smi.setup.scale', 'Viridis'), [limits, setLimits] = useState(null);
-  const [tool, setTool] = useState('direct'), [proposal, setProposal] = useState(null), [ticks, setTicks] = useState(null), [current, setCurrent] = usePersisted('smi.setup.current', 3);
+  const [tool, setTool] = useState('direct'), [proposal, setProposal] = useState(null), [ticks, setTicks] = useState(null), [current, setCurrent] = usePersisted('smi.setup.current', 1);
   const [pending, setPending] = useState(''), [receipt, setReceipt] = useState(null), [notes, setNotes] = useState({}), [answers, setAnswers] = useState({});
   const top = useRef(null), page = useRef(null);
   useEffect(() => setTicks(null), [data]);
@@ -60,9 +61,7 @@ export default function BeamSetup({ state, staff }) {
       const n = Number(sessionStorage.getItem('smi.setup.focus'));
       if (!n) return;
       sessionStorage.removeItem('smi.setup.focus');
-      setOpen((old) => ({ ...old, [n]: true }));
-      setCurrent(n);
-      setTimeout(() => [...document.querySelectorAll('details.setup-step')].find((d) => d.querySelector('summary b')?.textContent === String(n))?.scrollIntoView({ block: 'nearest' }), 400);
+      show(n, true);
     };
     focus();
     window.addEventListener('smi:setup-focus', focus);
@@ -78,21 +77,27 @@ export default function BeamSetup({ state, staff }) {
   const ready = Boolean(state?.connected && state?.idle && !pending && !BUSY.includes(command?.state));
   const offers = (...names) => names.every((n) => plans.includes(n));
   const commandStep = command && (receipt?.sent_at === command.sent_at ? receipt.step : stepOf(command));
-  function show(n) {
+  function show(n, opened) {
     setCurrent(n);
+    setOpen(opened && EXPANDS.has(n) ? n : null);
     if (STEP_TAB[n]) setTab(STEP_TAB[n]);
-    setTimeout(() => document.querySelector(`[data-step="${n}"]`)?.scrollIntoView({ block: 'nearest' }), 80);
+    setTimeout(() => { // only the list scrolls, never the page, and only as far as needed
+      const step = document.querySelector(`[data-step="${n}"]`), list = step?.closest('.setup-right');
+      if (!list) return;
+      const s = step.getBoundingClientRect(), l = list.getBoundingClientRect(), head = list.querySelector('.setup-head')?.offsetHeight || 0;
+      if (s.top < l.top + head) list.scrollTop -= l.top + head - s.top;
+      else if (s.bottom > l.bottom) list.scrollTop += Math.min(s.bottom - l.bottom, s.top - l.top - head);
+    }, 60);
   }
   const c = {
     status, setup, state, places, tab, ready, exposure, setExposure, answers, offers, lacking: (...names) => names.filter((n) => caps && !plans.includes(n)),
     can: (plan) => ready && plans.includes(plan), offersMove: (device) => plans.includes('mv') && Boolean(caps?.setpoints?.includes(device)),
     busyWhy: state?.connected ? (!ready ? (state.idle_blocker ? `Wait: ${state.idle_blocker.charAt(0).toLowerCase()}${state.idle_blocker.slice(1)}. The buttons that move something are off.` : 'Wait: the last command is not finished. The buttons that move something are off.') : '') : 'The queue server is not connected: the buttons are off.',
-    done: ticks ?? data?.steps ?? {}, current, isOpen: (n) => open[n] ?? n === current,
-    toggle: (n, on) => { setOpen((old) => (Boolean(old[n]) === on && n in old ? old : { ...old, [n]: on })); if (on) show(n); },
-    select: (n) => show(n),
-    next(n) { c.act('tick', { action: 'step', n, done: true }); setOpen((old) => ({ ...old, [n]: false, ...(n < 15 ? { [n + 1]: EXPANDS.has(n + 1) } : {}) })); show(Math.min(n + 1, 15)); },
+    done: ticks ?? data?.steps ?? {}, current, isOpen: (n) => open === n,
+    select: (n) => show(n, open !== n),
+    next(n) { c.act('tick', { action: 'step', n, done: true }); show(Math.min(n + 1, 15), n < 15); },
     untick: (n) => c.act('tick', { action: 'step', n, done: false }),
-    startOver() { c.act('tick', { action: 'steps_clear' }); setOpen({}); show(1); },
+    startOver() { c.act('tick', { action: 'steps_clear' }); show(1); },
     outcome: (step) => notes[step] || answers[step] || (commandStep === step && command ? (BUSY.includes(command.state) ? { text: 'Working…' }
       : command.state === 'finished' && command.outcome === 'completed' ? { text: `Done, ${new Date(command.sent_at * 1000).toLocaleTimeString()}.` }
         : { text: `Did not work: ${command.message || command.outcome || command.state}`, bad: true }) : null),

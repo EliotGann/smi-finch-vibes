@@ -1407,7 +1407,7 @@ button.urgent { background: #b3261e; border-color: #b3261e; color: white; animat
 .setup-accept { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; flex-basis: 100%; padding: .4rem; background: #eaf6e0; border-left: .35rem solid #7cb342; }
 .setup-empty { padding: 2rem 0; }
 
-.setup-right { min-width: 0; position: sticky; top: calc(var(--bars) + 4.8rem); max-height: calc(100dvh - var(--bars) - 5.8rem); overflow: auto; }
+.setup-right { min-width: 0; position: sticky; top: calc(var(--bars) + 4.8rem); height: calc(100dvh - var(--bars) - 5.8rem); overflow-y: scroll; }
 .setup-steps { display: grid; gap: .25rem; }
 .setup-step { border-left: .3rem solid #c0c0c0; background: #f7f9fa; padding: .1rem .5rem; margin: 0; }
 .setup-step[open] { border-color: #105c78; background: #eef4f7; }
@@ -1511,3 +1511,5 @@ button.urgent { background: #b3261e; border-color: #b3261e; color: white; animat
 .setup-dark { color: #5b5f62; font-weight: 600; }
 .setup-head { position: sticky; top: 0; z-index: 2; background: white; padding-bottom: .2rem; }
 .setup-head > p { margin-bottom: 0; }
+.setup-busy { min-height: 2.4rem; } /* its text comes and goes while something runs */
+.setup-next { flex: none; white-space: nowrap; }

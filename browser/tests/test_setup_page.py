@@ -110,16 +110,21 @@ def test_beam_setup_page(monkeypatch, tmp_path, firefox):  # noqa: F811
         # The checklist: a chevron on what opens, none on the lines of Phoebus, one current step, Next ticks and moves on.
         assert js("return [document.querySelectorAll('.setup-step.phoebus .chevron').length, document.querySelectorAll('details.setup-step > summary .chevron').length]") == [0, 11]
         current = lambda: js("return [...document.querySelectorAll('.setup-step.current')].map(e => e.dataset.step)")
-        assert current() == ["3"]
-        press("Next step")
-        until(lambda: current() == ["4"] and js("return document.querySelectorAll('.setup-tick.done').length") == 1)
-        assert js("return document.querySelector('.setup-step[data-step=\"4\"]').classList.contains('phoebus')")  # a one-line step is current too
-        press("Next step")
-        press("Next step")
-        until(lambda: current() == ["6"] and js("return document.querySelector('details.setup-step[data-step=\"6\"]').open"))
-        assert not js("return document.querySelector('details.setup-step[data-step=\"3\"]').open")  # the one before is folded
+        opened = lambda: js("return [...document.querySelectorAll('details.setup-step[open]')].map(e => e.dataset.step)")
+        assert current() == ["1"] and opened() == []  # everything is folded at first
+        time.sleep(1)  # the page settles once below the bars
+        place = js("return scrollY")
+        for n in range(2, 7):  # one-line steps are current too; at most one step is open
+            press("Next step")
+            until(lambda: current() == [str(n)] and opened() == ([str(n)] if n in (3, 6) else []))
+        until(lambda: js("return document.querySelectorAll('.setup-tick.done').length") == 5)
+        for n, now in ((9, ["9"]), (11, ["11"]), (11, []), (3, ["3"])):  # a click opens a step and folds the others, a second one folds it
+            js(f"document.querySelector('details.setup-step[data-step=\"{n}\"] > summary').click()")
+            until(lambda: opened() == now and current() == [str(n)])
+        time.sleep(0.3)
+        assert js("return scrollY") == place  # only the list scrolls
         js("document.querySelector('.setup-tick[aria-label=\"Step 3 done\"]').click()")  # a tick can be taken away
-        until(lambda: js("return document.querySelectorAll('.setup-tick.done').length") == 2)
+        until(lambda: js("return document.querySelectorAll('.setup-tick.done').length") == 4)
         press("Start over")
         until(lambda: js("return document.querySelectorAll('.setup-tick.done').length") == 0 and shows("0 of 15 steps done"))
 
@@ -127,7 +132,7 @@ def test_beam_setup_page(monkeypatch, tmp_path, firefox):  # noqa: F811
         selected = lambda: js("return document.querySelector('[role=tab][aria-selected=true]').textContent")
         open_step("YAG screen into the camera centre")
         until(lambda: selected() == "On-axis camera" and current() == ["7"])
-        top = lambda: js("const r = document.querySelector('.camera-setup .zoom-view').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]")
+        top = lambda: js("const r = document.querySelector('.camera-setup .zoom-view')?.getBoundingClientRect(); return !r ? [0, 0, 0, 0] : [r.left, r.top, r.width, r.height]")
         until(lambda: top()[2] > 100)
         time.sleep(1)  # the page scrolls to the step, then it is still
         before = top()
@@ -141,7 +146,7 @@ def test_beam_setup_page(monkeypatch, tmp_path, firefox):  # noqa: F811
         until(lambda: selected() == "SAXS" and current() == ["10"])
         open_step("Centre the SAXS beamstop")
         until(lambda: current() == ["11"])
-        js("document.querySelector('details.setup-step[data-step=\"10\"]').open = true")
+        js("const d = document.querySelector('details.setup-step[data-step=\"10\"]'); if (!d.open) d.querySelector('summary').click()")
 
         until(lambda: shows("There is no beam now. With the photon shutter closed you can try everything; such pictures are not used for anything."))
         until(lambda: shows("Taken without beam: only a try-out."))  # the record has no `dark` key, which counts as dark
@@ -150,7 +155,7 @@ def test_beam_setup_page(monkeypatch, tmp_path, firefox):  # noqa: F811
         press("SAXS picture")
         until(lambda: len(beamline.sent) > sent)
         assert (beamline.sent[-1]["name"], beamline.sent[-1]["args"]) == ("setup_shot", ["saxs", 1.0])
-        until(lambda: shows("The worker does not offer setup_scan_beamstop yet") or js("document.querySelector('details.setup-step[data-step=\"11\"]').open = true; return false"))
+        until(lambda: shows("The worker does not offer setup_scan_beamstop yet") or js("const d = document.querySelector('details.setup-step[data-step=\"11\"]'); if (!d.open) d.querySelector('summary').click(); return false"))
         open_step("Snapshot and Olog")
         press("Save a beam position snapshot")
         until(lambda: beamline.posted and beamline.posted[-1] == "snapshot_save")
@@ -174,6 +179,7 @@ def test_beam_setup_page(monkeypatch, tmp_path, firefox):  # noqa: F811
         published.update(beam=True, beamstop=dict(kind="rod", state="rod_removed", x=4.5, y=0, saved_x=3.2), unreachable=["attenuator foil 1-2"])
         store.data[PUBLISHED] = json.dumps(published)
         until(lambda: shows("The queue server has no connection to: attenuator foil 1-2. Reload the worker (Queue page, staff)."))
+        open_step("Pictures of SAXS and WAXS")
         until(lambda: shows("Put the beamstop in, attenuators out") and shows("it needs the new profile"))  # this worker has no keep_foils
         assert not shows("Back to measuring")
         beamline.allowed["plans/allowed"]["plans_allowed"]["setup_back"] = {"name": "setup_back", "parameters": [{"name": "keep_foils"}]}

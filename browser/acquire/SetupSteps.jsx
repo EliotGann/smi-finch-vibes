@@ -101,9 +101,9 @@ const Phoebus = ({ c, n, children }) => <div className={`setup-step phoebus ${c.
   <Mark c={c} n={n} /><span>{children}</span>{c.current === n && <Next c={c} n={n} />}</div>;
 
 function Step({ c, n, title, summary, children }) {
-  return <details className={`setup-step ${c.current === n ? 'current' : ''}`} data-step={n} open={c.isOpen(n)} onToggle={(e) => c.toggle(n, e.currentTarget.open)}>
-    <summary><i className="chevron" aria-hidden="true" /><Mark c={c} n={n} /><span className="title">{title}</span><small>{summary[n]}</small></summary>
-    <div className="setup-body">{children}{c.busyWhy && <p className="setup-why">{c.busyWhy}</p>}<div className="setup-row"><Next c={c} n={n} /></div></div></details>;
+  return <details className={`setup-step ${c.current === n ? 'current' : ''}`} data-step={n} open={c.isOpen(n)}>
+    <summary onClick={(e) => { e.preventDefault(); c.select(n); }}><i className="chevron" aria-hidden="true" /><Mark c={c} n={n} /><span className="title">{title}</span><small>{summary[n]}</small></summary>
+    <div className="setup-body">{children}<div className="setup-row"><Next c={c} n={n} /></div></div></details>;
 }
 
 export function Steps({ c }) {
@@ -137,6 +137,7 @@ export function Steps({ c }) {
     <div className="setup-head">
     {setup?.beam === false && <p className="setup-calm" role="status">There is no beam now. With the photon shutter closed you can try everything; such pictures are not used for anything.</p>}
     <p className="setup-progress">{Object.keys(c.done).length} of 15 steps done. <button onClick={c.startOver} disabled={!Object.keys(c.done).length} title="Takes all ticks away, for everybody">Start over</button></p>
+    <p className="setup-why setup-busy" role="status">{c.busyWhy}</p>
     </div>
     <Phoebus c={c} n={1}>Interlocks and front end shutter: by hand, in the hall.</Phoebus>
     <Phoebus c={c} n={2}>Beam monitor 2 (XBPM2) reads {rate(status?.xbpm2)}; the fluorescent screen (FS): Phoebus.</Phoebus>
