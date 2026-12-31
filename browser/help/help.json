@@ -501,6 +501,61 @@
       ]
     },
     {
+      "id": "many-bars",
+      "group": "More kinds of measurement",
+      "title": "100 samples on many bars",
+      "also": [
+        "spread",
+        "excel",
+        "many samples",
+        "hundred",
+        "list without a bar",
+        "loading sheet",
+        "garage",
+        "turned",
+        "other way round",
+        "fell off",
+        "what is done",
+        "morning",
+        "exchanges",
+        "order of the bars",
+        "places"
+      ],
+      "intro": "A long list with no bar, bars that hold as many as fit, and a night of work. Nothing moves until you press Start.",
+      "steps": [
+        {
+          "text": "Import the list: Samples, Import a spreadsheet…. It needs only a name for each sample. A heading that says its unit, such as X [mm] or Pos X (µm), is understood and converted. A bar name that exists already asks you: add to it, or make a new bar. Names that are in the list already are updated, or added again as name (2)."
+        },
+        {
+          "text": "After the import, Spread over bars… opens by itself (or press it on Samples). Enter the distance from one sample to the next. It says at once how many fit on one bar, how many bars that makes and how many the exchanger holds. Say where the first sample of each bar is: where the stage is now, a position you know, or not placed yet."
+        },
+        {
+          "text": "Order: as in the list, by name or by a column, or the chosen ones first, so that the samples that matter most are on the first bars. Under Axis, direction, samples per bar, blank, names you can keep a slot for a blank or reference on each bar, change the names, or set how many go on a bar."
+        },
+        {
+          "text": "Make the bars. The first eight go into the places of the exchanger. Press Loading sheet… to print one table for each bar, slot by slot, to take into the lab, or Save as CSV. Slot 1 is at the marked end of the bar."
+        },
+        {
+          "text": "Put the bars in the garage. On Sample exchanger, Several bars into places… has a list to tick, place by place. Finch cannot see which bar is in a place, only whether something is there: read the name on the bar when you put it in."
+        },
+        {
+          "text": "A bar that went in the other way round: open it on Samples and press This bar is the other way round…. The names stay with their films and the positions change ends. A film that fell off: press fell off beside it. Its slot stays empty, nothing is renumbered, and it is not measured. back puts it on again."
+        },
+        {
+          "text": "If positions were worked out and nobody looked at them, tick Stop at the first sample of each bar in Experiment. The queue then stops at each new bar, and you see on the camera whether it is the right one before you press Start."
+        },
+        {
+          "text": "Experiment, Measure samples (or Measure the N samples… on Samples). Check the plan: it says how many exchanges there are, three minutes each, the alignment and the exposure, and when it ends at the earliest. Order of the bars puts bars, or the first N samples, first and says how many more exchanges that costs."
+        },
+        {
+          "text": "On the Queue page, Bars waiting moves a whole bar to the front with Next. What runs now or is done stays where it is."
+        },
+        {
+          "text": "The next morning, or at a hand-over: Samples, What is done… shows every sample as done, failed, stopped, waiting or never planned. Only what is still to do hides the rest. Add what is missing to the queue… chooses those samples and opens the plan with the settings you used last. Nothing is added before you press Add."
+        }
+      ]
+    },
+    {
       "id": "sample-exchanger",
       "group": "More kinds of measurement",
       "title": "The sample exchanger: changing the bar",
