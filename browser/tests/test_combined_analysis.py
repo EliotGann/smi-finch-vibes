@@ -106,3 +106,15 @@ def test_one_value_of_each_axis_through_the_real_reduction(monkeypatch):
     assert sci.merged_text(sci.merged_frames(reduce(incident_angle="all"))) == "6 of 6 images: Incidence angle averaged"
     with pytest.raises(ValueError, match="No image has incidence angle 0.25"):
         reduce(incident_angle=0.25)
+
+
+def test_a_grazing_result_read_back_from_the_cache_says_what_it_holds(tmp_path, monkeypatch):
+    from reduction_backend import SmiTiledBackend
+
+    monkeypatch.setenv("SMI_BROWSER_CACHE_DIR", str(tmp_path))
+    merged = dict(images=2, of=6, chosen={"incident_angle": 0.2})
+    result = replace(synthetic_result("film", geometry="grazing", progress=lambda *a: None), merged_frames=merged)
+    sci.cache_result("film", result, dict(geometry="grazing"))
+    restored, params = SmiTiledBackend().restore("film")
+    assert sci.merged_text(sci.merged_frames(restored, params)) == "2 of 6 images: Incidence angle 0.2°"
+    assert SmiTiledBackend().products(restored, None, params)["merged"] == "2 of 6 images: Incidence angle 0.2°"
