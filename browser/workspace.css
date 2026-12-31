@@ -1460,3 +1460,4 @@ button.urgent { background: #b3261e; border-color: #b3261e; color: white; animat
 .setup-centre input { width: 5rem; }
 .setup-centre input { width: 6.2rem; padding-right: 0; }
 .setup-save th[scope=row] { white-space: nowrap; }
+.setup-steps table th, .setup-steps table td { overflow-wrap: normal; word-break: normal; }
