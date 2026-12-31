@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { HolderOptions, putOnStage } from './Bookmarks';
+import BarPhoto from './BarPhoto';
 import ImportSamples from './ImportSamples';
 import { useData } from '../ui';
 import Realign from './Realign';
@@ -70,7 +71,7 @@ export default function Samples({ bookmarks, request, enabled, measure, camera }
   const { samples = [], holders = [], mounted, proposal, edit } = bookmarks;
   const [everyone, setEveryone] = useState(false), [show, setShow] = useState(ALL), [filter, setFilter] = useState('');
   const [picked, setPicked] = useState(() => new Set()), [limit, setLimit] = useState(STEP);
-  const [importing, setImporting] = useState(false), [editing, setEditing] = useState(null), [open, setOpen] = useState(null);
+  const [importing, setImporting] = useState(false), [photo, setPhoto] = useState(false), [editing, setEditing] = useState(null), [open, setOpen] = useState(null);
   const [newName, setNewName] = useState(''), [newHolder, setNewHolder] = useState('');
   const [notice, setNotice] = useState(''), [problem, setProblem] = useState('');
   const anchor = useRef(null);
@@ -124,7 +125,8 @@ export default function Samples({ bookmarks, request, enabled, measure, camera }
   const hiddenCount = samples.length - own.length;
   return <div className="samples-page">
     <fieldset className="samples-tools" disabled={!enabled}>
-      <button aria-expanded={importing} onClick={() => setImporting(!importing)}>Import a spreadsheet…</button>
+      <button aria-expanded={importing} onClick={() => { setImporting(!importing); setPhoto(false); }}>Import a spreadsheet…</button>
+      <button aria-expanded={photo} title="Click the samples on a photo of a bar, before it is loaded. At the beamline two clicks turn that into positions." onClick={() => { setPhoto(!photo); setImporting(false); }}>Samples from a photo…</button>
       <form onSubmit={(e) => {
         e.preventDefault();
         act(async () => {
@@ -137,9 +139,10 @@ export default function Samples({ bookmarks, request, enabled, measure, camera }
     </fieldset>
     {importing && <ImportSamples request={request} edit={edit} proposal={proposal} holders={bookmarks.holders} mounted={bookmarks.mounted} close={() => setImporting(false)}
       done={(message, others) => { if (others) setEveryone(true); setImporting(false); setNotice(message); setShow(ALL); }} />}
+    {photo && <BarPhoto request={request} bookmarks={bookmarks} enabled={enabled} close={() => setPhoto(false)} />}
     {(problem || bookmarks.error) && <p role="alert">{problem || bookmarks.error}</p>}
     <output role="status">{notice}</output>
-    {enabled && !importing && <NextStep {...{ bookmarks, measure, camera, act }} holders={ownHolders} />}
+    {enabled && !importing && !photo && <NextStep {...{ bookmarks, measure, camera, act }} holders={ownHolders} />}
     <div className="samples-columns">
       <section aria-label="All samples">
         <div className="actions">
