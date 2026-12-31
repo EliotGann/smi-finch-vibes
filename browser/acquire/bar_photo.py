@@ -226,9 +226,10 @@ def near(end, marks, camera, limits, a_pose=None, found=None):
     return dict(pose=None, candidates=candidates, why="Corner B is to the left or to the right of corner A in the picture. Which?")
 
 
-def plan(marks, a_pose, b_pose, camera, limits, shift=None, earlier=None):
+def plan(marks, a_pose, b_pose, camera, limits, shift=None, earlier=None, looked=None):
     """Positions for every named sample from the two clicks, and how well the clicks agree with the photo.
-    `problems` stop the fill, `notes` say how good it is; a row that no stage can reach says why."""
+    `problems` stop the fill, `notes` say how good it is; a row that no stage can reach says why.
+    `looked` is {id, pose}: where somebody clicked the middle of that sample when the stage was at its place; the answer says by how much it was off."""
     solved, problems, notes = solve(marks), [], []
     a, b, ratio, length = known(a_pose), known(b_pose), ratios(camera), marks.length
     if not all(finite(p.get(f"piezo_{k}")) for p in (a, b) for k in "xy"):
@@ -274,7 +275,12 @@ def plan(marks, a_pose, b_pose, camera, limits, shift=None, earlier=None):
         pose = {k: round(v, 3) for k, v in pose.items()}
         why = beyond(pose, list(pose), limits) or ("" if ok else "No stage can go so far across the bar")
         rows.append(dict(id=r["id"], name=r["name"], s=r["s"], t=r["t"], width=r["width"], pose=pose, ok=not why, why=why))
-    return dict(rows=rows, ok=not problems and bool(rows), problems=problems, notes=notes, agree=agree, check=middle(rows, length), shift=shift,
+    seen = None
+    if looked and (row := next((r for r in rows if r["id"] == looked["id"]), None)):
+        there = known(looked["pose"])
+        dx, dy = (total(there, k, ratio) - total(row["pose"], k, ratio) for k in "xy")
+        seen = dict(name=row["name"], dx=decimals(dx, 1), dy=decimals(dy, 1), shift=[decimals(dx + (shift or (0, 0))[0], 1), decimals(dy + (shift or (0, 0))[1], 1)])
+    return dict(rows=rows, ok=not problems and bool(rows), problems=problems, notes=notes, agree=agree, check=middle(rows, length), shift=shift, looked=seen,
                 limits_known=all(k in limits for k in ("piezo_x", "piezo_y")), warnings=solved["warnings"])
 
 

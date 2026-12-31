@@ -953,7 +953,7 @@ class Acquisition:
             raise ValueError("Unknown action")
         shift = body.get("shift")
         shift = shift and [float(shift[0]), float(shift[1])]
-        found = bar_photo.plan(marks, body["a_pose"], body["b_pose"], camera, limits, shift, info["found"])
+        found = bar_photo.plan(marks, body["a_pose"], body["b_pose"], camera, limits, shift, info["found"], body.get("looked"))
         if op == "plan":
             return found
         if not found["ok"]:
@@ -961,7 +961,9 @@ class Acquisition:
         rows = [dict(name=r["name"], pose=r["pose"]) for r in found["rows"] if r["ok"]]
         if not rows:
             raise Refused("None of the places can be reached by the stages")
-        reply = await asyncio.to_thread(self.samples().edit, dict(op="photo_fill", holder_id=holder, rows=rows, overwrite=body.get("overwrite") is True), await self.proposal())
+        proposal = await self.proposal()
+        reply = await asyncio.to_thread(self.samples().edit, dict(op="photo_fill", holder_id=holder, rows=rows, overwrite=body.get("overwrite") is True), proposal)
+        reply["catalogue"] = dict(reply["catalogue"], proposal=proposal)
         await asyncio.to_thread(photos.put_found, holder, body["a_pose"], body["b_pose"])
         try:
             reply["followed"] = await self.follow_samples()
