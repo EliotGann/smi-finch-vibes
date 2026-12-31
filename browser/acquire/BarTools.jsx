@@ -17,10 +17,13 @@ function useRun() {
 }
 
 // Positions that nobody has seen, from a list or worked out: the stage goes through them one by one.
-export function CheckPositions({ list, edit, request, why, place }) {
-  const [at, setAt] = useState(null), [busy, notice, , run] = useRun();
+export function CheckPositions({ list, holder, edit, request, why, going, place, measure }) {
+  const [at, setAt] = useState(null), [finished, setFinished] = useState(false), [busy, notice, , run] = useRun();
   const open = list.filter((s) => hasPosition(s) && s.md.to_confirm), now = open.find((s) => s.id === at) || null, next = open.find((s) => s.id !== at);
-  if (!open.length) return null;
+  if (!open.length) {
+    return finished ? <div className="check-positions" role="status"><span>All {list.filter(hasPosition).length} positions on {holder} are confirmed.</span>
+      <button className="primary" onClick={() => measure(list.filter(hasPosition))}>Measure them…</button><button onClick={() => setFinished(false)}>Close</button></div> : null;
+  }
   const go = async (s) => {
     await request('bookmark', undefined, 'POST', { op: 'goto', holder_id: s.holder_id, ...version(s) });
     setAt(s.id);
@@ -28,12 +31,21 @@ export function CheckPositions({ list, edit, request, why, place }) {
   const right = () => run(async () => {
     await edit({ op: 'confirm', samples: [version(now)] });
     if (next) await go(next);
-    else setAt(null);
+    else {
+      setAt(null);
+      setFinished(true);
+    }
+  });
+  const rest = () => window.confirm(`Confirm the other ${open.length} without looking? Do this only when the ones you saw were all right.`) && run(async () => {
+    await edit({ op: 'confirm', samples: open.map(version) });
+    setAt(null);
+    setFinished(true);
   });
   return <div className="check-positions" role="group" aria-label="Check positions">
     {now ? <>
-      <span>Is <b>{now.name}</b> in the beam? ({open.length} left)</span>
+      <span>{going ? <>Going to <b>{now.name}</b>…</> : <>Is <b>{now.name}</b> in the beam?</>} ({open.length} left)</span>
       <button className="primary" disabled={busy || Boolean(why)} title={why} onClick={right}>{next ? 'Yes, go to the next' : 'Yes, that was the last'}</button>
+      {open.length > 2 && <button disabled={busy} onClick={rest}>Yes to all the rest…</button>}
       <button disabled={busy} title="Then click its right place in the picture" onClick={() => place(now.id)}>No, place it again</button>
       <button onClick={() => setAt(null)}>Stop</button>
     </> : <>

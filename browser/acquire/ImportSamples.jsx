@@ -33,7 +33,7 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
   const [check, setCheck] = useState(null), [problem, setProblem] = useState(''), [busy, setBusy] = useState(false);
   const [skip, setSkip] = useState([]), [bar, setBar] = useState(''), [there, setThere] = useState(false);
   const spec = table && { op: 'import', headers: table.headers, rows: table.rows, roles, skip, holder: bar };
-  const waiting = Object.keys(likely).length;
+  const waiting = Object.keys(likely).length, homeless = !table || roles.holder === undefined || table.rows.some((r) => r[roles.name] != null && r[roles.holder] == null);
   const roleOf = (map, i) => Object.keys(map).find((role) => map[role] === i);
   const without = (map, i, role) => Object.fromEntries(Object.entries(map).filter(([r, n]) => n !== i && r !== role));
   function give(i, role) {
@@ -100,6 +100,7 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
         }} /></label>
       <button onClick={close}>Close</button>
     </div>
+    {!table && <small>One row for each sample, with headings. Useful ones: name, bar, x, y, z (µm, fine stage), hexa x (mm, coarse stage), exposure, length, points, notes. All others are kept with the data.</small>}
     {problem && <p role="alert">{problem}</p>}
     {table && <>
       <div className="actions">
@@ -115,7 +116,7 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
       {waiting > 0 && <p className="likely-note">Answer the {waiting === 1 ? 'yellow column' : `${waiting} yellow columns`} to continue.
         {waiting > 1 && <button onClick={() => { setRoles({ ...roles, ...likely }); setLikely({}); }}>Yes to all {waiting}</button>}</p>}
       {!waiting && roles.name === undefined && <p>Choose sample_name under the column with the sample names.</p>}
-      {!waiting && roles.name !== undefined && <div className="actions import-bar">
+      {!waiting && roles.name !== undefined && homeless && <div className="actions import-bar">
         <label>{roles.holder === undefined ? 'These samples are on the bar or holder' : 'Samples without a holder in the list go on'} <input list="import-holders" value={bar} maxLength={128} placeholder="Such as: Bar 1" onChange={(e) => setBar(e.target.value)} /></label>
         <datalist id="import-holders">{holders.map((h) => <option key={h.id} value={h.name} />)}</datalist>
         {bar.trim() && holders.find((h) => h.id === mounted)?.name !== bar.trim() && <label className="check"><input type="checkbox" checked={there} onChange={(e) => setThere(e.target.checked)} /> It is on the stage now</label>}

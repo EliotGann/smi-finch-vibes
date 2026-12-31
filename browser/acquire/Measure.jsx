@@ -49,6 +49,15 @@ function Recipes({ settings, set, saved, setSaved }) {
   </div>;
 }
 
+// Most steps are alike, so the first few and the last say it; the rest is one click away.
+function Steps({ steps }) {
+  const [all, setAll] = useState(false), long = steps.length > 9;
+  return <>
+    <ol>{steps.map((s, i) => (all || !long || i < 5 || i > steps.length - 3) && <li key={i} value={i + 1}>{s}</li>)}</ol>
+    {long && <button className="quiet-link" onClick={() => setAll(!all)}>{all ? 'Show fewer steps' : `Show all ${steps.length} steps`}</button>}
+  </>;
+}
+
 // Everyday measurements of listed samples. The server builds and checks the queue items.
 export default function Measure({ state, bookmarks, request }) {
   const { samples = [], marked, setMarked, mounted, holders = [] } = bookmarks;
@@ -120,7 +129,7 @@ export default function Measure({ state, bookmarks, request }) {
         {!onHolder.length && <small>{!stage ? 'First say which bar or holder is on the stage: open Samples, then the bar or holder.' : `No sample on ${stage} has a position yet. Place them on the Camera page.`}</small>}
         {unplaced > 0 && <small role="status" className="stray"><b>{unplaced} of {listed} samples on {stage} have no position</b> and cannot be measured yet. Place them on the Camera page, or import positions.</small>}
         {chosen.some(s => s.md?.to_confirm) && <small role="status">◐ {chosen.filter(s => s.md?.to_confirm).length} positions were worked out and not yet confirmed. Look at them on the camera first, or the scan may miss the film.</small>}
-        {chosen.length > 0 && <ol className="measure-samples">{chosen.map((s, i) => <li key={s.id} className={s.holder_id === mounted ? '' : 'stray'}><button type="button" aria-label={`${s.name} earlier`} title="Measure it earlier" disabled={!i} onClick={() => { const next = [...marked], a = next.findIndex(m => m.id === s.id), b = next.findIndex(m => m.id === chosen[i - 1].id); [next[a], next[b]] = [next[b], next[a]]; setMarked(next); }}>↑</button> {s.name}{s.holder_id !== mounted && ` (on ${s.holder || 'no holder'})`}{fates[s.id] && <small> · {fates[s.id].word}</small>}
+        {chosen.length > 0 && <ol className="measure-samples">{chosen.map((s, i) => <li key={s.id} className={s.holder_id === mounted ? '' : 'stray'}><button type="button" aria-label={`${s.name} earlier`} title="Measure it earlier" disabled={!i} onClick={() => { const next = [...marked], a = next.findIndex(m => m.id === s.id), b = next.findIndex(m => m.id === chosen[i - 1].id); [next[a], next[b]] = [next[b], next[a]]; setMarked(next); }}>↑</button> {s.name}{s.holder_id !== mounted && ` (on ${s.holder || 'no holder'})`}{fates[s.id] && <small className="fate">{fates[s.id].word}</small>}
           <button type="button" aria-label={`Leave out ${s.name}`} onClick={() => setMarked(marked.filter(m => m.id !== s.id))}>×</button></li>)}</ol>}
       </>}
       <label className="choice"><input type="radio" checked={here} onChange={() => setHere(true)} /> Only where the stage is now (nothing moves)</label>
@@ -129,7 +138,7 @@ export default function Measure({ state, bookmarks, request }) {
     <fieldset disabled={busy}>
       <legend>Measurement</legend>
       <Recipes {...{ settings, set, saved, setSaved }} />
-      <label>At each sample <select aria-label="At each sample" value={startOf(on)} onChange={e => set({ on: STARTS[e.target.value][1], ...(e.target.value !== 'image' && q === 'saxs' && STARTS[e.target.value][1].includes('arc') ? { q: 'both' } : {}) })}>
+      <label title="Ticks what usually changes in such an experiment. Tick more below">Start from <select aria-label="At each sample" value={startOf(on)} onChange={e => set({ on: STARTS[e.target.value][1], ...(e.target.value !== 'image' && q === 'saxs' && STARTS[e.target.value][1].includes('arc') ? { q: 'both' } : {}) })}>
         {!startOf(on) && <option value="">A combination, as ticked below</option>}
         {Object.entries(STARTS).map(([k, [text]]) => <option key={k} value={k} disabled={(k === 'temperature' && !heater) || (k === 'incidence' && here)}
           title={k === 'temperature' && !heater ? 'The heating stage (Linkam) is not connected.' : undefined}>{text}{k === 'temperature' && !heater ? ' (heating stage not connected)' : ''}</option>)}</select></label>
@@ -160,13 +169,12 @@ export default function Measure({ state, bookmarks, request }) {
       {problem && <small role="status">{problem}</small>}
     </div>
     {current && !problem && <div className="measure-plan" role="status">
-      <strong>{current.runs} {current.runs === 1 ? 'scan' : 'scans'}, {current.images} {current.images === 1 ? 'image' : 'images'}</strong>
-      {' '}· at least {duration(current.seconds)}, plus moves and readout
+      <strong className={current.seconds > 7200 || current.images > 2000 ? 'large' : ''}>{current.runs} {current.runs === 1 ? 'scan' : 'scans'}, {current.images} {current.images === 1 ? 'image' : 'images'}, at least {duration(current.seconds)}</strong> plus moves and readout
       {current.warnings.map(w => <p key={w} role="alert">{w}</p>)}
       <div className="actions">
-        {canStart && <button className="primary" disabled={busy} onClick={() => send(true, true)}>Add and start now</button>}
+        {canStart && <button className="primary" disabled={busy} onClick={() => send(true, true)}>Add and start now ({duration(current.seconds)})</button>}
         <button className={canStart ? '' : 'primary'} disabled={busy} onClick={() => send(true)}>Add {current.runs === 1 ? 'this scan' : `these ${current.runs} scans`} to the queue</button></div>
-      <ol>{current.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+      <Steps steps={current.steps} />
       {current.notes?.length > 0 && <ul className="notes">{current.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
     </div>}
     <output role="status">{notice}</output>

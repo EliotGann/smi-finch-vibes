@@ -78,6 +78,7 @@ export default function Samples({ bookmarks, request, enabled, measure, camera }
   const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
   const rows = own.filter((s) => (show === ALL || (show === LOOSE ? !s.holder_id : show === NEW ? !scans?.[s.id] : s.holder_id === show)) && words.every((w) => text.get(s.id).includes(w)));
   const chosen = rows.filter((s) => picked.has(s.id));
+  const coarse = new Set(rows.filter(hasPosition).map((s) => poseOf(s).stage_x)).size > 1;
   const columns = useMemo(() => [...new Set(own.flatMap((s) => Object.keys(s.md.columns || {})))].slice(0, 30), [own]);
   const hasProject = rows.some((s) => s.md.project_name), hasNotes = rows.some((s) => s.md.notes);
   const loose = own.filter((s) => !s.holder_id).length;
@@ -171,7 +172,7 @@ export default function Samples({ bookmarks, request, enabled, measure, camera }
           <tbody>{rows.slice(0, limit).map((s, i) => <tr key={s.id} aria-selected={picked.has(s.id)} draggable={enabled && picked.has(s.id)}
             onMouseDown={(e) => e.shiftKey && e.preventDefault()} onClick={(e) => pick(e, s, i)}>
             <td><input type="checkbox" aria-label={`Choose ${s.name}`} checked={picked.has(s.id)} onChange={() => {}} /> <b>{s.name}</b></td>
-            <td>{s.holder || '—'}</td><td title={hasPosition(s) ? 'Fine stage X, Y in µm' : ''}>{hasPosition(s) ? <>{s.md.to_confirm ? 'To be confirmed' : 'Saved'} <small>{poseOf(s).piezo_x.toFixed(0)}, {poseOf(s).piezo_y.toFixed(0)}</small></> : '—'}</td><td>{bookmarks.fates?.[s.id] ? bookmarks.fates[s.id].word : !scans ? '?' : scans[s.id] ? `${scans[s.id]} ${scans[s.id] === 1 ? 'scan' : 'scans'}` : '—'}</td>{hasProject && <td>{s.md.project_name}</td>}{everyone && <td>{s.md.proposal || '—'}</td>}{hasNotes && <td>{s.md.notes}</td>}
+            <td>{s.holder || '—'}</td><td title={hasPosition(s) ? 'Fine stage X, Y in µm, and X of the coarse stage in mm where it differs' : ''}>{hasPosition(s) ? <>{s.md.to_confirm ? 'To be confirmed' : 'Saved'} <small>{poseOf(s).piezo_x.toFixed(0)}, {poseOf(s).piezo_y.toFixed(0)}{coarse && Number.isFinite(poseOf(s).stage_x) && ` · coarse ${poseOf(s).stage_x.toFixed(1)}`}</small></> : '—'}</td><td>{bookmarks.fates?.[s.id] ? bookmarks.fates[s.id].word : !scans ? '?' : scans[s.id] ? `${scans[s.id]} ${scans[s.id] === 1 ? 'scan' : 'scans'}` : '—'}</td>{hasProject && <td>{s.md.project_name}</td>}{everyone && <td>{s.md.proposal || '—'}</td>}{hasNotes && <td>{s.md.notes}</td>}
             {columns.map((c) => <td key={c}>{s.md.columns?.[c] === undefined ? '' : String(s.md.columns[c])}</td>)}
             <td><button disabled={!enabled} aria-label={`Edit ${s.name}`} onClick={(e) => { e.stopPropagation(); setEditing(s.id); }}>Edit</button></td>
           </tr>)}</tbody>

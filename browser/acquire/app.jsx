@@ -647,8 +647,8 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
       <main>
         <h2>{{ Camera: 'Cameras and sample position', Samples: 'Samples and holders', Environment: 'Chamber and heating', QueueServer: 'Queue', 'Control help': 'Help' }[page] || page}{HELP_FOR[page] && <HelpLink {...HELP_FOR[page]} />}</h2>
         {receipt && <p role="status">{receipt}</p>}
-        {page === 'Camera' && state?.command?.plan === 'load_sample' && state.command.outcome !== 'completed' && <p role="status">
-          {['sending', 'accepted'].includes(state.command.state) ? 'Going to the sample…' : `The stage did not go to the sample: ${state.command.message || state.command.outcome || state.command.state}`}</p>}
+        {page === 'Camera' && state?.command?.plan === 'load_sample' && state.command.outcome !== 'completed' && !['sending', 'accepted'].includes(state.command.state) && <p role="status">
+          {`The stage did not go to the sample: ${state.command.message || state.command.outcome || state.command.state}`}</p>}
         {page === 'QueueServer' && <iframe ref={queueFrame} onLoad={publishQueueState} title="Live Finch QueueServer controls" src="/qserver" className="qserver-frame" />}
         {page === 'Control help' && <Help staff={staff} proposal={helpStatus?.proposal} />}
         <div className="acquisition" hidden={page === 'QueueServer' || page === 'Control help'}>
@@ -668,7 +668,8 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
           </div>
           {page === 'Environment' && <Guard name={page}><Environment state={state} staff={staff} request={request} /></Guard>}
           {page === 'Camera' && <Guard name={page}><>
-            {state?.bookmarks_enabled && <CheckPositions list={placing.list} edit={bookmarks.edit} request={request} why={placing.list.some(hasPosition) ? recallBlocker(state, placing.list.find(hasPosition), bookmarks.mounted) : ''}
+            {state?.bookmarks_enabled && <CheckPositions list={placing.list} holder={bookmarks.holders?.find(h => h.id === bookmarks.mounted)?.name} going={state.command?.plan === 'load_sample' && ['sending', 'accepted'].includes(state.command.state)}
+              measure={(chosen) => { bookmarks.setMarked(chosen); setMeasuring((n) => n + 1); navigate('Experiment'); }} edit={bookmarks.edit} request={request} why={placing.list.some(hasPosition) ? recallBlocker(state, placing.list.find(hasPosition), bookmarks.mounted) : ''}
               place={(id) => { placing.choose(id); setWish({ what: 'place' }); }} />}
             <Camera state={state} bookmarks={bookmarks} staff={staff} placing={placing} wish={wish} /></></Guard>}
           {page === 'Samples' && <Guard name={page}><Samples bookmarks={bookmarks} request={request} enabled={state?.bookmarks_enabled} measure={(chosen) => { bookmarks.setMarked(chosen); setMeasuring((n) => n + 1); navigate('Experiment'); }}

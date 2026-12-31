@@ -1295,9 +1295,9 @@ html { scrollbar-gutter: stable; }
 .measure .outcome { display: grid; gap: .6rem; align-content: start; }
 .measure .outcome > .actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 /* Samples, settings and what comes of them side by side; the last stays in view while the settings are changed. */
-@container (min-width: 62rem) {
-  .measure { grid-template-columns: minmax(15rem, 1fr) minmax(22rem, 1.5fr) minmax(18rem, 1.3fr); }
-  .measure .outcome { position: sticky; top: 1rem; }
+@container (min-width: 54rem) {
+  .measure { grid-template-columns: minmax(12rem, .8fr) minmax(20rem, 1.5fr) minmax(16rem, 1.2fr); }
+  .measure .outcome { position: sticky; top: 8.5rem; max-height: calc(100vh - 9rem); overflow: auto; }
   .measure-plan ol { max-height: 40vh; }
 }
 .measure-room { container-type: inline-size; }
@@ -1320,3 +1320,9 @@ html { scrollbar-gutter: stable; }
 .next-step { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin: .5rem 0; padding: .5rem .8rem; border-left: 4px solid #c3d82c; background: white; }
 .sample-table td small { color: #4a5a63; white-space: nowrap; }
 .check-positions { margin-bottom: .5rem; }
+
+.measure-plan .large { color: #8a4600; }
+.acquisition .measure fieldset { min-width: 0; box-sizing: border-box; }
+.measure-samples .fate { margin-left: .4rem; }
+.check-positions { min-height: 3.2rem; box-sizing: border-box; }
+.check-positions .primary { min-width: 13rem; }
