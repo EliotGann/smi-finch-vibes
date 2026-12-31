@@ -303,3 +303,30 @@ def test_swapped_samples_trade_their_slots_too(lab):
     one, two = map(lab.worker.get_sample, ids)
     assert (one.md["columns"], two.md["columns"]) == ({"Slot on bar": 5, "Thickness": 40}, {"Slot on bar": 4, "Thickness": 50})
     assert one.runnable_position().piezo_x == 5
+
+
+def test_positions_in_a_list_are_kept_to_be_confirmed(lab):
+    from acquire.sample_sheet import parse
+
+    table = parse(b"name,x_piezo,y (um),z_piezo,x_hexa\nA,-54000,2700,3000,-12\nB,\xe2\x88\x9244000,2700,3000,0\nC,,,,\nD,99000,0,0,0\n")
+    assert {**table["roles"], **table["likely"]} == dict(name=0, piezo_x=1, piezo_y=2, piezo_z=3, stage_x=4) and [*table["likely"]] == ["name"]
+    assert parse(b"sample,x,y\nA,1,2\n")["likely"].keys() == {"name", "piezo_x", "piezo_y"}
+    base = dict(piezo_x=0, piezo_y=0, piezo_z=1, stage_x=5, stage_y=6, stage_z=7)
+    ask = dict(op="import", headers=table["headers"], rows=table["rows"], roles={**table["roles"], "name": 0}, base=base, limits=dict(piezo_x=(-65000, 65000)))
+    check = lab.book.edit(dict(ask), "pass-1")
+    assert (check["new"], check["positions"], check["millimetres"]) == (4, 2, False) and "D: Fine stage X 99000" in check["beyond"][0]
+    lab.book.edit(dict(ask, dry_run=False), "pass-1")
+    found = {s["name"]: s for s in lab.book.read(fresh=True)["samples"]}
+    a = found["A"]["nominal"]
+    assert (a["piezo_x"], a["stage_x"], a["stage_y"]) == (-54000, -12, 6) and found["A"]["md"]["to_confirm"] and not found["C"]["nominal"].get("piezo_x")
+
+    ask["rows"][0][3] = 3050  # a corrected list replaces what nobody has looked at yet, and nothing else
+    lab.book.edit(dict(op="confirm", samples=[dict(sample_id=found["B"]["id"], updated=found["B"]["updated"])]), "pass-1")
+    ask["rows"][1][3] = 9
+    check = lab.book.edit(dict(ask, dry_run=False), "pass-1")
+    found = {s["name"]: s for s in lab.book.read(fresh=True)["samples"]}
+    assert found["A"]["nominal"]["piezo_z"] == 3050 and found["B"]["nominal"]["piezo_z"] == 3000 and check["positions_kept"] == 1
+    with pytest.raises(ValueError, match="cannot be read now"):
+        lab.book.edit(dict(ask, base=None), "pass-1")
+    with pytest.raises(ValueError, match="is not a position"):
+        lab.book.edit(dict(ask, rows=[["A", "left", 1, 1, 1]]), "pass-1")

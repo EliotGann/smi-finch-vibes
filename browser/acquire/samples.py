@@ -3,6 +3,7 @@
 from collections import Counter
 from copy import deepcopy
 import json
+import math
 import re
 from threading import Lock
 import time
@@ -14,7 +15,7 @@ from redis.exceptions import WatchError
 from smi_plans import Holder, Position, Sample, SampleStore
 from smi_plans._store import SCHEMA_VERSION
 
-from .fill_bar import propose
+from .fill_bar import beyond, propose
 from .sample_sheet import proposal_id, read_rows
 
 PREFIX = "swaxssamples"  # RedisJSONDict joins it to the key without a separator
@@ -149,7 +150,9 @@ class Import(Spec):
     op: Literal["import"]
     headers: list[str] = Field(max_length=100)
     rows: list[list] = Field(max_length=SAMPLES_AT_ONCE)
-    roles: dict[Literal["name", "holder", "notes", "project", "proposal"], int]
+    roles: dict[Literal["name", "holder", "notes", "project", "proposal", "piezo_x", "piezo_y", "piezo_z", "piezo_th", "stage_x", "stage_y", "stage_z"], int]
+    base: Pose | None = None  # where the stages are now, for the axes that the list does not give
+    limits: dict[str, tuple[Number, Number]] = {}
     skip: list[Text] = Field([], max_length=200)  # proposals whose rows are left out
     dry_run: bool = True
 
@@ -171,6 +174,7 @@ class Row(Spec):
     project: Text | None = None
     proposal: Text | None = None
     columns: dict[Column, bool | int | Number | Text | None] = Field({}, max_length=100)
+    position: dict[str, Number] = {}
 
 
 def set_pose(sample, pose, proposed=False):
@@ -700,7 +704,7 @@ class SampleBook:
         return dict(removed=len(homes))
 
     def bring_in(self, spec, proposal):
-        """Match rows to their proposal's samples by name; positions and present holders are never touched."""
+        """Match rows to their proposal's samples by name. Present holders, and positions that someone saved or confirmed, are never touched."""
         rows = [Row.model_validate(r) for r in read_rows(spec.headers, spec.rows, spec.roles)]
         if not rows:
             raise ValueError("No sample names were found in that column")
@@ -718,7 +722,12 @@ class SampleBook:
             holders.update({h["name"]: h["id"] for h in self.catalogue["holders"] if h["proposal"] == own})
         added_holders = {n: uuid4().hex for n in dict.fromkeys(r.holder.strip() for r in rows) if n and n not in holders}
         holders.update(added_holders)
-        plan, kept = [], 0
+        plan, kept, stays, beyond_reach = [], 0, 0, []
+        located = [r for r in rows if r.position]
+        if located and not {"piezo_x", "piezo_y"} <= spec.roles.keys():
+            raise ValueError("A position needs X and Y of the fine stage. Say which columns they are, or keep the others as information only")
+        if located and spec.base is None:
+            raise ValueError("The stage positions cannot be read now, so positions cannot be imported. Try again, or keep these columns as information only")
         for row in rows:
             old, home = known.get((row.name, row.proposal)), holders.get(row.holder.strip())
             md = dict((old or {}).get("md", {}))
@@ -727,15 +736,29 @@ class SampleBook:
             md.update({k: v for k, v in (("notes", row.notes), ("project_name", row.project)) if v})
             fields = [k for k, v in columns.items() if v != (old or {}).get("md", {}).get("columns", {}).get(k)]
             fields += [k for k in ("notes", "project_name") if old and md.get(k) != old["md"].get(k)]
+            pose, had = None, (old or {}).get("refined") or (old or {}).get("nominal") or {}
+            if row.position.keys() >= {"piezo_x", "piezo_y"}:
+                pose = dict(spec.base.model_dump(exclude_none=True), **row.position)
+                same = isinstance(had.get("piezo_x"), (int, float)) and all(abs((had.get(k) if isinstance(had.get(k), (int, float)) else math.inf) - v) < 0.01 for k, v in row.position.items())
+                if same or (isinstance(had.get("piezo_x"), (int, float)) and not md.get("to_confirm")):
+                    stays += not same  # someone has seen that one on the camera
+                    pose = None
+                elif problem := beyond(pose, row.position, spec.limits):
+                    beyond_reach.append(f"{row.name}: {problem}")
+                    pose = None
+                else:
+                    fields.append("position")
             joins = bool(home and (not old or not old["holder_id"]))
             if old and home and old["holder_id"] not in (None, home):
                 kept += 1
             plan.append(dict(
                 id=old["id"] if old else uuid4().hex, updated=old and old["updated"], name=row.name, proposal=row.proposal,
-                holder_id=home if joins or not old else old["holder_id"], joins=joins, md=md, fields=fields,
+                holder_id=home if joins or not old else old["holder_id"], joins=joins, md=md, fields=fields, pose=pose,
                 what="new" if not old else "changed" if fields or joins else "same"))
         counts = Counter(p["what"] for p in plan)
-        reply = dict(new=counts["new"], changed=counts["changed"], same=counts["same"], kept_holder=kept,
+        xs = [abs(r.position[k]) for r in located for k in ("piezo_x", "piezo_y") if k in r.position]
+        reply = dict(positions=sum(bool(p["pose"]) for p in plan), positions_kept=stays, beyond=beyond_reach[:200],
+                     millimetres=len(xs) > 2 and 0 < max(xs) <= 100, new=counts["new"], changed=counts["changed"], same=counts["same"], kept_holder=kept,
                      proposals=proposals,
                      new_holders=list(added_holders), rows=[
                          {k: p[k] for k in ("name", "what", "fields")} for p in plan if p["what"] == "changed"][:200])
@@ -756,6 +779,8 @@ class SampleBook:
                     sample = self.member(records, Version(sample_id=p["id"], updated=p["updated"]))
                     sample.holder_id = p["holder_id"]
                     sample.md.update({k: p["md"][k] for k in ("columns", "notes", "project_name") if k in p["md"]})
+                if p["pose"]:
+                    set_pose(sample, Pose(**p["pose"]), proposed=True)
                 store.put_sample(sample)
             self.leave(records, None, [p["id"] for p in writes if p["joins"]])
             for hid in dict.fromkeys(p["holder_id"] for p in writes if p["joins"] or p["what"] == "new"):

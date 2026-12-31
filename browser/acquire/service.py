@@ -320,6 +320,14 @@ class Acquisition:
     async def import_samples(self, body, proposal):
         """Import a list, with what the facility says about the proposals it names."""
         book = self.samples()
+        if any(role.startswith(("piezo_", "stage_")) for role in body.get("roles") or {}):
+            try:
+                pose = await self.current_pose()
+                body = dict(body, base=pose if all(pose.get(f"piezo_{a}") is not None for a in "xyz") else None, limits=await asyncio.to_thread(read_limits, self.get_camera()))
+            except Exception:
+                body = dict(body, base=None)
+        else:
+            body = {k: v for k, v in body.items() if k not in ("base", "limits")}
         check = await asyncio.to_thread(book.edit, dict(body, dry_run=True), proposal)
         named = [p for p in check["proposals"] if p and p != proposal]
         access = await self.access.check(named) if named and self.access else {}
@@ -737,7 +745,7 @@ class Acquisition:
         """Positions for the rest of the bar from two placed samples; saved as to be confirmed, or the stage steps to the next one."""
         if not self.options.get("bookmarks"):
             raise Refused("Samples cannot be changed: Finch was started without --bookmarks")
-        spacing, slot = body.get("spacing") or {}, body.get("slot") or None
+        spacing, slot = body.get("spacing") or {}, body.get("slot")  # "" means the names, None the order
         if not isinstance(spacing, dict) or not (slot is None or isinstance(slot, str)):
             raise ValueError("Invalid spacing or column")
         try:

@@ -200,3 +200,20 @@ def test_a_queue_for_another_bar_does_not_start():
     assert 'on Bar A. Bar B is on the stage' in Acquisition.other_bar([dict(name='shopen'), go('a')], holders)
     for fine in ([go('b'), go('a')], [dict(name='queue_stop'), go('a')], [dict(name='exchange_holder'), go('a')], []):
         assert Acquisition.other_bar(fine, holders) == ''
+
+
+def test_a_turned_plate_from_three_corners():
+    from acquire.fill_bar import propose
+
+    turn = lambda r, c: dict(frame='lab', piezo_x=100.0 + 4500 * c - 30 * r, piezo_y=7.0 + 30 * c + 4500 * r, piezo_z=5.0, stage_x=1.0, stage_y=2.0, stage_z=0.0)
+    wells = [dict(id=f'{r}{c}', name=f'{"ABCD"[r]}{c + 1:02d}', md={}) for r in range(4) for c in range(6)]
+    for s, at in ((wells[0], (0, 0)), (wells[5], (0, 5))):
+        s['nominal'] = turn(*at)
+    with pytest.raises(ValueError, match='not in one line'):
+        propose(wells, slot='')
+    wells[18]['nominal'] = turn(3, 0)
+    plan = propose(wells, slot='', limits=dict(piezo_x=(-5000, 20000)))
+    assert len(plan['rows']) == 21 and plan['pitch']['piezo_x'] == [4500, -30] and plan['miss'] == 0
+    row = next(r for r in plan['rows'] if r['name'] == 'C04')
+    assert (row['pose']['piezo_x'], row['pose']['piezo_y']) == (13540, 9097) and row['ok']
+    assert sum(not r['ok'] for r in plan['rows']) == 3  # B6, C6 and D6 lie beyond the limit

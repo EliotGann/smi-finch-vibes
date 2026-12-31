@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 
-const ROLES = [['name', 'sample_name'], ['project', 'project_name'], ['proposal', 'proposal_id'], ['holder', 'Holder'], ['notes', 'Details']];
+const ROLES = [['name', 'sample_name'], ['project', 'project_name'], ['proposal', 'proposal_id'], ['holder', 'Holder'], ['notes', 'Details'],
+  ['piezo_x', 'Position X, fine stage (µm)'], ['piezo_y', 'Position Y, fine stage (µm)'], ['piezo_z', 'Position Z, fine stage (µm)'], ['piezo_th', 'Angle, fine stage (°)'],
+  ['stage_x', 'Position X, coarse stage (mm)'], ['stage_y', 'Position Y, coarse stage (mm)'], ['stage_z', 'Position Z, coarse stage (mm)']];
 const label = (role) => ROLES.find(([key]) => key === role)[1];
 const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -102,12 +104,16 @@ export default function ImportSamples({ request, edit, proposal, done, close }) 
         <tbody>{table.rows.slice(0, 6).map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j}>{v === null ? '' : String(v)}</td>)}</tr>)}</tbody>
       </table></div>
       <small>{table.rows.length > 6 && `First 6 of ${table.rows.length} rows. `}Green columns get the standard names used for searching. The others keep their own names in the metadata of each scan.</small>
-      {waiting > 0 && <p className="likely-note">Answer the {waiting === 1 ? 'yellow column' : `${waiting} yellow columns`} to continue.</p>}
+      {waiting > 0 && <p className="likely-note">Answer the {waiting === 1 ? 'yellow column' : `${waiting} yellow columns`} to continue.
+        {waiting > 1 && <button onClick={() => { setRoles({ ...roles, ...likely }); setLikely({}); }}>Yes to all {waiting}</button>}</p>}
       {!waiting && roles.name === undefined && <p>Choose sample_name under the column with the sample names.</p>}
       {check && <div role="status">
         <p><b>{some(check.new, 'new sample')}</b>, {check.changed} to update, {check.same} unchanged, for {Object.entries(check.proposals).map(([p, n]) => `${p || 'no proposal'}${Object.keys(check.proposals).length > 1 ? ` (${n})` : ''}`).join(', ')}.
           {check.new_holders.length > 0 && ` Creates ${some(check.new_holders.length, 'holder')}: ${check.new_holders.join(', ')}.`}
-          {' '}Saved positions stay as they are.</p>
+          {' '}{check.positions > 0 ? `${some(check.positions, 'position')} from the list, to be confirmed on the camera.` : 'Saved positions stay as they are.'}
+          {check.positions_kept > 0 && ` ${some(check.positions_kept, 'sample keeps its', 'samples keep their')} own position, because someone saved or confirmed it.`}</p>
+        {check.millimetres && <p role="alert">These positions are all below 100. The fine stage counts in micrometres (µm): are they in millimetres? Then correct the list, or choose the coarse stage.</p>}
+        {check.beyond?.length > 0 && <p role="alert">{some(check.beyond.length, 'position is', 'positions are')} outside what the stage can reach and will be left out: {check.beyond.slice(0, 3).join('; ')}{check.beyond.length > 3 && ' …'}</p>}
         {Object.keys(check.access).length > 0 && <ul className="proposal-check" aria-label="Proposals in this list">
           {Object.entries(check.access).map(([p, a]) => <li key={p} className={a.ok ? 'ok' : a.exists === false ? 'missing' : 'closed'}>
             <span>{a.ok ? '✓' : '⚠'} <b>{p}</b> ({some(check.proposals[p], 'sample')}) {a.ok ? a.title : `${a.reason}.`}

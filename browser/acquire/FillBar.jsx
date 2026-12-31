@@ -8,7 +8,7 @@ const round = (v) => String(Math.round(v * 1000) / 1000);
 // `beside` the picture only the button shows, and its panel floats, so that the picture stays still.
 export function FillBar({ fill, edit, holder, beside }) {
   const [plan, setPlan] = useState(null), [open, setOpen] = useState(false);
-  const { ready, slot, spacing, columns, busy, notice, flagged } = fill;
+  const { ready, plate, slot, spacing, columns, busy, notice, flagged } = fill;
   const key = JSON.stringify([open, slot, spacing, fill.list.length, fill.list.filter(hasPosition).length]);
   useEffect(() => {
     if (!open || !ready) return undefined;
@@ -44,16 +44,20 @@ export function FillBar({ fill, edit, holder, beside }) {
         {beside ? `Place all ${waiting > 0 ? waiting : 'others'} by spacing…` : `Place the rest of ${holder || 'the bar'}…`}</button>
       {open && <div className="fill-plan">
         <button type="button" className="close" aria-label="Close" onClick={() => setOpen(false)}>×</button>
-        <b>Distance from one sample to the next</b>
-        {columns.length > 0 && <label>Positions from <select aria-label="Where on the bar a sample sits" value={slot} onChange={(e) => fill.setSlot(e.target.value)}>
-          <option value="">the order on the holder</option>{columns.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>}
+        <b>{plan?.pitch ? 'The wells of the plate' : 'Distance from one sample to the next'}</b>
+        {(columns.length > 0 || plate.length > 0) && <label>Positions from <select aria-label="Where on the bar a sample sits" value={slot === null ? 'order' : `c:${slot}`} onChange={(e) => fill.setSlot(e.target.value === 'order' ? undefined : e.target.value.slice(2))}>
+          <option value="order">the order on the holder</option>{plate.map((c) => <option key={`p${c}`} value={`c:${c}`}>{c ? `wells of a plate in “${c}”` : 'the names, as wells of a plate (A1, B2 …)'}</option>)}
+          {columns.filter((c) => !plate.includes(c)).map((c) => <option key={c} value={`c:${c}`}>{c}</option>)}</select></label>}
         {plan?.problem && <small role="alert">{plan.problem}</small>}
         {plan?.step && <>
+          {plan.pitch ? <small>Worked out from {plan.placed} placed wells. {Object.entries(plan.pitch).map(([k, [col, row]]) => `${AXIS[k]}: ${col} ${plan.units[k]} from column to column, ${row} from row to row`).join('. ')}.
+            {plan.placed > 3 ? ` They fit one plate within ${plan.miss} µm.` : ' Place a fourth corner to see how well they fit.'}
+            {plan.miss > 100 && <b role="alert"> That is a lot: look again at the placed wells.</b>}</small> : <>
           <div className="sizes">{Object.keys(plan.step).map((k) => <label key={k}>{AXIS[k]}
             <input type="number" step="any" aria-label={`Spacing in ${AXIS[k]} (${plan.units[k]})`} value={spacing[k] ?? round(plan.step[k])}
               onChange={(e) => fill.setSpacing({ ...spacing, [k]: e.target.value })} /> {plan.units[k]}</label>)}</div>
           <small>Best with the first and the last sample of the bar placed, because a small error grows with the distance. {slot ? `Each sample goes to its number in “${slot}” times this spacing.` : 'Spacing from one sample to the next.'}
-            {Object.keys(spacing).length > 0 && <> <button type="button" onClick={() => fill.setSpacing({})}>Use the measured spacing</button></>}</small>
+            {Object.keys(spacing).length > 0 && <> <button type="button" onClick={() => fill.setSpacing({})}>Use the measured spacing</button></>}</small></>}
           <ol className="fill-rows">{fits.slice(0, 3).map((r) => <li key={r.id}>{r.name}: {Object.keys(plan.step).map((k) => `${round(r.pose[k])} ${plan.units[k]}`).join(', ')}</li>)}
             {fits.length > 3 && <li>… and {fits.length - 3} more</li>}</ol>
           {beyond.length > 0 && <p role="alert" className="beyond">{beyond.length === 1 ? `${beyond[0].name} is` : `${beyond.length} samples (${beyond.slice(0, 4).map((r) => r.name).join(', ')}${beyond.length > 4 ? '…' : ''}) are`} outside

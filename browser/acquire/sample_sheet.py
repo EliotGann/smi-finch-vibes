@@ -17,6 +17,14 @@ LIKELY = dict(
     project=("project", "*project"),
     name=("name", "sample", "sampleid", "samplenumber", "sampleno", "*sample"),
     notes=("note", "comments", "comment", "description"))
+# Where the samples are: fine stage in micrometres, coarse stage in millimetres, angle in degrees.
+PLACES = dict(piezo_x=("piezox", "xpiezo", "xum", "xm", "finex"), piezo_y=("piezoy", "ypiezo", "yum", "ym", "finey"),
+              piezo_z=("piezoz", "zpiezo", "zum", "zm", "finez"), piezo_th=("piezoth", "piezotheta", "thpiezo"),
+              stage_x=("stagex", "xstage", "hexax", "xhexa", "huberx", "xhuber", "xmm", "coarsex"),
+              stage_y=("stagey", "ystage", "hexay", "yhexa", "hubery", "yhuber", "ymm", "coarsey"),
+              stage_z=("stagez", "zstage", "hexaz", "zhexa", "huberz", "zhuber", "zmm", "coarsez"))
+EXACT.update(PLACES)
+LIKELY.update(piezo_x=("x",), piezo_y=("y",), piezo_z=("z",), piezo_th=("th", "theta"))
 NUMBER = re.compile(r"[-+]?(0|[1-9]\d*)(\.\d+)?([eE][-+]?\d+)?")
 
 
@@ -149,7 +157,7 @@ def proposal_id(text, name):
 def read_rows(headers, rows, roles):
     if "name" not in roles or len(set(roles.values())) != len(roles) or not all(
             0 <= i < len(headers) for i in roles.values()):
-        raise ValueError("Choose a different column for each of sample, project, proposal, holder and details")
+        raise ValueError("Choose a different column for each of sample, project, proposal, holder, details and position")
     if any(len(r) != len(headers) for r in rows):
         raise ValueError("The table is uneven. Load it again")
 
@@ -157,8 +165,20 @@ def read_rows(headers, rows, roles):
         found = row[roles[role]] if role in roles else None
         return "" if found is None else str(found).strip()
 
+    def position(row):
+        found = {}
+        for role in PLACES:
+            if text(row, role):
+                try:
+                    found[role] = float(text(row, role).replace("\u2212", "-"))
+                except ValueError:
+                    found[role] = math.nan
+                if not math.isfinite(found[role]):
+                    raise ValueError(f"“{text(row, role)[:40]}” for “{text(row, 'name')}” is not a position. Correct it, or keep that column as information only")
+        return found
+
     used = set(roles.values())
     return [dict(name=text(r, "name"), holder=text(r, "holder"), notes=text(r, "notes") or None,
-                 project=text(r, "project") or None, proposal=proposal_id(text(r, "proposal"), text(r, "name")),
+                 project=text(r, "project") or None, position=position(r), proposal=proposal_id(text(r, "proposal"), text(r, "name")),
                  columns={h: value(v) for i, (h, v) in enumerate(zip(headers, r)) if i not in used})
             for r in rows if text(r, "name")]
