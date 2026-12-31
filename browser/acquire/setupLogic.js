@@ -2,6 +2,7 @@
 
 export const LADDER = [1e6, 1e5, 1e4, 1e3, 100, 10, 1];
 export const WARN = 1e5, DANGER = 1e6; // counts per pixel and second: a clear warning, and red
+export const MORE_BEAM = 2; // times the reading of beam monitor 3 at the last picture: more than that, and the worker no longer trusts the last picture
 export const SHOT_LIMIT = 2e5; // above this predicted peak the worker refuses a shot
 export const SATURATED = 2 ** 20 - 1; // the counter of one pixel
 export const PIXEL_MM = 0.172;
@@ -26,9 +27,13 @@ export function rate(v) {
 export const level = (v) => (v >= DANGER ? 'danger' : v >= WARN ? 'warn' : '');
 
 // A shot of one detector at about this energy tells what the next attenuation would give.
+// A record without the key counts as taken without beam.
+export const isDark = (last) => !last || last.dark !== false;
+
 export function predict(last, status, bs, next) {
-  if (!last || last.direct || !last.attenuation || !(last.peak_rate >= 0) || !(next > 0) || status?.attenuation == null) return null;
+  if (!last || isDark(last) || last.direct || !last.attenuation || !(last.peak_rate >= 0) || !(next > 0) || status?.attenuation == null) return null;
   const near = (a, b, limit) => a == null || b == null || Math.abs(a - b) <= limit; // the worker's own idea of the same geometry
+  if (last.flux != null && status.xbpm3 != null && Math.abs(status.xbpm3) > MORE_BEAM * last.flux) return null;
   if (!near(last.energy, status.energy, 100) || !near(last.arc, status.waxs_arc, 0.5) || !near(last.stop_x, bs?.x, 0.5)) return null;
   return last.peak_rate * last.attenuation / next;
 }
@@ -44,7 +49,7 @@ export function beamstopNow(published) {
   return { ...published, kind: kind && kind !== 'none' ? kind : 'beamstop', state: now };
 }
 
-export const measuredCentre = (last) => (last?.direct ? last.centroid || (last.analysis?.centre_x != null ? [last.analysis.centre_x, last.analysis.centre_y] : null) : null);
+export const measuredCentre = (last) => (last?.direct && !isDark(last) ? last.centroid || (last.analysis?.centre_x != null ? [last.analysis.centre_x, last.analysis.centre_y] : null) : null);
 
 export function when(at, now = Date.now()) {
   const t = typeof at === 'number' ? at * 1000 : Date.parse(at);

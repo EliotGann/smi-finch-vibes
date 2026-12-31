@@ -388,3 +388,27 @@ def test_the_checklist_is_ticked_for_everybody_and_can_be_started_over(rig, monk
             run(rig.post("setup", dict(action="step", **body)))
     assert run(rig.post("setup", dict(action="steps_clear")))["steps"] == {}
     assert run(rig.get("setup-state", {}))["steps"] == {}
+
+
+def test_a_picture_without_beam_is_never_a_basis_for_anything(tmp_path):
+    """The worker marks them `dark`; a record without the key counts as dark. No prediction, no centre to offer."""
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    (tmp_path / "logic.mjs").write_text((Path(__file__).parents[1] / "setupLogic.js").read_text())
+    (tmp_path / "run.mjs").write_text("""import { predict, measuredCentre, isDark, stepLess } from './logic.mjs';
+const real = { direct: false, dark: false, attenuation: 1e6, peak_rate: 1e4, energy: 16100, arc: 0, stop_x: 4.5, flux: 100 };
+const status = { attenuation: 1e6, energy: 16100, waxs_arc: 0, xbpm3: 120 }, bs = { x: 4.5 };
+const direct = { direct: true, centroid: [700, 800], dark: false }, cases = {
+  real: predict(real, status, bs, 1e5), dark: predict({ ...real, dark: true }, status, bs, 1e5), nokey: predict({ ...real, dark: undefined }, status, bs, 1e5),
+  morebeam: predict(real, { ...status, xbpm3: 201 }, bs, 1e5), samebeam: predict(real, { ...status, xbpm3: 199 }, bs, 1e5),
+  centre: measuredCentre(direct), darkcentre: measuredCentre({ ...direct, dark: true }), nokeycentre: measuredCentre({ direct: true, centroid: [1, 2] }),
+  isdark: [isDark(undefined), isDark({}), isDark({ dark: true }), isDark({ dark: false })], less: stepLess(1e6) };
+console.log(JSON.stringify(cases));
+""")
+    out = json.loads(subprocess.run(["node", "run.mjs"], cwd=tmp_path, check=True, capture_output=True, text=True).stdout)
+    assert out["real"] == 1e5 and out["samebeam"] == 1e5 and out["less"] == 1e5
+    assert out["dark"] is None and out["nokey"] is None and out["morebeam"] is None
+    assert out["centre"] == [700, 800] and out["darkcentre"] is None and out["nokeycentre"] is None
+    assert out["isdark"] == [True, True, True, False]

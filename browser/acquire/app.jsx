@@ -77,6 +77,7 @@ export function usePoll(path, period, image = false) {
     const wait = typeof period === 'function' ? period : () => period;
     let timer,
       url,
+      failures = 0,
       last = null,
       delay = wait();
     async function tick() {
@@ -87,13 +88,15 @@ export function usePoll(path, period, image = false) {
         if (url) URL.revokeObjectURL(url);
         setValue(image ? (url = URL.createObjectURL(result)) : result);
         setError('');
+        failures = 0;
         const now = JSON.parse(r.headers.get('X-Pose') || 'null');
         setPose(now);
         delay = wait(last, now);
         last = now;
       } catch (err) {
         if (!controller.signal.aborted) {
-          setValue(null);
+          failures += 1;
+          if (!image || failures > 4) setValue(null); // a picture stays through a few missed frames: gone, it would take its zoom with it
           setError(err.message);
         }
         delay = Math.min(10000, delay * 2);
@@ -194,18 +197,25 @@ function TopTools({ staff, stack, scope, ready, picking, setPicking, step, setSt
   </div>;
 }
 
-function Camera({ state, bookmarks, staff, placing, wish }) {
+// The Beam setup page shows this camera too, without what belongs to samples and quick scans.
+const NO_BOOKMARKS = { samples: [], holders: [], marked: [], mounted: null, selected: null, select() {}, setMarked() {} };
+
+export function Camera({ state, bookmarks, staff, placing, wish, setup }) {
+  if (setup) {
+    bookmarks = NO_BOOKMARKS;
+    placing = {};
+  }
   const [topLarge, setTopLarge] = useState(false);
   const [topUrl, topError] = usePoll('top-frame', topLarge ? 300 : 1000, true);
   const [topScope] = usePoll('top-status', topLarge ? 1500 : 5000);
-  const [picking, setPicking] = useState(false), [step, setStep] = useState('1000');
+  const [picking, setPicking] = useState(false), [step, setStep] = useState(setup ? '1' : '1000');
   const [beamline] = usePoll('beamline-status', 2000);
   const [markNotice, setMarkNotice] = useState('');
   const [url, error, framePose] = usePoll('frame', framePace, true);
   const [scope, scopeError] = usePoll('microscope-status', 2000);
   const [message, setMessage] = useState(''),
     [pending, setPending] = useState(false);
-  const [previewStack, setPreviewStack] = useState('piezo'),
+  const [previewStack, setPreviewStack] = useState(setup ? 'huber' : 'piezo'),
     [previewText, setPreviewText] = useState('');
   const [previewBusy, setPreviewBusy] = useState(false);
   const [review, setReview] = useState(null);
@@ -397,11 +407,16 @@ function Camera({ state, bookmarks, staff, placing, wish }) {
       setPending(false);
     }
   }
+  const handles = <>
+    <BeamMarks key={topLarge ? 'top' : 'on-axis'} top={topLarge} marks={(topLarge ? topScope : scope)?.overlays} change={changeMark} notice={markNotice} staff={staff} />
+    <AxisPad stack={previewStack} jogs={caps?.jogs} allowed={allowed} send={send} />
+    <AxisTargets stack={previewStack} jogs={caps?.jogs} pose={scope?.pose} allowed={allowed} move={send} />
+  </>;
   return (
-    <section>
-      {state?.mode === 'simulation' && <p>Synthetic image</p>}
+    <section className={setup ? 'camera-setup' : undefined}>
+      {state?.mode === 'simulation' && !setup && <p>Synthetic image</p>}
       <div className="camera-tools">
-      <Shutter status={beamline} state={state} staff={staff} post={async (path, body) => {
+      {!setup && <Shutter status={beamline} state={state} staff={staff} post={async (path, body) => {
         try {
           await request(path, undefined, 'POST', body);
           setMessage('');
@@ -410,7 +425,7 @@ function Camera({ state, bookmarks, staff, placing, wish }) {
           if (path !== 'direct-beam') setMessage(err.message);
           return err.message;
         }
-      }} />
+      }} />}
         {state?.bookmarks_enabled && (bookmarks.holders || []).length > 1 && <label title="The bar or holder that carries the samples now in the beam">On the stage{' '}
           <select aria-label="Bar on the stage" value={bookmarks.mounted || ''} onChange={(e) => putOnStage(bookmarks, bookmarks.holders.find((h) => h.id === e.target.value)).catch((err) => setMessage(err.message))}>
             {!bookmarks.mounted && <option value="">None recorded</option>}<HolderOptions holders={bookmarks.holders} proposal={bookmarks.proposal} /></select></label>}
@@ -433,11 +448,11 @@ function Camera({ state, bookmarks, staff, placing, wish }) {
           </label>
         )}
       </div>
-      {spots.form}
-      {spots.notice && <p role="alert">{spots.notice}</p>}
-      <div className="camera-page">
+      {!setup && spots.form}
+      {!setup && spots.notice && <p role="alert">{spots.notice}</p>}
+      <div className={setup ? 'camera-page setup' : 'camera-page'}>
       <div className="camera-main">
-      {topLarge && <ImageTool tool={tool === 'scan' ? 'move' : tool} setTool={t => { cancelPreview(); setTool(t); }} />}
+      {topLarge && !setup && <ImageTool tool={tool === 'scan' ? 'move' : tool} setTool={t => { cancelPreview(); setTool(t); }} />}
       {topLarge && tool === 'add' && state?.bookmarks_enabled && <PlacingBar placing={placing} holder={bookmarks.holders?.find(h => h.id === bookmarks.mounted)?.name} direct={tool === 'add'} />}
       {topLarge && tool !== 'add' && topScope?.calibrated?.[previewStack] && <MoveBar point={point} vertical="Z" ready={Boolean(review && canMove)} move={() => moveXY(review)} cancel={cancelPreview}
         problem={point?.move_note} hint="Click a spot in the picture to bring it into the beam." />}
@@ -453,6 +468,7 @@ function Camera({ state, bookmarks, staff, placing, wish }) {
       {topLarge && <small role="status">{message || previewText || (command && commandWords(command))}</small>}
       <div hidden={topLarge}>
       <Microscope
+        bare={setup}
         bookmarks={bookmarks}
         {...{ state, scope, framePose, scopeError, url, error, point, preview, placing, spots, tool, setTool, scanCenters, pickCenter }}
         scan={asNumbers(scan)}
@@ -486,15 +502,12 @@ function Camera({ state, bookmarks, staff, placing, wish }) {
             : <span>{(topLarge ? error : topError) || 'Waiting for a frame…'}</span>}
           <span>{topLarge ? 'On-axis' : 'Top-down'} · click to enlarge</span>
         </button>
-        <QuickScan scan={scan} set={changeScan} spot={spot} samples={onStage} marked={bookmarks.marked} setMarked={bookmarks.setMarked} caps={caps} ready={ready}
+        {!setup && (
+          <QuickScan scan={scan} set={changeScan} spot={spot} samples={onStage} marked={bookmarks.marked} setMarked={bookmarks.setMarked} caps={caps} ready={ready}
           connected={state?.connected} closed={beamline?.shutters?.photon === 'closed'} stray={beamline?.shutters?.fast === 'open' && !beamline.direct_beam && !beamline.scan} command={command} notice={quickNotice} run={runQuick}
           takeCameras={() => post('shot', { detectors: 'cameras' })} />
-        <BeamMarks key={topLarge ? 'top' : 'on-axis'} top={topLarge} marks={(topLarge ? topScope : scope)?.overlays}
-          change={changeMark} notice={markNotice} staff={staff} />
-        <AxisPad stack={previewStack} jogs={caps?.jogs} allowed={allowed} send={send} />
-        <AxisTargets stack={previewStack} jogs={caps?.jogs} pose={scope?.pose}
-          allowed={allowed} move={send} />
-        <BeamlineTargets status={beamline} setpoints={caps?.setpoints} allowed={allowed} move={send} />
+        )}
+        {setup ? <details className="setup-more"><summary>Marks, jogs and positions</summary>{handles}</details> : <>{handles}<BeamlineTargets status={beamline} setpoints={caps?.setpoints} allowed={allowed} move={send} /></>}
       </aside>
       </div>
     </section>
@@ -680,7 +693,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
           <div hidden={page !== 'Alignment'}>
             <Guard name={page}><Alignment state={state} bookmarks={bookmarks} staff={staff} active={page === 'Alignment'} request={request} usePoll={usePoll} /></Guard>
           </div>
-          {page === 'Beam setup' && staff && <Guard name={page}><BeamSetup state={state} /></Guard>}
+          {page === 'Beam setup' && staff && <Guard name={page}><BeamSetup state={state} staff={staff} /></Guard>}
           {page === 'Environment' && <Guard name={page}><Environment state={state} staff={staff} request={request} /></Guard>}
           {page === 'Camera' && <Guard name={page}><>
             {state?.bookmarks_enabled && <CheckPositions list={placing.list} holder={bookmarks.holders?.find(h => h.id === bookmarks.mounted)?.name} going={state.command?.plan === 'load_sample' && ['sending', 'accepted'].includes(state.command.state)}

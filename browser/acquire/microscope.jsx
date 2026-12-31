@@ -43,7 +43,7 @@ export function stageMoved(before, now) {
     || Math.abs(before?.[`stage_${axis}`] - now?.[`stage_${axis}`]) > 0.001);
 }
 
-export function Microscope({ bookmarks, state, scope: status, framePose, scopeError, url, error, point, previewHint, motionStatus,
+export function Microscope({ bare, bookmarks, state, scope: status, framePose, scopeError, url, error, point, previewHint, motionStatus,
   preview, confirmMove, cancelMove, placing, spots, tool, setTool, scan, scanCenters, pickCenter }) {
   const [shown, setShown] = useState({ pose: null, moving: false }), [dims, setDims] = useState(null);
   // Everything drawn over the image uses the stage position that image was taken at.
@@ -67,7 +67,7 @@ export function Microscope({ bookmarks, state, scope: status, framePose, scopeEr
       x: ((e.clientX - r.left) * img.naturalWidth) / r.width,
       y: ((e.clientY - r.top) * img.naturalHeight) / r.height,
     };
-    if (e.shiftKey || e.ctrlKey || tool === 'add') {
+    if (!bare && (e.shiftKey || e.ctrlKey || tool === 'add')) {
       if (e.detail < 2) spots.save(p, { x: e.clientX, y: e.clientY }, 'on-axis');
       return;
     }
@@ -81,12 +81,12 @@ export function Microscope({ bookmarks, state, scope: status, framePose, scopeEr
   const plans = aligned ? scanCenters(here).map((c) => footprint(scan, c)).filter(Boolean) : [];
   return (
     <div className="microscope" onKeyDown={(e) => { if (e.key === 'Escape') cancelMove(); }}>
-      <div className="microscope-strip">
+      {!bare && <div className="microscope-strip">
         <ImageTool tool={tool} setTool={(t) => { cancelMove(); setTool(t); }} picking={scan.where === 'spot'} />
-      </div>
-      {tool === 'add' && state?.bookmarks_enabled && <PlacingBar placing={placing} holder={onStage?.name} direct />}
+      </div>}
+      {!bare && tool === 'add' && state?.bookmarks_enabled && <PlacingBar placing={placing} holder={onStage?.name} direct />}
       {tool !== 'add' && <MoveBar point={tool === 'move' ? point : null} vertical="Y" ready={Boolean(confirmMove)} move={confirmMove} cancel={cancelMove} problem={tool === 'move' && point?.move_note}
-        hint={tool === 'scan' ? 'Click the centre of the scan.' : `Click a spot in the picture to bring it into the beam. Shift+click ${placing.target ? `places ${placing.target.name}` : 'saves a sample there'}.`} />}
+        hint={tool === 'scan' ? 'Click the centre of the scan.' : `Click a spot in the picture to bring it into the beam.${bare ? '' : ` Shift+click ${placing.target ? `places ${placing.target.name}` : 'saves a sample there'}.`}`} />}
       <div className="microscope-layout">
         <div>
           {url ? (

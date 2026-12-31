@@ -1,12 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Plot } from '../ui';
 import { GestureCanvas } from '../ImageMeasurements';
 import { Contrast, palettes } from '../contrast';
 import { colorValues, logFloor, MASKED } from '../imageView';
-import ZoomView from './ZoomView';
-import MoveMark, { MoveBar, sameSpot } from './MoveMark';
-import { usePoll } from './app';
-import { SATURATED, factorName, measuredCentre, pixels, rate, shadowColumn, when } from './setupLogic';
+import { SATURATED, factorName, isDark, measuredCentre, pixels, rate, shadowColumn, when } from './setupLogic';
 
 const MARKS = { saved: '#ff4fd8', measured: '#ffb000', beamstop: '#00c8ff', proposal: '#7CFC00' };
 const line = (color, dash, vertical, at) => ({ type: 'line', layer: 'above', line: { color, width: 1.2, dash }, ...(vertical
@@ -92,72 +89,11 @@ export function DetectorPicture({ det, setup, request, look, proposal, onPick })
     <p className="setup-cursor" role="status">
       {cursor ? `Cursor: column ${Math.round(cursor[0])}, row ${Math.round(cursor[1])}, ${valueAt(cursor) ?? '—'} counts` : 'Shift + click puts a cursor with its value. Hover for the value.'}
       {` · ${last.label ? `${last.label} · ` : ''}${last.exposure} s, attenuation ${factorName(last.attenuation)}, ${when(last.at)}`}
+      {isDark(last) && <b className="setup-dark"> · Taken without beam: only a try-out.</b>}
       {data.uid !== uid && <b className="danger"> · This picture is older than the last record: the worker could not read the new one.</b>}
       {data.block > 1 && ` · each cell is the largest of ${data.block} × ${data.block} pixels; zoom in for single pixels`}
       {` · largest count ${data.top} at ${pixels(data.top_at)}`}
       {data.top >= SATURATED && <b className="danger"> · The counter is full: the peak is higher than it shows (peak {rate(last.peak_rate)} counts/pixel/s at least).</b>}
     </p>
-  </div>;
-}
-
-// The on-axis camera. A click shows what it would move, a second click on the same spot (or the button) moves.
-export function SetupCamera({ state, request, stack, ready, receipt, setMessage }) {
-  const [url, error] = usePoll('frame', 400, true), [scope] = usePoll('microscope-status', 2000);
-  const [point, setPoint] = useState(null), [review, setReview] = useState(null), [text, setText] = useState(''), [dims, setDims] = useState([1, 1]);
-  const version = useRef(0), asked = useRef(null);
-  const canMove = ready && Boolean(state?.capabilities?.plans.includes(`move_${stack}_xy`));
-  const cancel = () => { version.current++; setPoint(null); setReview(null); setText(''); };
-  useEffect(() => cancel, [stack]);
-  useEffect(() => {
-    if (!review) return undefined;
-    const timer = setTimeout(cancel, 30000);
-    return () => clearTimeout(timer);
-  }, [review]);
-  async function preview(spot) {
-    cancel();
-    const mine = version.current;
-    asked.current = spot;
-    try {
-      const { x, y, width, height } = spot;
-      const p = await (await request('click-preview?' + new URLSearchParams({ stack, x, y, width, height, camera: 'on-axis' }))).json();
-      if (mine !== version.current) return;
-      setPoint({ ...p, width, height });
-      setReview(p.move_id ? p : null);
-      setText(p.move_note || '');
-    } catch (err) {
-      if (mine === version.current) setText(err.message);
-    }
-  }
-  async function move() {
-    if (!review || !canMove) return;
-    const { move_id } = review;
-    cancel();
-    try {
-      receipt(await (await request('click-move', undefined, 'POST', { move_id, camera: 'on-axis' })).json());
-      setMessage('');
-    } catch (err) {
-      setMessage(err.message);
-    }
-  }
-  function click(e) {
-    const img = e.currentTarget, r = img.getBoundingClientRect(), { naturalWidth: width, naturalHeight: height } = img;
-    if (!width) return;
-    const spot = { width, height, scale: r.width / width, x: ((e.clientX - r.left) * width) / r.width, y: ((e.clientY - r.top) * height) / r.height };
-    if (review && canMove && sameSpot(point, spot)) move();
-    else preview(spot);
-  }
-  const [w, h] = dims, beam = scope?.center;
-  const why = !state?.capabilities?.plans.includes(`move_${stack}_xy`) ? `The worker does not offer move_${stack}_xy yet.` : '';
-  return <div className="setup-camera" onKeyDown={(e) => e.key === 'Escape' && cancel()}>
-    <MoveBar point={point} vertical="Y" ready={canMove && Boolean(review)} move={move} cancel={cancel} problem={text || why}
-      hint="Click a spot in the picture, for example the YAG, to see how far it is from the beam. Click it again to move there." />
-    {url ? <ZoomView camera="on-axis" size={[w, h]}>
-      <img className="camera" src={url} alt="Latest on-axis camera frame" draggable={false} tabIndex={0} onClick={click}
-        onLoad={(e) => { const { naturalWidth: nw, naturalHeight: nh } = e.currentTarget; setDims((old) => (old[0] === nw && old[1] === nh ? old : [nw, nh])); }} />
-      <svg aria-label="Beam position and the spot to move" viewBox={`0 0 ${w} ${h}`}>
-        {beam && <g className="beam-mark"><path d={`M ${beam[0] - 12} ${beam[1]} h24 M ${beam[0]} ${beam[1] - 12} v24`} /></g>}
-        {point && point.width === w && point.height === h && <MoveMark point={point} size={[w, h]} ready={canMove && Boolean(review)} />}
-      </svg>
-    </ZoomView> : <p className="setup-empty">{error || 'Waiting for a camera picture…'}</p>}
   </div>;
 }
