@@ -97,6 +97,50 @@
       ]
     },
     {
+      "id": "bar-photo",
+      "group": "Your first bar",
+      "title": "Place samples from a photo of the bar",
+      "also": [
+        "photo",
+        "picture",
+        "image",
+        "phone",
+        "fiducial",
+        "corner",
+        "corners",
+        "pre-align",
+        "prealign",
+        "offline",
+        "find the bar",
+        "bar on the camera",
+        "upside down"
+      ],
+      "intro": "Before the bar is loaded, click its samples on a photo. At the beamline, two clicks on the corners of the real bar turn that into a position for every sample. The photo is kept for this bar, so after the bar is exchanged or loaded again only the two clicks are needed. It is as good as the photo and the clicks: about 0.2 to 0.5 mm along the bar, which is plenty for a film of 10 mm and not for a 1 mm one.",
+      "steps": [
+        {
+          "text": "Take the photo from straight above the side with the samples, the whole bar in the picture, with the camera as far away as is sensible (zoom in rather than come close). A phone photo is fine: Finch turns it upright and shrinks it to at most 2500 pixels in the browser, and keeps it for this bar only. JPEG or PNG; a HEIC photo is refused with a note on how to save it as JPEG."
+        },
+        {
+          "text": "Samples, Samples from a photo…. Type or choose the bar, then choose the photo. Say the length of the bar in millimetres (and give the kind of bar a name, so that its size is remembered), which edge the corners are on (top or bottom, as the bar sits on the stage), and which end is outboard. A photo may be turned or upside down: only these answers matter."
+        },
+        {
+          "text": "Zoom with the scroll wheel, move the view with the right mouse button (or Shift). Click corner A and corner B: the two ends of that edge, A at the outboard end. If the photo was taken at an angle, press Other corners and click the other two corners, and give the width of the bar: the photo is then straightened."
+        },
+        {
+          "text": "Press Samples and click the middle of each sample. Drag across a sample to give its width. The next name is offered from the list of the bar in Finch (or names pasted under Names from a list); type another name when a place is empty. A mark can be dragged to move it, Delete removes it, Ctrl+Z undoes, Tab goes to the next one. The table shows the distance from corner A in millimetres, the gaps, and warns when samples overlap or lie outside the bar. Everything is saved as you go."
+        },
+        {
+          "text": "At the beamline, on Camera, press Find this bar on the camera…. Bring corner A into the camera picture (the first time with the arrows; later Go near corner A goes to where it was found) and click it. Go near corner B moves the stages the way the photo says; click corner B. Finch says how well the clicks agree with the photo (length, tilt) and refuses when they do not: swapped corners, a length that is off by more than 3 %, a tilt of more than 3°."
+        },
+        {
+          "text": "Go to the sample that is offered and look at it. If it is off, click its middle: Finch offers to move all places by that. Then Fill in the places. They are marked to be confirmed, like those of Fill the bar, and a confirmed position is only replaced if you tick that. Confirm them with Go through them."
+        },
+        {
+          "text": "Only X along the bar and Y across it come from the photo. The distance along the beam (Z) is where the stage was at your clicks, and the height of each film's surface and its angle are found by the alignment."
+        }
+      ]
+    },
+    {
       "id": "positions-table",
       "group": "Your first bar",
       "title": "Positions from a spreadsheet",

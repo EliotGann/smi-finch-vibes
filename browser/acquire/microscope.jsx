@@ -44,12 +44,12 @@ export function stageMoved(before, now) {
 }
 
 export function Microscope({ bare, bookmarks, state, scope: status, framePose, scopeError, url, error, point, previewHint, motionStatus,
-  preview, confirmMove, cancelMove, placing, spots, tool, setTool, scan, scanCenters, pickCenter }) {
+  preview, confirmMove, cancelMove, placing, spots, tool, setTool, scan, scanCenters, pickCenter, find }) {
   const [shown, setShown] = useState({ pose: null, moving: false }), [dims, setDims] = useState(null);
   // Everything drawn over the image uses the stage position that image was taken at.
   const scope = status && { ...status, pose: { ...status.pose, ...shown.pose } };
   const { samples = [], holders = [], marked, mounted } = bookmarks;
-  const records = samples.filter(s => s.holder_id === mounted || s.holder_id === bookmarks.selected?.holder_id || marked.some(m => m.id === s.id));
+  const records = [...samples.filter(s => s.holder_id === mounted || s.holder_id === bookmarks.selected?.holder_id || marked.some(m => m.id === s.id)), ...(find?.planned || [])];
   const onStage = holders.find((h) => h.id === mounted);
   const aligned = url && dims && scope?.size?.every((v, i) => v === dims[i]) && ['um', 'µm', 'μm'].includes(scope.units);
   const [w, h] = dims || [1, 1];
@@ -72,7 +72,9 @@ export function Microscope({ bare, bookmarks, state, scope: status, framePose, s
       return;
     }
     img.focus({ preventScroll: true });
-    if (tool === 'scan') pickCenter(p);
+    if (tool === 'bar') {
+      if (e.detail < 2) find.listening ? find.click(p, 'on-axis') : find.set({ notice: find.hint });
+    } else if (tool === 'scan') pickCenter(p);
     else if (point?.move_id && sameSpot(point, p) && confirmMove) confirmMove();
     else preview(p);
   }
@@ -82,11 +84,11 @@ export function Microscope({ bare, bookmarks, state, scope: status, framePose, s
   return (
     <div className="microscope" onKeyDown={(e) => { if (e.key === 'Escape') cancelMove(); }}>
       {!bare && <div className="microscope-strip">
-        <ImageTool tool={tool} setTool={(t) => { cancelMove(); setTool(t); }} picking={scan.where === 'spot'} />
+        <ImageTool tool={tool} setTool={(t) => { cancelMove(); setTool(t); }} picking={scan.where === 'spot'} bar={find?.open} />
       </div>}
       {!bare && tool === 'add' && state?.bookmarks_enabled && <PlacingBar placing={placing} holder={onStage?.name} direct />}
       {tool !== 'add' && <MoveBar point={tool === 'move' ? point : null} vertical="Y" ready={Boolean(confirmMove)} move={confirmMove} cancel={cancelMove} problem={tool === 'move' && point?.move_note}
-        hint={state?.exchanging ? `Moves wait: ${state.idle_blocker}` : tool === 'scan' ? 'Click the centre of the scan.' : `Click a spot in the picture to bring it into the beam.${bare ? '' : ` Shift+click ${placing.target ? `places ${placing.target.name}` : 'saves a sample there'}.`}`} />}
+        hint={state?.exchanging ? `Moves wait: ${state.idle_blocker}` : tool === 'bar' ? find.hint : tool === 'scan' ? 'Click the centre of the scan.' : `Click a spot in the picture to bring it into the beam.${bare ? '' : ` Shift+click ${placing.target ? `places ${placing.target.name}` : 'saves a sample there'}.`}`} />}
       <div className="microscope-layout">
         <div>
           {url ? (

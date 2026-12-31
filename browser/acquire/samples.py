@@ -15,7 +15,7 @@ from redis.exceptions import WatchError
 from smi_plans import Holder, Position, Sample, SampleStore
 from smi_plans._store import SCHEMA_VERSION
 
-from .fill_bar import beyond, propose
+from .fill_bar import beyond, pose_of, propose
 from .sample_sheet import conversions, proposal_id, read_rows
 
 PREFIX = "swaxssamples"  # RedisJSONDict joins it to the key without a separator
@@ -179,6 +179,19 @@ class Remove(Spec):
     samples: list[Version] = Field(min_length=1, max_length=SAMPLES_AT_ONCE)
 
 
+class PhotoRow(Spec):
+    name: Name
+    pose: Pose
+
+
+class PhotoFill(Spec):
+    """Positions worked out from a photo of the bar and two clicks on the camera. They stay marked until someone looked at them."""
+    op: Literal["photo_fill"]
+    holder_id: ID
+    rows: list[PhotoRow] = Field(min_length=1, max_length=400)
+    overwrite: bool = False  # also replace positions that were confirmed
+
+
 class Import(Spec):
     op: Literal["import"]
     headers: list[str] = Field(max_length=100)
@@ -196,7 +209,7 @@ class Import(Spec):
 
 EDITS = TypeAdapter(Annotated[
     AddHolder | RenameHolder | RemoveHolder | Mount | Unmount | BarPlace | Homing | Order | Add | Place | Edit | SetXYZ | Duplicate | Active
-    | Assign | Confirm | Realign | Shift | Swap | Remove | Import, Field(discriminator="op")])
+    | Assign | Confirm | Realign | Shift | Swap | Remove | PhotoFill | Import, Field(discriminator="op")])
 
 
 class Recall(Version):
@@ -801,6 +814,52 @@ class SampleBook:
                 self.transact(["magazine", "index:name", *("sample:" + r["id"] for r in rows)], edit)
                 plan["placed"] = len(rows)
             return dict(plan, catalogue=self.catalogue)
+
+    def photo_fill(self, spec, proposal):
+        """Samples of the holder on the stage get the positions for their names. A confirmed position is kept unless `overwrite`; a listed
+        sample on no holder joins it; a name that is not listed is added; a name that is on another holder is left alone."""
+        if (self.records.get("holder:" + spec.holder_id) is None) or self.catalogue["mounted"] != spec.holder_id:
+            raise ValueError("Choose the holder that is on the stage")
+        hid, done = spec.holder_id, dict(placed=0, added=0, joined=0, kept=[], skipped=[])
+        mine = lambda s: (s["md"].get("proposal") or None) in (proposal, None)  # noqa: E731
+        by_name = {}
+        for s in self.catalogue["samples"]:
+            if s["holder_id"] in (hid, None) and mine(s):
+                by_name.setdefault(s["name"].casefold(), s)
+        elsewhere = {s["name"].casefold(): s for s in self.catalogue["samples"] if s["holder_id"] not in (hid, None) and mine(s)}
+        wanted = []
+        for row in spec.rows:
+            found, key = by_name.get(row.name.casefold()), row.name.casefold()
+            if found is None and key in elsewhere:
+                done["skipped"].append(f"{row.name} is on {elsewhere[key]['holder']}")
+            elif found is not None and pose_of(found) and not found["md"].get("to_confirm") and not spec.overwrite:
+                done["kept"].append(row.name)
+            else:
+                wanted.append((row, found))
+        loose = [f for _, f in wanted if f is not None and f["holder_id"] is None]
+        if loose:
+            self.assign(Assign(op="assign", samples=[Version(sample_id=f["id"], updated=f["updated"]) for f in loose], holder_id=hid), proposal)
+            done["joined"] = len(loose)
+        wanted = [(row, f and self.records["sample:" + f["id"]]) for row, f in wanted]
+        new = {row.name: uuid4().hex for row, f in wanted if f is None}
+        for name in new:
+            self.refuse_repeat(name, proposal)
+
+        def edit(records):
+            self.check_on_stage(records, hid)
+            store = SampleStore(records)
+            for row, f in wanted:
+                if f is None:
+                    sample = Sample(id=new[row.name], name=row.name, holder_id=hid, md={"proposal": proposal} if proposal else {})
+                    self.join(records, hid, [sample.id])
+                else:
+                    sample = self.member(records, Version(sample_id=f["id"], updated=f["updated"]))
+                    remember(sample, store.get_holder(hid))
+                set_pose(sample, row.pose, proposed=True)
+                store.put_sample(sample)
+        self.transact(["magazine", "holder:" + hid, "index:name", *("sample:" + f["id"] for _, f in wanted if f), *("sample:" + i for i in new.values())], edit)
+        done.update(placed=len(wanted) - len(new), added=len(new))
+        return done
 
     def remove(self, spec, proposal):
         homes = self.many(spec.samples)

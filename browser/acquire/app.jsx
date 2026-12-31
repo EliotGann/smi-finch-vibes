@@ -6,11 +6,13 @@ import BeamSetup from './BeamSetup';
 import Exchanger from './Exchanger';
 import { HomingAsk, HomingReminder, StageNote } from './Homing';
 import { CheckPositions } from './BarTools';
+import FindBar from './FindBar';
 import Go from './Go';
 import Next from './Next';
 import Problems from './Problems';
 import Bookmarks, { recallBlocker, HolderOptions, putOnStage } from './Bookmarks';
 import { useBookmarks } from './useBookmarks';
+import { useFindBar } from './useFindBar';
 import { Experiment } from './experiment';
 import BeamMarks from './BeamMarks';
 import Lighting from './Lighting';
@@ -276,6 +278,15 @@ export function Camera({ state, bookmarks, staff, placing, wish, setup }) {
     }
   }
   const caps = state?.capabilities;
+  async function goTo(pose) {
+    setPending(true);
+    try {
+      setReceipt(await (await request('go-back', undefined, 'POST', { pose })).json());
+      setMessage('');
+    } finally {
+      setPending(false);
+    }
+  }
   // The HTTP acknowledgement can arrive before the next status poll. Keep the
   // control busy until the monitor has observed that command (or a newer one).
   const command =
@@ -289,6 +300,9 @@ export function Camera({ state, bookmarks, staff, placing, wish, setup }) {
     !['sending', 'accepted', 'unknown'].includes(command?.state);
   const allowed = (plan, device) =>
     ready && caps?.plans.includes(plan) && caps.movable.includes(device);
+  const find = useFindBar({ request, bookmarks, state, scope, ready, goTo, accept: bookmarks.accept });
+  const findBlocker = !ready ? state?.idle_blocker || 'Waiting for the stage and the queue.' : !caps?.plans.includes('move_stages') ? 'The worker does not offer move_stages.' : '';
+  useEffect(() => { setTool((was) => (find.open ? 'bar' : was === 'bar' ? 'move' : was)); }, [find.open]);
   const canMove = ready && Boolean(caps?.plans.includes(`move_${previewStack}_${topLarge ? 'xz' : 'xy'}`));
   async function moveXY(review) {
     if (!review || !canMove || !(topLarge ? topUrl : url)) return;
@@ -355,7 +369,9 @@ export function Camera({ state, bookmarks, staff, placing, wish, setup }) {
   const topBlind = !topScope?.calibrated?.piezo ? 'Samples show here once staff calibrated this camera for the fine stage (piezo).'
     : topBeam && Number.isFinite(now.piezo_x) && !topAt({ piezo_x: 0, piezo_z: 0 }) ? 'Samples are not shown: the Huber turned (phi) since this camera was calibrated.' : '';
   function topClick(e, p) {
-    if (!picking && (e.shiftKey || e.ctrlKey || tool === 'add')) {
+    if (tool === 'bar') {
+      if (e.detail < 2) find.click(p, 'top');
+    } else if (!picking && (e.shiftKey || e.ctrlKey || tool === 'add')) {
       if (e.detail < 2) spots.save(p, { x: e.clientX, y: e.clientY }, 'top');
     } else if (picking) {
       const unit = previewStack === 'huber' ? 'mm' : 'µm';
@@ -454,7 +470,7 @@ export function Camera({ state, bookmarks, staff, placing, wish, setup }) {
       {!setup && spots.notice && <p role="alert">{spots.notice}</p>}
       <div className={setup ? 'camera-page setup' : 'camera-page'}>
       <div className="camera-main">
-      {topLarge && !setup && <ImageTool tool={tool === 'scan' ? 'move' : tool} setTool={t => { cancelPreview(); setTool(t); }} />}
+      {topLarge && !setup && <ImageTool tool={tool === 'scan' ? 'move' : tool} setTool={t => { cancelPreview(); setTool(t); }} bar={find.open} />}
       {topLarge && tool === 'add' && state?.bookmarks_enabled && <PlacingBar placing={placing} holder={bookmarks.holders?.find(h => h.id === bookmarks.mounted)?.name} direct={tool === 'add'} />}
       {topLarge && tool !== 'add' && topScope?.calibrated?.[previewStack] && <MoveBar point={point} vertical="Z" ready={Boolean(review && canMove)} move={() => moveXY(review)} cancel={cancelPreview}
         problem={point?.move_note} hint={state?.exchanging ? `Moves wait: ${state.idle_blocker}` : 'Click a spot in the picture to bring it into the beam.'} />}
@@ -472,7 +488,7 @@ export function Camera({ state, bookmarks, staff, placing, wish, setup }) {
       <Microscope
         bare={setup}
         bookmarks={bookmarks}
-        {...{ state, scope, framePose, scopeError, url, error, point, preview, placing, spots, tool, setTool, scanCenters, pickCenter }}
+        {...{ state, scope, framePose, scopeError, url, error, point, preview, placing, spots, tool, setTool, scanCenters, pickCenter, find }}
         scan={asNumbers(scan)}
         cancelMove={cancelPreview}
         previewHint={previewText}
@@ -497,6 +513,7 @@ export function Camera({ state, bookmarks, staff, placing, wish, setup }) {
       </div>
       </div>
       <aside className="camera-side" aria-label="Second camera and positions">
+        {!setup && <FindBar find={find} blocker={findBlocker} />}
         <button className="camera-inset" onClick={() => { cancelPreview(); setPicking(false); setTopLarge(!topLarge); }}
           aria-label={`Show the ${topLarge ? 'on-axis' : 'top-down'} camera large`}>
           {(topLarge ? url : topUrl)
