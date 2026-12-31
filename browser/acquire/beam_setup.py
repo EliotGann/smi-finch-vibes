@@ -184,11 +184,15 @@ def from_detector(det, last):
         data = None if values is None else np.asarray(values)
     if data is None or data.size != math.prod(SHAPES[det]):
         raise Refused("The detector did not answer with a picture")
-    data = np.array(data, dtype="<i4").reshape(SHAPES[det])
+    # The waveform of the 900KW is turned by 90 or 270 degrees on its way: the brightest pixel, as the worker noted it, says which way.
+    data, (col, row) = np.array(data, dtype="<i4"), (int(v) for v in last["peak"])
+    turned, top = data.reshape(SHAPES[det][::-1]), last["peak_rate"] * last["exposure"]
+    found = [a for a in (data.reshape(SHAPES[det]), np.rot90(turned), np.rot90(turned, -1)) if abs(float(a[row, col]) - top) <= 0.5]
+    if len(found) != 1:
+        raise Refused("The detector has taken another picture since this shot" if not found else "It is not clear which way the picture is turned")
+    data = np.ascontiguousarray(found[0]).copy()
     for col, row in HOT[det]:
         data[max(row - 2, 0):row + 3, max(col - 2, 0):col + 3] = -1
-    if abs(float(data.max()) - last["peak_rate"] * last["exposure"]) > 0.5:
-        raise Refused("The detector has taken another picture since this shot")
     return data
 
 
