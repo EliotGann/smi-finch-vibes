@@ -133,8 +133,8 @@ class QueueMonitor:
                 ]
                 if name == "queue":
                     # The list is cut, the numbers are not.
-                    known = [d for d in map(describe, items) if d["data"]]
-                    state.update(scans=len(known), scan_seconds=sum(d["seconds"] or 0 for d in known))
+                    known = [describe(i) for i in items]
+                    state.update(scans=sum(bool(d["data"]) for d in known), scan_seconds=sum(d["seconds"] or 0 for d in known))
                     running = data.get("running_item") or {}
                     # Bind buttons to the list actually displayed, not a newer status poll.
                     state.update(

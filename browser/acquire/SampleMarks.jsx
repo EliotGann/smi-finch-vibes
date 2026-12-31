@@ -20,12 +20,12 @@ function Arrow({ um }) {
 export default function SampleMarks({ samples, at, now, axis, size: [w, h], target, chosen, mounted, draft }) {
   const near = ([x, y]) => x > -w * 0.1 && x < w * 1.1 && y > -h * 0.1 && y < h * 1.1;
   return <>
-    {samples.filter(hasPosition).map((s) => {
+    {samples.filter((s) => hasPosition(s) && (!mounted || s.holder_id === mounted)).map((s) => {
       const pose = poseOf(s), p = at(pose);
       if (!p || !near(p)) return null;
       const picked = chosen.includes(s.id), um = depth(now, pose, axis);
       return <g key={s.id} transform={`translate(${p})`}
-        className={`sample-mark ${picked ? 'picked' : ''} ${s.id === target ? 'target' : ''} ${s.holder_id === mounted ? '' : 'away'} ${s.md?.to_confirm ? 'unsure' : ''}`}>
+        className={`sample-mark ${picked ? 'picked' : ''} ${s.id === target ? 'target' : ''} ${s.md?.to_confirm ? 'unsure' : ''}`}>
         <circle className="spot" />
         <Arrow um={um} />
         <text dx=".7em" dy=".35em">{s.name}{picked && um != null && Math.abs(um) >= NEAR ? ` · ${axis.toUpperCase()} ${um > 0 ? '+' : '−'}${far(um)}` : ''}</text>

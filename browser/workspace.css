@@ -1312,3 +1312,8 @@ html { scrollbar-gutter: stable; }
 .bookmark-list .fate.waiting, .bookmark-list .fate.running { color: #105c78; }
 .bookmark-list .fate.failed, .bookmark-list .fate.stopped, .bookmark-list .fate.without-beam { color: #a3261c; }
 .bookmark-list button.scan b { overflow-wrap: anywhere; white-space: normal; }
+
+.bar-tools { display: grid; gap: .35rem; justify-items: start; margin: .3rem 0; }
+.bar-tools .check-positions, .bar-tools .shift-all { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; padding: .5rem; background: white; border-left: 3px solid #ff9a38; }
+.bar-tools .shift-all input { width: 5.5rem; }
+.quiet-link { padding: .1rem .4rem; border: 1px solid transparent; color: #105c78; background: none; text-decoration: underline; }

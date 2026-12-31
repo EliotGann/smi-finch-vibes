@@ -61,7 +61,7 @@ def words(item):
     if name == "load_sample":
         return dict(sample_id=args[1], holder_id=args[0], what="Go to the sample", goes=True)
     if name == "align_sample":
-        return dict(sample_id=args[1], holder_id=args[0], what=f"Align the surface at {args[5]:g}°", goes=True)
+        return dict(sample_id=args[1], holder_id=args[0], what=f"Align the surface at {args[5]:g}°", goes=True, seconds=90)
     if name == "exchange_holder":
         return dict(what="Change the bar")
     if name == "move_stages":

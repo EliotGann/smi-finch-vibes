@@ -62,6 +62,11 @@ export default function Measure({ state, bookmarks, request }) {
   const listed = samples.filter(s => s.holder_id === mounted).length, unplaced = mounted ? listed - onHolder.length : 0;
   // What the last hundred queue steps measured of these samples, to carry on where an earlier batch stopped.
   const fates = fatesOf(state), done = chosen.filter(s => ['measured', 'waiting', 'running'].includes(fates[s.id]?.word));
+  // Values of the spreadsheet that some of the chosen samples share, to leave those out in one go.
+  const groups = here || chosen.length < 3 ? [] : [...new Set(chosen.flatMap(s => Object.keys(s.md?.columns || {})))].flatMap(column => {
+    const values = [...new Set(chosen.map(s => String(s.md?.columns?.[column] ?? '')))].filter(Boolean);
+    return values.length < 2 || values.length > 8 ? [] : values.map(value => ({ column, value, ids: chosen.filter(s => String(s.md?.columns?.[column] ?? '') === value).map(s => s.id) }));
+  });
   const own = new Map(chosen.map(s => [s.id, ownSettings(s, settings)])), special = chosen.filter(s => Object.keys(own.get(s.id)).length);
   const words = [...new Set(special.flatMap(s => Object.keys(own.get(s.id))))].map(k => ({ exposure: 'exposure time', pattern: 'line', turn: 'zero angle', offset: 'offset' })[k]);
   const draft = {
@@ -108,6 +113,8 @@ export default function Measure({ state, bookmarks, request }) {
           {strays ? 'Use instead' : 'Choose'} all {onHolder.length} placed on {stage || 'the bar or holder on the stage'}</button>
         {others.map(h => { const have = h.placed.every(s => marked.some(m => m.id === s.id)); return <button type="button" key={h.id} disabled={have}
           title={exchanger ? 'The sample exchanger brings it' : 'The queue stops when the bar has to be changed'} onClick={() => setMarked([...marked, ...h.placed.filter(s => !marked.some(m => m.id === s.id))])}>Also all {h.placed.length} on {h.name}</button>; })}
+        {!here && groups.length > 0 && <select aria-label="Leave out samples by a column" value="" onChange={e => { const g = groups[+e.target.value]; setMarked(marked.filter(m => !g.ids.includes(m.id))); }}>
+          <option value="">Leave out those with…</option>{groups.map((g, i) => <option key={i} value={i}>{g.column} {g.value} ({g.ids.length})</option>)}</select>}
         {!here && done.length > 0 && done.length < chosen.length && <button type="button" title="To carry on where an earlier batch stopped" onClick={() => setMarked(marked.filter(m => !done.some(d => d.id === m.id)))}>Leave out the {done.length} measured or waiting already</button>}
         {strays && !loose && <small role="status">{bars > 1 ? `Samples on ${bars} bars. ` : 'These are not on the bar that is on the stage. '}{exchanger ? 'The sample exchanger changes them.' : 'The queue stops when the bar has to be changed, and waits for you.'}</small>}
         {!onHolder.length && <small>{!stage ? 'First say which bar or holder is on the stage: open Samples, then the bar or holder.' : `No sample on ${stage} has a position yet. Place them on the Camera page.`}</small>}

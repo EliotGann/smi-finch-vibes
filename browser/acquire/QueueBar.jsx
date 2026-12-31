@@ -73,11 +73,12 @@ export default function QueueBar({ state, status, navigate }) {
         : active ? <><strong>{paused ? 'Paused' : 'Running'}</strong> <span className="queue-now" title={name}>{name || 'going to the next step'}</span></>
           : waits ? <><strong>{state.autostart ? 'Starting' : 'Not running'}</strong> <span className="queue-now">{more}{waiting[0] && ` · next ${itemText(waiting[0])}`}</span></>
             : <span>Nothing is running or waiting.{last && ` Last: ${itemText(last)}, ${last.outcome === 'completed' ? 'done' : `ended with “${last.outcome}”`}${last.finished ? ` at ${new Date(last.finished * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}${last.scan_ids?.length ? `, scan ${last.scan_ids[0]}` : ''}.`}</span>}</div>
-      <div className="second">{waits && state.other_bar && !notice ? <span role="alert">{state.other_bar}. Change it before you press Start.</span> : (notice || dark || noBeam) ? <span role="alert">{notice || dark || noBeam}{(dark || noBeam) && !notice && <HelpLink id="no-beam" title="What to do when there is no beam" />}{active && more && !notice && ` then ${more}`}</span>
+      <div className="second">{waits && state.other_bar && !notice ? <span role="alert">{state.other_bar}. Change it before you press Start.</span> : (notice || dark || noBeam) ? <span role="alert">{(notice.length > 60 ? '' : notice) || dark || noBeam}{(dark || noBeam) && !notice && <HelpLink id="no-beam" title="What to do when there is no beam" />}{active && more && !notice && ` then ${more}`}</span>
         : active ? <span>{[running?.points > 1 && (done != null ? `image ${done} of ${running.points}` : `${running.points} images`), running?.seconds > 0 && `at least ${duration(running.seconds)}`,
           more && `then ${more}`, state.pause_pending ? 'pausing after this image…' : state.stop_pending ? 'the queue stops after this' : paused && beamOn].filter(Boolean).join(' · ')}</span>
           : <span>{beamOn}</span>}</div>
     </div>
+    {notice.length > 60 && <div className="shutter-question" role="alertdialog" aria-label="Queue message"><span>{notice}</span><button onClick={() => setNotice('')}>Close</button></div>}
     {asking && waits && <div className="shutter-question" role="alertdialog" aria-label="The photon shutter is closed">
       <strong>The photon shutter is closed, and this queue does not open it.</strong>
       <span>{more}, first {itemText(waiting[0])}. New data goes to {status?.proposal || 'an unknown proposal'}.</span>
