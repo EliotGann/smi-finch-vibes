@@ -1610,6 +1610,7 @@ button.urgent { background: #b3261e; border-color: #b3261e; color: white; animat
 .photo-bar input[type=number] { width: 5.5rem; }
 .photo-bar input[list] { flex: 1; min-width: 0; }
 .photo-bar .photo-size label { flex: none; }
+.photo-outboard .long { flex-basis: 100%; }
 .photo-outboard { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .8rem; }
 .photo-names { display: grid; gap: .3rem; }
 .photo-names label { display: flex; align-items: center; gap: .4rem; }

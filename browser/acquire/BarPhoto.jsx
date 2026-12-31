@@ -371,7 +371,7 @@ export default function BarPhoto({ request, bookmarks, enabled, close, done }) {
             <label title="Only needed to straighten a photo taken at an angle, with the other two corners">Width <input type="number" step="any" min="0" aria-label="Width of the bar (mm)" value={marks.width ?? ''} onChange={number('width')} /> mm</label>
           </div>
           <div className="photo-outboard" role="radiogroup" aria-label="Which edge the corners are on">
-            <span>Corners A and B are on the mounted bar's</span>
+            <span className="long">Corners A and B are on the mounted bar's</span>
             {[['top', 'top edge'], ['bottom', 'bottom edge']].map(([v, t]) => <label key={v} className="check"><input type="radio" name="edge" checked={marks.edge === v} onChange={() => commit((m) => ({ ...m, edge: v }), false)} /> {t}</label>)}
           </div>
           <div className="photo-outboard" role="radiogroup" aria-label="Which end is outboard">

@@ -38,11 +38,11 @@ export default function FindBar({ find, blocker }) {
         </div>
       </>}
       {step === 'review' && (plan ? <>
-        <ul className="find-agree" aria-label="How well the clicks agree with the photo">
+        {plan.agree && <ul className="find-agree" aria-label="How well the clicks agree with the photo">
           <li className={Math.abs(plan.agree?.difference) <= 0.5 ? 'good' : ''}>Length: {plan.agree?.length} mm between the corners, {plan.agree?.typed} mm in the photo ({sign(plan.agree?.difference)} mm).</li>
           <li className={Math.abs(plan.agree?.tilt) <= 1 ? 'good' : ''}>The bar is tilted by {plan.agree?.tilt}° in the plane; the samples follow that line.</li>
           {plan.notes.map((n) => <li key={n}>{n}.</li>)}
-        </ul>
+        </ul>}
         {plan.problems.map((p) => <p key={p} role="alert" className="refuse">{p}.</p>)}
         {plan.ok && check && <div className="actions find-check">
           <span>Look at one sample: <b>{check.name}</b>.</span>
@@ -56,8 +56,8 @@ export default function FindBar({ find, blocker }) {
         {now.shift && <small>All places moved by {sign(now.shift[0] / 1000, 2)} mm in X and {sign(now.shift[1] / 1000, 2)} mm in Y. <button onClick={() => find.set({ shift: null })}>Undo</button></small>}
         <div className="actions find-fill">
           {kept.length > 0 && <label className="check"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} /> Also replace {kept.length === 1 ? 'the confirmed position' : `${kept.length} confirmed positions`} of {kept.slice(0, 3).map((r) => r.name).join(', ')}{kept.length > 3 ? '…' : ''}</label>}
-          <button className="primary" disabled={!plan.ok || busy || !fits.length} onClick={find.fill}>Fill in the {fits.length} places</button>
-          {!plan.ok ? <small>Not possible: {plan.problems[0] || 'no samples'}.</small> : !fits.length ? <small>{kept.length ? 'Every place is confirmed already.' : 'No place can be reached by the stages.'}</small>
+          <button className="primary" disabled={!plan.ok || busy || !fits.length} onClick={find.fill}>{plan.ok ? `Fill in the ${fits.length} places` : 'Fill in the places'}</button>
+          {!plan.ok ? <small>Not possible yet: see the red line.</small> : !fits.length ? <small>{kept.length ? 'Every place is confirmed already.' : 'No place can be reached by the stages.'}</small>
             : kept.length > 0 && !replace ? <small>{kept.length} confirmed {kept.length === 1 ? 'position stays' : 'positions stay'} as {kept.length === 1 ? 'it is' : 'they are'}.</small> : <small>They stay marked as to be confirmed.</small>}
           <button onClick={find.again}>Click the corners again</button>
         </div>
