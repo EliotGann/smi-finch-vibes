@@ -520,7 +520,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
                     until(lambda: js('return !!document.querySelector(".scan-footprint polygon")'))
                 click('Add to the queue')
                 until(lambda:queued_items[-1]['name']==plan)
-                assert queued_items[-2]['name']=='load_sample' and queued_items[-1]['kwargs']['md']=={'sample_name':'Film XY','sample_id':'s','holder_id':'h','sample_metadata':{'notes':'annealed film'}}
+                assert queued_items[-2]['name']=='load_sample' and queued_items[-1]['kwargs']['md']=={'sample_name':'Film XY','sample_id':'s','holder_id':'h','planned_at':[101.0,55.0],'sample_metadata':{'notes':'annealed film'}}
             click('Experiment')
             js('document.querySelector("[aria-controls=bookmark-panel]").click();')
             until(lambda: js('return ![...document.querySelectorAll("button")].find(b=>b.textContent==="Move to now…").disabled'))

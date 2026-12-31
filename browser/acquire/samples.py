@@ -364,6 +364,18 @@ class SampleBook:
             return None
         return dict(holder_id=mounted, updated=s["updated"], at=[pose["piezo_x"], pose["piezo_y"]])
 
+    def present(self):
+        """{id: (holder, version, piezo X and Y or None)} of every sample."""
+        with self.lock:
+            self.load()
+            found = {}
+            for key, s in self.records.items():
+                if key.startswith("sample:"):
+                    pose = s.get("refined") or s.get("nominal") or {}
+                    at = [pose.get("piezo_x"), pose.get("piezo_y")]
+                    found[s["id"]] = (s.get("holder_id"), s["updated"], at if all(isinstance(v, (int, float)) for v in at) else None)
+            return found
+
     def bars(self):
         """Which holder is on the stage, and all names."""
         with self.lock:

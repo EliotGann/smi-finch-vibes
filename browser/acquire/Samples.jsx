@@ -54,6 +54,8 @@ function NextStep({ bookmarks, holders, measure, camera, act }) {
   const filled = holders.filter((h) => h.sample_ids.length);
   if (!samples.length || (!bar && !filled.length)) return null;
   if (!bar) return <p className="next-step"><b>Next:</b> which one is on the stage?{filled.slice(0, 4).map((h) => <button key={h.id} className="primary" onClick={() => act(() => putOnStage(bookmarks, h))}>{h.name}</button>)}</p>;
+  const waits = (h) => samples.some((s) => s.holder_id === h.id && bookmarks.fates?.[s.id]?.word === 'waiting'), then = !waits(bar) && holders.find((h) => h.id !== mounted && waits(h));
+  if (then) return <p className="next-step"><b>Next:</b> {then.name} waits in the queue. Put it on the stage.<button className="primary" onClick={() => act(() => putOnStage(bookmarks, then))}>{then.name} is there now</button></p>;
   if (!list.length) return <p className="next-step"><b>Next:</b> {bar.name} is on the stage and has no samples yet. Choose samples below and put them on it.</p>;
   if (placed.length < list.length) return <p className="next-step"><b>Next:</b> {list.length - placed.length} of {list.length} on {bar.name} have no position.<button className="primary" onClick={() => camera('place')}>Place them on the camera</button></p>;
   if (unsure.length) return <p className="next-step"><b>Next:</b> nobody has seen {unsure.length === 1 ? 'one position' : `${unsure.length} positions`} on {bar.name} yet.<button className="primary" onClick={() => camera('check')}>Check on the camera</button><button onClick={() => measure(placed)}>Measure without looking…</button></p>;

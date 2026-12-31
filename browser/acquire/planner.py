@@ -1,5 +1,6 @@
 """Checks a scan drafted on the Experiment page and shows its queue item. No worker connection."""
 
+import copy
 from dataclasses import asdict
 import math
 from typing import Annotated, Literal
@@ -199,7 +200,7 @@ class Place(BaseModel):
     turn: Finite = Field(0, ge=-180, le=180)  # the stage angle at which it faces the beam, added to a rotation
 
     def md(self):
-        return dict(sample_id=self.id, holder_id=self.holder_id, **({'sample_metadata': self.metadata} if self.metadata else {}))
+        return dict(sample_id=self.id, holder_id=self.holder_id, **({'planned_at': list(self.at)} if self.at else {}), **({'sample_metadata': self.metadata} if self.metadata else {}))
 
 
 class Grid(BaseModel):
@@ -317,6 +318,48 @@ def axes_of(m, energies, arc, center, shift=(0, 0), exposure=None):
         found.append((Axis('time', dict(n_frames=m.series.count, period=0, every=m.series.every)),
                       f'{m.series.count} times' + (f', one every {m.series.every:g} s' if m.series.every else '')))
     return [a for a, _ in found], [w for _, w in found if w]
+
+
+def follow(items, samples):
+    """Waiting queue items with the present version and position of their samples: all items, the first changed one, how many scans changed.
+
+    `samples` is {id: (holder, version, (x, y) or None)}. A sample that is gone or on another holder is left as it is, and refused.
+    """
+    out, first, scans = [], None, 0
+    for i, item in enumerate(items):
+        new = copy.deepcopy({k: item[k] for k in ('item_type', 'name', 'args', 'kwargs', 'meta') if k in item})
+        args = new.get('args') or []
+        if new.get('name') in ('load_sample', 'align_sample') and len(args) > 2:
+            holder, version, _ = samples.get(args[1], (None, None, None))
+            if holder == args[0] and version != args[2]:
+                args[2] = version
+                first = i if first is None else first
+        elif new.get('name') == 'acquire_from_spec' and args and isinstance(args[0], dict):
+            md = args[0].get('md') or {}
+            planned, at = md.get('planned_at'), samples.get(md.get('sample_id'), (None, None, None))[2]
+            if planned and at and max(abs(a - b) for a, b in zip(planned, at)) > 0.001:
+                step = [b - a for a, b in zip(planned, at)]
+                for part in [*(args[0].get('axes') or []), args[0].get('spots') or {}]:
+                    if 'center' in part:
+                        part['center'] = [round(c + d, 4) for c, d in zip(part['center'], step)]
+                        if part.get('type') == 'spatial':
+                            part.update({k: [round(v + d, 4) for v in part[k]] for k, d in zip('xy', step) if k in part})
+                md['planned_at'] = list(at)
+                scans += 1
+                first = i if first is None else first
+        elif new.get('name') in ('scan', 'grid_scan'):  # quick scans of listed samples
+            md = (new.get('kwargs') or {}).get('md') or {}
+            planned, at = md.get('planned_at'), samples.get(md.get('sample_id'), (None, None, None))[2]
+            if planned and at and max(abs(a - b) for a, b in zip(planned, at)) > 0.001:
+                for n, name in enumerate(args):
+                    if name in (X, Y):
+                        step = at[(X, Y).index(name)] - planned[(X, Y).index(name)]
+                        args[n + 1:n + 3] = [args[n + 1] + step, args[n + 2] + step]
+                md['planned_at'] = list(at)
+                scans += 1
+                first = i if first is None else first
+        out.append(new)
+    return out, first, scans
 
 
 def used_places(items):
@@ -518,7 +561,7 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
                         + (count // (trial[-1].count if m.series else 1) if energies else 0) * SETTLE)
             last = (energies[0] if back else energies[-1]) if energies else None
             heat = f'Heat to {temperature:g} °C and wait {soaks[warm]:g} s once it is there. ' if temperature is not None and leads and not n else ''
-            where = ('Again, backwards' if again and not beside else f'Beside {name}, as background' if beside else ('Align ' if aligns else 'Go to ') + name if place
+            where = ('Again, backwards' if again and not beside else f'{shift[0]:+g} µm in X and {shift[1]:+g} µm in Y beside {name}, as background' if beside else ('Align ' if aligns else 'Go to ') + name if place
                      else name + (', around the present position' if placed else ', without moving'))
             if arc and not late and i % 2 and len(arc) > 1:
                 now[0] += ' (the other way round)'

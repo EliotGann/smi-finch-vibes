@@ -26,7 +26,9 @@ export function HolderOptions({ holders, proposal }) {
 // Only one holder can be on the stage, so choosing one here is a statement about the real one.
 export async function putOnStage(bookmarks, holder) {
   const left = bookmarks.queued ? `\n\n${bookmarks.queued} ${bookmarks.queued === 1 ? 'sample' : 'samples'} of the present one still wait in the queue. The queue stops at the first of them, because it is no longer on the stage. Remove them first, or let them finish.` : '';
-  if (!window.confirm(`Is ${holder.name} on the stage now? Finch records it as the bar or holder being measured. Nothing moves.${left}`)) return;
+  const aligned = (bookmarks.samples || []).filter((s) => s.holder_id === holder.id && s.aligned).length;
+  const again = aligned ? `\n\n${aligned} of its samples were aligned when it was on the stage before. That no longer counts, because a bar never sits exactly as before.` : '';
+  if (!window.confirm(`Is ${holder.name} on the stage now? Finch records it as the bar or holder being measured. Nothing moves.${left}${again}`)) return;
   await bookmarks.edit({ op: 'mount', holder_id: holder.id, previous: bookmarks.mounted });
 }
 

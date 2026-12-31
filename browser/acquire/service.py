@@ -68,7 +68,7 @@ class Acquisition:
         self.login = Login()
         self.cleanup.callback(self.login.close)
         self.trend = deque(maxlen=1800)
-        self.lights = Lights()
+        self.lights, self.unaligned = Lights(), set()  # scans without beam, and those of a film that could not be aligned
         self.beamline_lock = asyncio.Lock()
         self.beamline = None
         self.beamline_time = -math.inf
@@ -226,9 +226,12 @@ class Acquisition:
         for item in (*state["queue"], *state["history"], state.get("running_item")):
             if item and not item.get("sample") and item.get("sample_id") in names:
                 item["sample"] = names[item["sample_id"]]
-        failed = {s["id"] for s in catalogue.get("samples", []) if s.get("aligned") and not s["aligned"].get("ok")}
+        failed = {s["id"]: s["aligned"].get("at") or 0 for s in catalogue.get("samples", []) if s.get("aligned") and not s["aligned"].get("ok")}
         for item in state["history"]:
-            item["unaligned"] = bool(item.get("grazing") and item.get("sample_id") in failed)
+            # Measured after the failure. It stays true when the bar is put back later, which ends the alignments.
+            if item.get("grazing") and item.get("sample_id") in failed and (item.get("started") or 0) >= failed[item["sample_id"]] - 1:
+                self.unaligned.add(item["uid"])
+            item["unaligned"] = item["uid"] in self.unaligned
             if item.get("data") and "dark" not in item:
                 item["dark"] = self.lights.dark(item.get("started"), item.get("finished"))
 
@@ -556,6 +559,26 @@ class Acquisition:
                         f"{holders['names'].get(holders['mounted'], 'No bar')} is on the stage")
         return ""
 
+    async def follow_samples(self):
+        """Let waiting steps use the samples as they are now, and return how many scans changed.
+
+        The worker refuses a step whose sample was edited after it was queued, and a scan with spots names places on the
+        stage. After a bar was shifted, or a position confirmed, both would stop the queue in the middle of the night.
+        """
+        if self.bookmarks is None or self.add_batch is None or not self.backend.queue_controls:
+            return 0
+        waiting = (await self.backend.get("queue/get"))["items"]
+        if not any(i.get("name") in ("load_sample", "align_sample") for i in waiting):
+            return 0
+        now = await asyncio.to_thread(self.samples().present)
+        fresh, first, scans = planner.follow(waiting, now)
+        if first is None:
+            return 0
+        # Added before the old ones go, so that nothing is lost if the connection breaks in between.
+        await self.add_batch({"items": fresh[first:], "pos": "back"})
+        await self.backend.queue_controls.post("queue/item/remove/batch", {"uids": [i["item_uid"] for i in waiting[first:]]})
+        return scans
+
     async def enqueue(self, items):
         """Add to the back, but before a last step that closes the photon shutter, unless these open it themselves."""
         place = {"pos": "back"}
@@ -801,9 +824,12 @@ class Acquisition:
         if resource == "queue-action" and backend.queue_controls:
             if body["action"] in ("start", "resume", "reload"):
                 await self.refuse_direct_beam()
+            expected = body["expected"]
             if body["action"] == "start":
                 await self.refuse_other_bar()
-            return {"message": await backend.queue_controls.run(body["action"], body["expected"], body.get("shutter"))}
+                if (await backend.read("status")).get("plan_queue_uid") == expected and await self.follow_samples():
+                    expected = (await backend.read("status")).get("plan_queue_uid")  # the same steps, with the present positions
+            return {"message": await backend.queue_controls.run(body["action"], expected, body.get("shutter"))}
         if resource == "click-move" and self.review:
             if set(body) - {"camera"} != {"move_id"}:
                 raise ValueError("Submit only the current preview ID")
@@ -823,6 +849,11 @@ class Acquisition:
             reply = await (self.import_samples(body, proposal) if body.get("op") == "import"
                            else asyncio.to_thread(self.samples().edit, body, proposal))
             reply["catalogue"] = dict(reply["catalogue"], proposal=proposal)
+            if body.get("op") in ("place", "shift", "position", "confirm", "edit", "swap", "import") and not body.get("dry_run"):
+                try:
+                    reply["followed"] = await self.follow_samples()
+                except Exception as exc:  # the edit itself is done; Start tries again
+                    reply["followed_problem"] = f"The waiting scans could not be updated: {exc}"
             return reply
         if resource == "sample-sheet":
             data = b64decode(body["data"]) if "data" in body else body["text"].encode()

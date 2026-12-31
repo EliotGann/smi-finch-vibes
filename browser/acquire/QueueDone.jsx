@@ -33,12 +33,12 @@ export default function QueueDone({ state, request, view }) {
     }
   }
   // The latest attempt of each scan counts: one that was repeated and worked is not offered again.
-  const latest = new Map(), key = (i) => `${i.sample_id || i.sample}|${i.what}`;
+  const latest = new Map(), key = (i) => `${i.sample}|${i.what}`;
   done.forEach((i) => { if (!latest.has(key(i))) latest.set(key(i), i); });
   const queued = new Set((state.queue || []).filter((i) => i.data).map(key));
   const missing = [...latest.values()].filter((i) => i.name === 'acquire_from_spec' && resultOf(i).key !== 'done' && !queued.has(key(i))).reverse();
   async function repeatAll() {
-    if (!window.confirm(`Add these ${missing.length} scans to the queue again?\n\n${missing.slice(0, 8).map((i) => `${i.sample}: ${resultOf(i).text.slice(0, 40)}`).join('\n')}${missing.length > 8 ? '\n…' : ''}`)) return;
+    if (!window.confirm(`Add these ${missing.length} scans to the queue again?\n\n${missing.slice(0, 8).map((i) => i.sample).join(', ')}${missing.length > 8 ? ' …' : ''}`)) return;
     setBusy('all');
     let added = 0;
     try {
@@ -55,6 +55,7 @@ export default function QueueDone({ state, request, view }) {
   }
   return <section aria-label="Measured" className="queue-table queue-done">
     <h2>Measured <small>{count.done || 0} done{bad.length > 0 && <b>, {bad.join(', ')}</b>}{done.length >= 40 && ', of the last hundred steps'}</small></h2>
+    {notice && <p role="status">{notice}</p>}
     {missing.length > 0 && <button disabled={Boolean(busy)} onClick={repeatAll}>Repeat the {missing.length} that did not work…</button>}
     <table>
       <thead><tr><th>Ended</th><th>Sample</th><th>What</th><th>Result</th><th /></tr></thead>
@@ -65,6 +66,5 @@ export default function QueueDone({ state, request, view }) {
           {i.name === 'acquire_from_spec' && <button className={r.key === 'done' ? 'quiet-link' : ''} disabled={Boolean(busy)} title="Adds the same measurement to the queue, at the present position of the sample in the list" onClick={() => repeat(i)}>Repeat</button>}</td></tr>; })}</tbody>
     </table>
     {done.length > 12 && !all && <button onClick={() => setAll(true)}>Show all {done.length}</button>}
-    {notice && <p role="status">{notice}</p>}
   </section>;
 }

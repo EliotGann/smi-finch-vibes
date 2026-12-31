@@ -308,3 +308,29 @@ def test_a_picture_of_each_sample_and_saxs_only_where_asked():
     shots = [i for i in plan['items'] if i['name'] == 'camera_snapshot']
     assert len(shots) == 2 and shots[1]['kwargs']['md']['sample_name'] == 'film1'
     assert [len(s['detectors']) for s in scans] == [1, 1, 2, 2]
+
+
+def test_waiting_scans_follow_a_shifted_bar_and_a_confirmed_position():
+    from acquire.planner import follow
+
+    plan, scans = films(2, pattern=dict(width=20, nx=3), background=(0, 100))
+    waiting = [dict(i, item_uid=str(n), user='x') for n, i in enumerate(plan['items'])]
+    same = {f's{i}': ('h', 1.0, (1000 * i, 7)) for i in range(2)}
+    assert follow(waiting, same)[1:] == (None, 0)
+    fresh, first, changed = follow(waiting, {'s0': ('h', 1.0, (0, 7)), 's1': ('h', 2.0, (1300, 7))})
+    assert (first, changed) == (3, 2) and fresh[3]['args'][:3] == ['h', 's1', 2.0] and 'item_uid' not in fresh[3]
+    grid, beside = (fresh[n]['args'][0]['axes'][0] for n in (4, 5))
+    assert (grid['x'], grid['center']) == ([1290, 1300, 1310], [1300, 7]) and (beside['x'][1], beside['y'] if 'y' in beside else None, beside['center']) == (1300, None, [1300, 107])
+    assert waiting[4]['args'][0]['axes'][0]['center'] == [1000, 7]
+    assert follow([dict(i, item_uid='0') for i in fresh], {'s0': ('h', 1.0, (0, 7)), 's1': ('h', 2.0, (1300, 7))})[1] is None
+    assert follow(waiting, {'s1': ('other', 2.0, (1300, 7))})[0][3]['args'][2] == 1.0
+
+
+def test_quick_scans_of_samples_follow_too():
+    from acquire.planner import Quick, follow, quick
+
+    sample = dict(id='s', holder_id='h', updated=1.0, name='film', at=(100, 7))
+    for kind, args in (('grid', ['sample_piezo_y', 2, 12, 5, 'sample_piezo_x', 145, 155, 5]), ('line_x', ['sample_piezo_x', 145, 155, 'sample_piezo_y', 7, 7])):
+        items = quick(Quick(kind=kind, where='samples', samples=[sample], width=10, height=10), 1e4)
+        fresh, first, scans = follow(items, dict(s=('h', 2.0, (150, 7))))
+        assert first == 0 and scans == 1 and fresh[1]['args'][1:] == args
