@@ -174,6 +174,19 @@ def test_beam_setup_page(monkeypatch, tmp_path, firefox):  # noqa: F811
         press("Accept as the direct beam")
         until(lambda: beamline.posted[-1] == "setup_save_center")
 
+        # An older worker publishes the stored lists as text: the step shows them, and a save that cannot be undone says so.
+        published = json.loads(store.data[PUBLISHED])
+        plain = json.dumps(published)
+        published["md"] = dict(saxs=dict(beam_centre="[41.0, 29.0]", sdd=5000.0, bs="rod", bs_x=3.2), waxs=dict(beam_centre="unknown"))
+        published["saved"].append(dict(what="center", det="saxs", at=11.0, undone=False, old_md="{'beam_centre': [1, 2]}"))
+        store.data[PUBLISHED] = json.dumps(published)
+        js("const d = document.querySelector('details.setup-step[data-step=\"12\"]'); if (!d.open) d.querySelector('summary').click()")
+        until(lambda: shows("Stored now") and shows("(41, 29)"))
+        assert not shows("This page has a problem")
+        open_step("Centre the SAXS beamstop")
+        until(lambda: shows("The last save cannot be undone"))
+        store.data[PUBLISHED] = plain
+
         # The beamstop is out: Put the beamstop in keeps the attenuation, if the worker can; the top button is not "Back to measuring".
         published = json.loads(store.data[PUBLISHED])
         published.update(beam=True, beamstop=dict(kind="rod", state="rod_removed", x=4.5, y=0, saved_x=3.2), unreachable=["attenuator foil 1-2"])

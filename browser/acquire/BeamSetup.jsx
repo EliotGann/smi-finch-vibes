@@ -4,7 +4,7 @@ import { palettes } from '../contrast';
 import { DetectorPicture } from './SetupPicture';
 import { Steps } from './SetupSteps';
 import { usePersisted } from './usePersisted';
-import { beamstopNow, factorName, feedbackWords, measuredCentre, mm, rate, shadowToMm } from './setupLogic';
+import { factorName, feedbackWords, measuredCentre, mm, rate, readSetup, shadowToMm } from './setupLogic';
 
 const BUSY = ['sending', 'accepted', 'unknown'];
 const EXPANDS = new Set([3, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]); // the others are one line: Phoebus or the hall
@@ -40,7 +40,7 @@ function Strip({ status, setup }) {
 
 export default function BeamSetup({ state, staff }) {
   const [status] = usePoll('beamline-status', 2000), [data] = usePoll('setup-state', 2000);
-  const setup = data?.published && { ...data.published, beamstop: beamstopNow(data.published.beamstop) }, places = data?.places || [];
+  const setup = readSetup(data?.published), places = data?.places || [];
   const [tab, setTab] = usePersisted('smi.setup.tab', 'camera');
   // At most one step is open, and none when the page is opened. Only a click opens one.
   const [open, setOpen] = useState(null), [exposure, setExposure] = usePersisted('smi.setup.exposure', '1');

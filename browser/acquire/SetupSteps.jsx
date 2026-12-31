@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Shutter } from './panels';
-import { DANGER, LADDER, isDark, SHOT_LIMIT, WARN, factorName, feedbackWords, level, measuredCentre, mm, ologText, pixels, predict, rate, same, shadowStep, stepLess, when } from './setupLogic';
+import { DANGER, LADDER, isDark, SHOT_LIMIT, WARN, factorName, feedbackWords, level, measuredCentre, mm, ologText, pixels, predict, rate, same, shadowStep, stepLess, undoWhy, when } from './setupLogic';
 
 const STANDARD = ['YAG', 'AgB', 'blank', 'direct beam'];
 const Words = ({ children }) => <p className="setup-line">{children}</p>;
@@ -208,7 +208,8 @@ export function Steps({ c }) {
         ? <>Scan: the beam is centred at {mm(middle, 2)}. <button disabled={!c.ready || !c.offers('setup_move') || Boolean(moveWhy)} onClick={() => c.act('beamstop', { action: 'move', axis, value: middle })}>Move there</button> Nothing is saved.</>
         : `Scan: ${proposal.text || 'no clear result'}.`}</p>}
       <div className="setup-row"><button className="primary" disabled={!c.offers('setup_move') || bs?.state !== 'in'} onClick={() => c.act('beamstop', { action: 'save_beamstop' })}>Save this position</button>
-        <button disabled={!c.offers('setup_move')} title="Takes back the last save of a beamstop position, a direct beam or a WAXS offset, once" onClick={() => c.act('beamstop', { action: 'undo' })}>Undo the last save</button></div>
+        <button disabled={!c.offers('setup_move') || Boolean(undoWhy(setup))} title="Takes back the last save of a beamstop position, a direct beam or a WAXS offset, once" onClick={() => c.act('beamstop', { action: 'undo' })}>Undo the last save</button></div>
+      {undoWhy(setup) && <p className="setup-why">{undoWhy(setup)}</p>}
       {bs && bs.state !== 'in' && <p className="setup-why">Saving needs the beamstop in: it is {bs.state}.</p>}
       {bs && !(step > 0) && <p className="setup-why">Enter a step above 0 mm: Left and Right are off.</p>}
       <Missing plans={c.lacking('setup_move', 'setup_scan_beamstop')} /><Note c={c} step="beamstop" />
