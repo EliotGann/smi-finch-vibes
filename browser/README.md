@@ -168,6 +168,10 @@ does it (`note-state` and `note`). The control is shown only while the IOC's clo
 nothing running, or only an alignment, setup or snapshot run, it waits for the next measurement. The condition of the Experiment page is
 what you plan for the scans you add; the Note condition is what is true now and goes with every scan, also those already queued.
 
+In Analysis, Explore shows a small section "Notes kept with this scan" for a scan whose start document has `user_notes` (`RunNotes.jsx`, `run_notes.py`, the action `notes`):
+the condition at the start, the remarks typed before it, and from the `user_notes` stream (read like the other streams, `run["user_notes"].base["internal"]`) the remarks typed
+while it ran and the changes of the condition, in local time.
+
 ## Beam setup (staff)
 
 The page **Beam setup** is visible only with Staff tools on (`acquire/BeamSetup.jsx`, `SetupSteps.jsx`, `SetupPicture.jsx`, service
