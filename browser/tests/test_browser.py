@@ -402,7 +402,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             firefox('AcceptAlert', {})
             until(lambda: ('POST', '/api/environment/close') in queue_requests)
             until(lambda: in_queue('return doc.body.innerText.includes("Worker environment closed.");'))
-            assert js('return [...document.querySelectorAll(".page-rail button")].map(b => b.textContent)') == ['Camera', 'Alignment', 'Beam setup', 'Samples', 'Environment', 'Experiment', 'Queue', 'Help']
+            assert js('return [...document.querySelectorAll(".page-rail button")].map(b => b.textContent)') == ['Camera', 'Alignment', 'Beam setup', 'Samples', 'Sample exchanger', 'Environment', 'Experiment', 'Queue', 'Help']
             def tile_above_tools(panel):
                 return js('''const tile=document.querySelector(`[aria-controls="${arguments[0]}"]`).getBoundingClientRect();
                     const rail=document.querySelector('.page-rail').getBoundingClientRect();

@@ -453,6 +453,53 @@
       ]
     },
     {
+      "id": "sample-exchanger",
+      "group": "More kinds of measurement",
+      "title": "The sample exchanger: changing the bar",
+      "also": [
+        "exchanger",
+        "exchange",
+        "garage",
+        "place",
+        "places",
+        "load",
+        "bar",
+        "homing",
+        "smaract",
+        "smaracts",
+        "home",
+        "banner",
+        "safe to run",
+        "hold",
+        "stop",
+        "recover"
+      ],
+      "intro": "The exchanger brings a whole bar from its place in the garage to the stage and back, in about 3 minutes. Everything about it is on one page, Sample exchanger. The page appears when the exchanger is connected to Finch; without it, the bar on the stage is changed by hand.",
+      "steps": [
+        {
+          "text": "The top line of the page says Safe to run: Bar 3 is on the stage, or the first reason why not. The 8 places are shown in 4 rows of 2. Each has the bar kept there, how many of its samples are placed, aligned and measured, and whether the place is full, empty or not known. Which bar is kept in a place is chosen under its name; the choice is kept for everybody."
+        },
+        {
+          "text": "Load brings that bar to the stage. A bar that is on the stage goes back to its own place first, and the page says so before it starts. Return the bar leaves the stage empty. Load is grey, with the reason beside it, when the chamber is not pumped, a scan or the queue runs, or the photon shutter is open."
+        },
+        {
+          "text": "While the exchanger works, a banner on every page of the Control window says which bar goes back and which comes, what it does now, how far it is and how long it takes. The stages and the WAXS arc are the exchanger's until it is done: moving them, the camera clicks, exposures and Start wait, and the reason is written beside them. Hold stops the arm where it is and Resume goes on. Stop ends it; then nothing moves until staff have looked at the arm."
+        },
+        {
+          "text": "After an exchange the banner says Bar 5 is on the stage. Safe to run. After a fault it says what happened and what is known about where the bar is. Ask staff: Recover brings the arm home and needs Staff tools."
+        },
+        {
+          "text": "After every venting of the chamber you are asked to confirm that no special stage (for example a heating stage) is on the sample stage and that the nanopositioner is in place. The answer is kept with your name and the time. Nothing is loaded without it."
+        },
+        {
+          "text": "A plan with several bars (Experiment, Several bars in one night) has the exchange between the bars in the queue, with the bar's name and 3 minutes. A bar that is kept in no place of the exchanger is refused when the plan is made."
+        },
+        {
+          "text": "If you put another bar on the stage by hand (Samples, This is on the stage), Finch asks whether the SmarActs were homed afterwards. They can lose their position when a bar is loaded by hand, and then all saved positions and alignments are off. Not yet leaves a reminder on Samples and Camera, and among the questions of Add and start now, until somebody says it was done. Finch cannot home them; the exchanger homes them in every exchange."
+        }
+      ]
+    },
+    {
       "id": "stop-safely",
       "group": "While it runs, and afterwards",
       "title": "Stop safely",

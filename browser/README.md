@@ -179,6 +179,32 @@ the last saved beamstop position (the worker's records, kept in Redis db 2 so th
 It stays until the detector is within 0.8 × the limit, so that a flickering readback cannot switch it on and off. It is not shown
 while the detector moves, when nothing was ever saved, or when the distance cannot be read.
 
+## Sample exchanger
+
+The page **Sample exchanger** (`acquire/Exchanger.jsx`, service side `acquire/exchanger.py`) is a page of its own, not part of Samples: users load
+whole bars and the garage of 8 places needs the room, while Samples is about the samples in a bar. It is shown to users when the readings
+exist and to staff always (with a note that the exchanger is not set up). What the worker and the controller must offer is in
+`campaign/exchanger/CONTRACT.md`; the readings go through the optional address names `exchanger_state`, `exchanger_step`, `exchanger_progress`,
+`exchanger_slot`, `exchanger_gripper`, `exchanger_slot_1` to `_8`, `exchanger_safe`, `exchanger_ready`, `exchanger_why_not`,
+`exchanger_control`, `exchanger_result` and `exchanger_homed` in the private table. Without `exchanger_state` nothing of it is shown to users.
+
+- **Places** are the sample store's: `magazine.slots` and `magazine_slot` of the holder (op `bar_place`, 1 to 8, row `(n-1)//2`, column `(n-1)%2`).
+  Loading sets `mounted` when the exchange ends (`exchange_done`); `unmount` clears it. A slot 0 alone does not unmount a bar put on by hand.
+- **Commands** go through the worker: plans `exchange_holder(holder_id)` and `return_holder()` by `submit_named`, functions `exchange_hold`,
+  `exchange_resume`, `exchange_abort` and `exchange_recover` through `controls.call`. A command that is not possible is refused with the
+  reason before anything is sent (`exchanger.preflight`: stage confirmed, chamber pumped, no scan or queue, shutters closed).
+- **Banner** on every Control page (`ExchangeBanner.jsx` in the status bar), fed by `beamline-status.exchange`. The progress is the controller's
+  percent of the whole command when it publishes one; otherwise it is estimated from the steps (`exchanger.STEPS`, about 165 s) and never goes
+  back. While the exchanger moves or is stopped, `state.idle` is false with the banner's reason as `idle_blocker`, so every page greys out what
+  moves, and `Commissioning.busy_with` refuses every plan but the exchange's, and direct beam, on the server too.
+- **Stage confirmation** (no special stage, the nanopositioner in place) and who/when is kept in Redis db 2 (`exchanger_notes`); a venting seen in
+  the chamber state voids it. **Homing**: putting a bar on the stage in Finch (`putOnStage`) asks whether the SmarActs were homed; the answer
+  is kept in the sample store (`magazine.homing`, op `homing`), shown as a reminder on Samples and Camera and among the questions of Add
+  and start now, and cleared by an exchange, which homes them. Nothing here homes anything.
+- **Queue**: `planner.measure_bars(places=...)` refuses a bar in no place; its `exchange_holder` items are named after the bar and counted as
+  `EXCHANGE_SECONDS` (180 s).
+- **Try it** without hardware: `ui-deep-clean/practice-exchanger` (`exbars`, `exqueue`, `fault grip|stage|vacuum`, `restart`, `setslot N`).
+
 ## Help page and the SMI calendar
 
 **Help** is in both windows (`help/Help.jsx`). Its words and how-tos are in `help/help.json`, which staff may edit: each

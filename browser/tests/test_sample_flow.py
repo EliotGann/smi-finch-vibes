@@ -167,6 +167,8 @@ def test_import_assign_and_place(monkeypatch, tmp_path, firefox):  # noqa: F811
             choose("Bar or holder on the stage", "Bar 1")
             until(lambda: alert("Is Bar 1 on the stage now?"))
             firefox("AcceptAlert", {})
+            press("Yes, homed")  # loaded by hand: were the SmarActs homed?
+            until(lambda: not shows("Were the SmarActs homed after loading?"))
             until(lambda: shows("Shift+click places Film 1"))
             click(*WHERE["Film 1"])
             until(lambda: shows("Shift+click places Film 2"))
