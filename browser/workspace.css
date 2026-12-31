@@ -1351,3 +1351,29 @@ html { scrollbar-gutter: stable; }
 .page-title { display: flex; flex-wrap: wrap; gap: 0 1.5rem; align-items: center; }
 .page-title .next-step { margin: 0; padding: .1rem .7rem; font-size: .92rem; }
 .page-title .next-step button { padding-top: .2rem; padding-bottom: .2rem; }
+fieldset.splice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1rem;
+  align-items: center;
+  border: 0;
+  padding: 0;
+  margin: 0.3rem 0;
+}
+fieldset.splice legend {
+  float: left;
+  padding: 0;
+  margin-right: 0.6rem;
+  font-weight: 600;
+}
+.background-tag {
+  color: #105c78;
+  font-style: italic;
+}
+details.backgrounds,
+details.waterfall {
+  margin-block: 0.5rem;
+}
+.background-row {
+  align-items: center;
+}

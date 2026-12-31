@@ -42,6 +42,7 @@ import numpy as np
 import science as sci
 import published
 import derived_logbook
+import references
 import help_schedule
 
 ROOT = Path(__file__).resolve().parent
@@ -231,6 +232,8 @@ class Workstation:
             "find-scans",
         ):
             return self.catalog_action(action, data)
+        if action in ("references", "reference-candidates", "reference-check", "reference-set", "reference-remove", "reference-factor"):
+            return self.reference_action(action, data)
         if action in ("reduce", "export", "collection-export", "export-preview"):
             return self.batch_action(action, data)
         if action == "job":
@@ -266,7 +269,10 @@ class Workstation:
                         raise ValueError(
                             "Clearing is only enabled for the Finch launcher cache"
                         )
+                    kept = references.read()  # the user's own connections are no cache
                     cleared = clear_disk_cache()
+                    if kept:
+                        references.write(kept)
                     self.results.clear()
                     self.history.clear()
                     if cleared["errors"]:
@@ -327,12 +333,58 @@ class Workstation:
             )
         if action in (
             'published-revisions', 'published-products', 'published-profile', 'products', 'frame-curves', 'frame-iq',
-            'analysis-axes', 'scan-axes', 'analyze', 'calibrate', 'metadata', 'live', 'baseline',
+            'analysis-axes', 'scan-axes', 'waterfall', 'analyze', 'calibrate', 'metadata', 'live', 'baseline',
             'scalars', 'thumb', 'dynamic-mask', 'mask', 'mask-edit', 'profile', 'profile-stack',
             'profile-stack-page', 'profile-stack-download', 'roi-frame', 'roi-stack-histogram', 'frame', 'roi', 'save-rois',
         ):
             return self.run_action(action, data)
         raise HTTPException(404, 'Unknown analysis action')
+
+    def scan_state(self, uid):
+        """What the connection of a background asks about a scan: what it was taken at, its beam, its exposure time."""
+        browse = self.browse(uid)
+        table, _ = sci.scalar_frame(browse.run, "primary", uid, browse)
+        rows = sci.baseline(browse.run)
+        baseline = {r["field"]: r["before"] for r in rows if r["source"] == "baseline"}
+        config = {r["field"]: r["before"] for r in rows if r["source"] == "config"}
+        time = next((float(config[k]) for k in ("pil900KW_cam_acquire_time", "pil2M_cam_acquire_time") if k in config), None)
+        return dict(setup=references.setup(table, baseline), monitor=references.monitor(table, baseline), time=time,
+                    per_second="exposure_set" in table and bool(np.ptp(np.asarray(table["exposure_set"], dtype=float)) > 0))
+
+    def reference_action(self, action, data):
+        links = references.read()
+        if action == "references":
+            return dict(links=links, backgrounds=references.backgrounds(links))
+        if action == "reference-candidates":
+            uid = sci.key(data["uid"])
+            start = dict(self.cat()[uid].metadata.get("start", {}))
+            session = start.get("data_session")
+            rows = catalog.page(self.cat(), [["exact", "data_session", sci.key(session)]], 0, 300) if session else []
+            return dict(candidates=references.candidates(rows, start))
+        if action == "reference-remove":
+            references.disconnect(selected_uids(data))
+            return self.reference_action("references", {})
+        if action == "reference-factor":
+            references.refactor(sci.key(data["uid"]), data["factor"])
+            return self.reference_action("references", {})
+        uids, reference = selected_uids(data), sci.key(data["reference"])
+        background, verdicts = self.scan_state(reference), {}
+        for uid in uids:
+            if uid == reference:
+                verdicts[uid] = dict(problems=["A scan cannot be its own background"])
+                continue
+            scan = self.scan_state(uid)
+            verdicts[uid] = dict(problems=references.problems(scan["setup"], background["setup"]),
+                                 suggestion=references.suggest_factor(scan, background))
+        if action == "reference-check":
+            return dict(verdicts=verdicts)
+        bad = {u: v["problems"] for u, v in verdicts.items() if v["problems"]}
+        if bad:
+            names = data.get("names") or {}
+            raise ValueError(" ".join(f"{names.get(u, u[:8])}: {'; '.join(p)}." for u, p in bad.items())[:600])
+        names = {k: str(v)[:120] for k, v in (data.get("names") or {}).items() if isinstance(k, str)}
+        references.connect(uids, reference, data.get("factor", 1), names)
+        return self.reference_action("references", {})
 
     def compare_runs(self, action, data):
         uids = selected_uids(data)
@@ -383,8 +435,11 @@ class Workstation:
                 pick = self.backend.parts if data.get("parts") else self.backend.curve
                 curve = pick(result[0]) if result else None
                 if curve is not None:
-                    curve["unit"] = sci.intensity_unit(result[1])
+                    curve["unit"] = sci.intensity_unit(result[1], result[0])
                     curve["merged"] = sci.merged_text(sci.merged_frames(result[0], result[1]))
+                    if data.get("raw"):
+                        axes = self.backend.axes(result[0], self.cat()[uid], uid)
+                        curve["images"] = self.backend.raw_curves(result[0], axes, data.get("part") or "I")
                     if data.get("summary_axes"):
                         axes = self.backend.axes(result[0], self.cat()[uid], uid)
                         curve["axes"] = axes.median().to_dict()
@@ -670,8 +725,9 @@ class Workstation:
         folder = TemporaryDirectory(prefix="smi-browser-export-")
         path = Path(folder.name) / "smi-scans.zip"
         try:
+            wanted = [l["reference"] for u, l in references.read().items() if u in uids]
             results = {
-                uid: pair for uid in uids if (pair := self.restore(uid)) is not None
+                uid: pair for uid in [*uids, *wanted] if (pair := self.restore(uid)) is not None
             }
             self.backend.export(
                 path,
@@ -682,7 +738,8 @@ class Workstation:
                 set(data["formats"]),
                 action == "collection-export",
                 data.get("labels"),
-                settings=data.get("output", {}),
+                settings=dict(data.get("output", {}), references={
+                    u: link for u, link in references.read().items() if u in uids}),
             )
             if destination:
                 base, target = sci.proposal_location(
@@ -717,15 +774,25 @@ class Workstation:
             if not self.restore(uid):
                 raise ValueError("Process this scan first")
             result, params = self.results[uid]
-            return dict(
+            shown = dict(
                 **self.backend.products(result, data.get("frame"), params),
                 parameters=params,
             )
+            if data.get("raw") and data.get("frame") is None and getattr(result, "per_frame_iq", None) is not None:
+                shown["curves"] = self.backend.raw_curves(result, self.backend.axes(result, self.cat()[uid], uid))
+            return shown
         if action == "frame-iq":
             stored = self.restore(uid)
             if not stored:
                 raise ValueError("Process the scan first")
-            return dict(self.backend.frame_iq(stored[0], int(data["index"])), unit=sci.intensity_unit(stored[1]))
+            return dict(self.backend.frame_iq(stored[0], int(data["index"])), unit=sci.intensity_unit(stored[1], stored[0]))
+        if action == "waterfall":
+            stored = self.restore(uid)
+            if not stored:
+                raise ValueError("Process the scan first")
+            result = stored[0]
+            return dict(self.backend.waterfall(result, self.backend.axes(result, self.cat()[uid], uid), data.get("axis") or None),
+                        intensity=sci.intensity_unit(stored[1], result))
         if action in ("frame-curves", "analysis-axes", "analyze"):
             stored = self.restore(uid)
             if not stored:
@@ -737,7 +804,7 @@ class Workstation:
                     return dict(columns=axes.to_dict("list"))
                 return dict(self.backend.frame_curves(
                     result, axes, max(0, int(data.get("offset", 0))), 32, max(1, int(data.get("step", 1)))
-                ), unit=sci.intensity_unit(params))
+                ), unit=sci.intensity_unit(params, result))
             settings = {k: data[k] for k in ("line_cuts", "peak_fits") if k in data}
 
             def analyze(progress):

@@ -226,6 +226,7 @@ def scalar_frame(run, stream, uid, browse=None):
     df = merge_roi_scalars(derive_virtual_columns(df), ScanCache(uid).read_rois(stream))
     if "frame" not in df:
         df.insert(0, "frame", np.arange(len(df)))
+        df.attrs["frame_is_index"] = True  # not recorded by the scan: nothing it varied
     images = (
         {k: node_shape(node) for k, node in browse.arrays.items()}
         if info is None
@@ -360,17 +361,60 @@ def varied(table):
         return []
     n = len(table)
     columns = {k: table[k].to_numpy() for k in table.columns if pd.api.types.is_numeric_dtype(table[k])}
-    if "frame" in columns and np.array_equal(columns["frame"], np.arange(n)):
-        del columns["frame"]  # the number of the image, nothing the scan varied
+    if "frame" in columns and table.attrs.get("frame_is_index"):
+        del columns["frame"]
     return SCAN_AXES.varied_axes(columns, n)
 
 
 def scan_axes(table):
-    """The choices to offer for a scan (axis, label, unit, values) and each image in words."""
+    """The choices to offer for a scan (axis, label, unit, values, the first one, how many there are) and each image in
+    words. A series of hundreds of images lists only its first value: the others are reached with the slider."""
     axes = varied(table)
-    return dict(axes=[dict(name=a["name"], label=a["label"], unit=a["unit"], values=a["values"], first=a["values"][a["index"][0]])
+    many = SCAN_AXES.MAX_CHOICES if SCAN_AXES else 0
+    return dict(axes=[dict(name=a["name"], label=a["label"], unit=a["unit"], first=a["values"][a["index"][0]], count=len(a["values"]),
+                           values=a["values"] if len(a["values"]) <= many else a["values"][a["index"][0]:][:1])
                       for a in axes if a["choice"]],
-                labels=SCAN_AXES.labels(axes, len(table)) if axes else [""] * len(table))
+                labels=SCAN_AXES.labels(axes, len(table)) if axes else [""] * len(table),
+                series=series_axis(axes))
+
+
+def series_axis(axes):
+    """The axis a series of images is drawn against, by default: the elapsed time, else the number of the image."""
+    named = {a["name"]: a for a in axes}
+    return next((n for n in ("elapsed", "frame") if n in named), None)
+
+
+def single_image_files(result, table, folder):
+    """The curves of the single images, not spliced, as one table: q and a column for each image, named by what it is."""
+    stack = getattr(result, "per_frame_iq", None)
+    if stack is None or "I" not in stack:
+        return []
+    labels = scan_axes(table)["labels"] if len(table) == stack.sizes["frame"] else [""] * stack.sizes["frame"]
+    columns = {"q (1/nm)": stack.q.values}
+    for part, words in (("I", "I"), ("saxs_I", "SAXS"), ("waxs_I", "WAXS")):
+        if part in stack and (part == "I" or np.isfinite(stack[part].values).any()):
+            for i in range(stack.sizes["frame"]):
+                columns[f"{words} image {i + 1}" + (f": {labels[i]}" if labels[i] else "")] = stack[part].isel(frame=i).values
+    pd.DataFrame(columns).to_csv(folder / "iq_single_images_not_spliced.csv", index=False)
+    return ["iq_single_images_not_spliced.csv"]
+
+
+def background_files(result, link, other, folder):
+    """What went into the export about the background of a scan: who it is, the factor, and the subtraction."""
+    if not link:
+        return []
+    note = dict(background_scan_id=link.get("reference_name"), background_uid=link["reference"], factor=link["factor"],
+                made=link.get("made"), subtracted=f"I - factor * I_background, on the q of the scan; the raw data are not changed")
+    iq, other_iq = getattr(result, "merged_iq", None), getattr(other, "merged_iq", None)
+    files = ["background.json"]
+    if iq is not None and other_iq is not None:
+        q, y = iq.q.values, iq.I.values
+        below = np.interp(q, other_iq.q.values, other_iq.I.values, left=np.nan, right=np.nan)
+        pd.DataFrame({"q (1/nm)": q, "I": y, "I_background": below, f"I - {link['factor']:g} x I_background": y - link["factor"] * below}
+                     ).to_csv(folder / "iq_background_subtracted.csv", index=False)
+        files.append("iq_background_subtracted.csv")
+    (folder / "background.json").write_text(json.dumps(note, indent=1))
+    return files
 
 
 def with_varied(result, table):
@@ -404,10 +448,13 @@ def merged_frames(result, params=None):
     return found
 
 
-def intensity_unit(params):
-    """What a value of I(q) means: a mean over pixels for one image, not divided by exposure, beam or transmission."""
+def intensity_unit(params, result=None):
+    """What a value of I(q) means: a mean over pixels for one image, not divided by exposure, beam or transmission,
+    unless the images of the scan were taken for different times: then it is per second."""
     grazing = (params or {}).get("geometry") == "grazing" or (params or {}).get("solid_angle_correction") is False
-    return "counts per pixel, per image" if grazing else "counts per steradian, per image"
+    unit = "counts per pixel" if grazing else "counts per steradian"
+    seconds = ((from_result(result) or {}).get("corrections") or {}).get("exposure_normalised")
+    return f"{unit}, per second" if seconds else f"{unit}, per image"
 
 
 def reduction(uid, geometry, settings, progress, client=None):
@@ -1037,6 +1084,11 @@ def export_zip(
                     formats=formats,
                     frame_label_col=label_columns,
                 )
+                if "csv_iq_images" in formats and result is not None and not gi:
+                    written_files += single_image_files(result, df, written_dir)
+                link = (settings.get("references") or {}).get(uid)
+                if link:
+                    written_files += background_files(result, link, (results.get(link["reference"]) or (None,))[0], written_dir)
                 for filename in written_files:
                     if filename.endswith(".h5"):
                         import h5py

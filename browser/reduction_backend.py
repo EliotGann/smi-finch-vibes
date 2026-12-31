@@ -91,6 +91,59 @@ class SmiTiledBackend:
                 found[name] = dict(x=iq.q.values, y=iq[name].values)
         return dict(parts=found, images=0 if stack is None else stack.sizes["frame"])
 
+    def merged_images(self, result):
+        """The numbers of the images the joined curve and maps hold."""
+        n = result.per_frame_iq.sizes["frame"]
+        found = science.merged_frames(result) or {}
+        return list(range(n)) if found.get("frames") is None else found["frames"]
+
+    def raw_curves(self, result, axes, part="I", limit=48):
+        """I(q) of the single images the joined curve is made of, not spliced, each named by what it is: at most
+        `limit`, evenly spread."""
+        stack = getattr(result, "per_frame_iq", None)
+        if stack is None or part not in stack:
+            return {}
+        images = self.merged_images(result)
+        images = images[:: -(-len(images) // limit)] if len(images) > limit else images
+        labels = science.scan_axes(axes)["labels"]
+        return {f"image {i + 1}" + (f": {labels[i]}" if labels[i] else ""): dict(x=stack.q.values, y=stack[part].isel(frame=i).values)
+                for i in images}
+
+    def waterfall(self, result, axes, axis=None, max_images=300, max_q=600):
+        """The curves of a scan against one thing it varied (the time of a series by default), as an image and as
+        offset curves: the images of the joined curve's other choices, ordered by that axis, one arm angle."""
+        stack = getattr(result, "per_frame_iq", None)
+        if stack is None or "I" not in stack:
+            raise ValueError("This result has no per-image curves")
+        n, found = stack.sizes["frame"], science.varied(axes)
+        named = {a["name"]: a for a in found}
+        offered = [dict(name=a["name"], label=a["label"], unit=a["unit"]) for a in found
+                   if a["name"] not in ("waxs_arc", "exposure") and len(a["values"]) > 2]
+        axis = axis or science.series_axis(found)
+        if axis not in named:
+            return dict(offered=offered, series=science.series_axis(found))
+        chosen = (science.merged_frames(result) or {}).get("chosen", {})
+        series = science.SCAN_AXES.TIME if axis in science.SCAN_AXES.TIME else (axis,)  # the number and the time are one series
+        mask, _ = science.SCAN_AXES.merge_mask(found, {**chosen, **dict.fromkeys(series, "all")}, n)
+        images = np.arange(n) if mask is None else np.flatnonzero(mask)
+        arcs, note = named.get("waxs_arc"), ""
+        if arcs is not None and len(set(arcs["index"][images])) > 1:
+            first = arcs["index"][images[0]]
+            images = images[arcs["index"][images] == first]
+            note = f"WAXS arc {science.SCAN_AXES.number(arcs['values'][first], arcs['unit'])} only"
+        a = named[axis]
+        value = np.asarray(axes[a["column"]], dtype=float)[images]
+        order = np.argsort(value, kind="stable")
+        images, value = images[order], value[order]
+        step = -(-len(images) // max_images)
+        images, value = images[::step], value[::step]
+        unit, scale = a["unit"], 1.0
+        if axis == "elapsed" and np.ptp(value) > 600:
+            unit, scale = "min", 1 / 60
+        z = stack.I.isel(frame=images).values[:, ::-(-stack.sizes["q"] // max_q)]
+        return dict(axis=axis, label=a["label"], unit=unit, x=value * scale, q=stack.q.values[::-(-stack.sizes["q"] // max_q)], z=z,
+                    images=[int(i) for i in images], offered=offered, series=science.series_axis(found), note=note)
+
     def at_energies(self, result, axes, energies):
         """The image taken nearest to each energy, once each, with the energy it really had."""
         stack = getattr(result, "per_frame_iq", None)
@@ -110,15 +163,19 @@ class SmiTiledBackend:
             ("frame" if k == "recorded_frame" else k): v.values for k, v in stack.data_vars.items() if v.dims == ("frame",)
         }
         axes = science.derive_virtual_columns(pd.DataFrame(bundled, index=range(n)))
+        index = "frame" not in axes  # the number of the image, unless the scan recorded one
         if "primary" in science.tb.stream_names(run):
             frame, _ = science.scalar_frame(run, "primary", uid)
             if len(frame) == n:
                 for k in frame:
                     if k not in axes:
                         axes[k] = frame[k]
+                index = index and frame.attrs.get("frame_is_index", True)
         if "frame" not in axes:
             axes["frame"] = stack.frame.values
-        return axes.select_dtypes(include="number")
+        found = axes.select_dtypes(include="number")
+        found.attrs["frame_is_index"] = index
+        return found
 
     def frame_iq(self, result, index):
         stack = getattr(result, "per_frame_iq", None)

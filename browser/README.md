@@ -432,6 +432,16 @@ to start again at the newest entries.
    image unless chosen), WAXS arc angles are always joined, and every image keeps its own curve, named by what
    it is. Time, position and energy with a value of their own for every image are averaged. The choice is
    `select` in the reduction settings (smi-tiled `scan_axes`); the exported per-image files carry the values.
+   A time series is never merged unless asked for ('average of all') and is drawn first as a waterfall (an image of q
+   against the elapsed time, and curves shifted apart, `Waterfall.jsx`); energy, temperature, rotation and position offer
+   the same view, folded. Where a spliced curve is shown (Process, Compare I(q), the export) one switch shows the single,
+   unspliced images instead.
+   **Backgrounds** (folded, in Compare I(q), `Backgrounds.jsx`, `references.py`): choose scans, then the scan that is
+   their background (suggestions: marked `background`, the same sample, a name like `_bkg`, empty or blank). Energy, WAXS
+   arc and incidence angle must agree or it says why not. The factor is 1 or suggested from the monitor readings and
+   exposure times. A connection is kept in `references.json` in the cache folder (it survives a restart and a cache
+   clearing; nothing is written to the raw data), is named wherever the scans are listed, is subtracted in Compare I(q)
+   and goes into the export (`background.json`, `iq_background_subtracted.csv`).
 4. Draw cuts on reduced maps or select peak ranges without
    repeating integration. **Compare I(q) curves** lets you sample reference and
    probe q values, normalize at the reference and offset curves into a waterfall.

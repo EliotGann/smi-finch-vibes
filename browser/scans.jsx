@@ -16,6 +16,20 @@ export function scanLabel(uid) {
   return row?.scan_id != null ? `#${row.scan_id} ${plainName(row.sample_name)}` : String(uid).slice(0, 8);
 }
 
+// The backgrounds connected to scans, for the whole window: scan to {reference, factor, ...}, background to its scans.
+export const links = new Map(), backgrounds = new Map();
+export function setLinks(found) {
+  links.clear();
+  backgrounds.clear();
+  Object.entries(found?.links || {}).forEach(([uid, link]) => links.set(uid, link));
+  Object.entries(found?.backgrounds || {}).forEach(([uid, list]) => backgrounds.set(uid, list));
+}
+// What a list or a chip adds to a scan that is, or has, a background.
+export function linkText(uid) {
+  const link = links.get(uid);
+  return link ? `background: ${link.reference_name || link.reference.slice(0, 8)}` : backgrounds.has(uid) ? 'is a background' : '';
+}
+
 export function fieldName(field) {
   const detector = Object.keys(NAMES).find((d) => field?.startsWith(d));
   return detector ? `${NAMES[detector]} (${field.replace(/_image$/, '')})` : field?.startsWith('OAV') ? `Sample camera (${field.replace(/_image$/, '')})` : field;
@@ -51,7 +65,7 @@ export function ScanRow({ row, ...button }) {
     <span className="scan-name">{shortName(plainName(row.sample_name))}</span>
     <b>#{row.scan_id}</b>
     <small>{[when(row.time), row.plan_name, measured(row.detectors)].filter(Boolean).join(' · ')}</small>
-    <small className={failed ? 'failed' : ''}>{failed ? `${row.exit_status === 'abort' ? 'stopped' : 'failed'}, ` : ''}{size(row)}</small>
+    <small className={failed ? 'failed' : ''}>{failed ? `${row.exit_status === 'abort' ? 'stopped' : 'failed'}, ` : ''}{size(row)}{linkText(row.uid) && <i className="background-tag"> · {linkText(row.uid)}</i>}</small>
   </button>;
 }
 
@@ -108,7 +122,8 @@ export function SelectedScans({ uids, known, select, children }) {
     {copied && <small role="status">{copied}</small>}
     {uids.map((uid) => {
       const row = known.get(uid);
-      return <span key={uid} title={uid}>{row?.scan_id != null ? <><b>#{row.scan_id}</b> {plainName(row.sample_name)}</> : uid.slice(0, 8)}
+      return <span key={uid} title={[uid, linkText(uid)].filter(Boolean).join('\n')}>{row?.scan_id != null ? <><b>#{row.scan_id}</b> {plainName(row.sample_name)}</> : uid.slice(0, 8)}
+        {linkText(uid) && <small className="background-tag"> · {linkText(uid)}</small>}
         <button aria-label={`Unselect ${row?.scan_id ?? uid}`} onClick={() => select(uids.filter((u) => u !== uid))}>×</button></span>;
     })}
     {children}

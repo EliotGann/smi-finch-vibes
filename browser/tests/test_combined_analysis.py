@@ -17,7 +17,6 @@ TABLE = dict(
     seq_num=[1, 2, 3, 4, 5, 6],
     waxs_arc=[20.0, 40.0, 20.0, 40.0, 20.0, 40.0],
     incident_angle=[0.1, 0.1, 0.2, 0.2, 0.3, 0.3],
-    frame=[0, 1, 2, 3, 4, 5],
 )
 
 
@@ -28,11 +27,15 @@ def combined_run(uid, table=TABLE):
 
 
 def test_what_a_scan_varies_in_words():
-    found = sci.scan_axes(pd.DataFrame(TABLE))
+    table = pd.DataFrame(TABLE)
+    table.attrs["frame_is_index"] = True
+    found = sci.scan_axes(table)
     assert [a["name"] for a in found["axes"]] == ["incident_angle"]  # the arm angle is joined, not offered
-    assert found["axes"][0] == dict(name="incident_angle", label="Incidence angle", unit="°", values=[0.1, 0.2, 0.3], first=0.1)
+    assert found["axes"][0] == dict(name="incident_angle", label="Incidence angle", unit="°", values=[0.1, 0.2, 0.3], first=0.1, count=3)
     assert found["labels"][3] == "WAXS arc 40°, Incidence angle 0.2°"  # the image number is on screen already
-    assert sci.scan_axes(pd.DataFrame(dict(seq_num=[1, 2], frame=[0, 1])))["labels"] == ["", ""]
+    plain = pd.DataFrame(dict(seq_num=[1, 2], frame=[0, 1]))
+    plain.attrs["frame_is_index"] = True
+    assert sci.scan_axes(plain)["labels"] == ["", ""]
 
 
 def test_the_window_offers_the_choices_of_a_scan(workstation):

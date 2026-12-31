@@ -19,7 +19,8 @@ from smi_browser import _tiled as tb, nsls2api
 COMMISSIONING = "commissioning"
 FIELDS = "{start: {%s}, stop: {exit_status: stop.exit_status, num_events: stop.num_events}}" % ", ".join(
     [f"{k}: start.{k}" for k in ("uid", "scan_id", "time", "plan_name", "sample_name", "sample", "Sample",
-                                 "data_session", "institution", "proposal_id", "detectors", "motors", "num_points")]
+                                 "data_session", "institution", "proposal_id", "detectors", "motors", "num_points", "sample_id", "background")]
+    + ["project: start.project_name"]
     + ["energy_ev: start.beamline_attenuators.energy_eV"])
 
 
@@ -51,7 +52,8 @@ def page(cat, filters, offset, limit):
         kept = {part: {k: v for k, v in (found.get(part) or {}).items() if v is not None} for part in ("start", "stop")}
         row = tb._summary_from_rest_item({"id": item["id"], "attributes": {"metadata": kept}})
         start = kept["start"]
-        rows.append(dict(row, motors=start.get("motors") or [], num_points=start.get("num_points"), energy_ev=start.get("energy_ev")))
+        rows.append(dict(row, motors=start.get("motors") or [], num_points=start.get("num_points"), energy_ev=start.get("energy_ev"),
+                         sample_id=start.get("sample_id"), background=start.get("background"), project=start.get("project")))
     return rows
 
 
