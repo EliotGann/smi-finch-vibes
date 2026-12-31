@@ -412,3 +412,24 @@ console.log(JSON.stringify(cases));
     assert out["dark"] is None and out["nokey"] is None and out["morebeam"] is None
     assert out["centre"] == [700, 800] and out["darkcentre"] is None and out["nokeycentre"] is None
     assert out["isdark"] == [True, True, True, False]
+
+
+def test_the_picture_comes_from_the_detector_when_the_worker_has_none(monkeypatch):
+    data = np.zeros((619, 1475), dtype="int32")
+    data[580, 1072], data[300, 700] = 1824503, 40
+    last = dict(uid="u1", at=5.0, peak_rate=20.0, exposure=2.0)
+    redis = MemoryRedis()
+    redis.set(PUBLISHED, json.dumps(dict(last=dict(waxs=last), no_picture="The picture of pil900KW could not be read. file: PermissionError")))
+    store = beamline_status.StatusStore(lambda db: redis)
+    monkeypatch.setattr(addresses.BOOK, "table", {"waxs_picture": "somewhere"})
+    monkeypatch.setattr(beam_setup.ca, "use_initial_context", lambda: None)
+    asked = []
+    monkeypatch.setattr(beam_setup, "caget", lambda *a, **k: asked.append(a) or data.ravel())
+    pictures = Pictures()
+    for _ in range(2):
+        found = pictures.read(store, "waxs", {})
+    assert len(asked) == 1 and found["uid"] == "u1" and found["top"] == 40 and found["top_at"] == [700, 300]  # not the hot pixel
+    last.update(uid="u2", peak_rate=99.0)
+    redis.set(PUBLISHED, json.dumps(dict(last=dict(waxs=last), no_picture="The picture of pil900KW could not be read. file: PermissionError")))
+    with pytest.raises(Refused, match="another picture since.*PermissionError"):
+        pictures.read(store, "waxs", {})

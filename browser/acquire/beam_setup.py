@@ -7,8 +7,10 @@ import time
 from uuid import uuid4
 import zlib
 
+from epics import ca, caget
 import numpy as np
 
+from .addresses import BOOK
 from .beamline_status import login_records
 from .commissioning import Refused, check_setpoint
 from .samples import PREFIX
@@ -162,6 +164,34 @@ async def who(acq):
         return "staff"
 
 
+# Shapes and the pixels of the 900KW that always count, as (column, row); smi-tiled masks the same.
+SHAPES = dict(saxs=(1679, 1475), waxs=(619, 1475))
+HOT = dict(saxs=(), waxs=((178, 8), (220, 35), (1, 105), (372, 292), (220, 316), (1072, 580)))
+
+
+def from_detector(det, last):
+    """The picture of this shot straight from the detector, when the worker could not hand it over."""
+    address = BOOK.get(f"{det}_picture")
+    if not address:
+        raise Refused("The addresses of the detector pictures are not in Redis yet")
+    if address.startswith("pva://"):
+        from p4p.client.thread import Context
+        with Context("pva") as context:
+            data = np.asarray(context.get(address.removeprefix("pva://"), timeout=3))
+    else:
+        ca.use_initial_context()
+        values = caget(address, timeout=5, connection_timeout=2)
+        data = None if values is None else np.asarray(values)
+    if data is None or data.size != math.prod(SHAPES[det]):
+        raise Refused("The detector did not answer with a picture")
+    data = np.array(data, dtype="<i4").reshape(SHAPES[det])
+    for col, row in HOT[det]:
+        data[max(row - 2, 0):row + 3, max(col - 2, 0):col + 3] = -1
+    if abs(float(data.max()) - last["peak_rate"] * last["exposure"]) > 0.5:
+        raise Refused("The detector has taken another picture since this shot")
+    return data
+
+
 class Pictures:
     """The last setup image of each detector, cut to a size a browser can draw. Blocks keep the largest count, so no peak is lost."""
 
@@ -170,13 +200,24 @@ class Pictures:
 
     def read(self, store, det, params):
         key = f"{PUBLISHED}:image:{det}"
-        (info,), (raw,) = store.ask(3, key + ":info"), store.raw(3, key)
-        if not info or raw is None:
+        (info, published), (raw,) = store.ask(3, key + ":info", PUBLISHED), store.raw(3, key)
+        last = ((published or {}).get("last") or {}).get(det) or {}
+        if last.get("uid") and (not info or raw is None or info.get("uid") != last["uid"]):
+            info, raw = dict(uid=last["uid"], at=last.get("at")), None
+        elif not info or raw is None:
             raise Refused(f"There is no setup picture of the {det.upper()} detector yet")
         stamp = (info.get("uid"), info.get("at"))
         if self.kept.get(det, (None,))[0] != stamp:
-            rows, cols = info["shape"]
-            self.kept[det] = stamp, np.frombuffer(zlib.decompress(raw), "<i4").reshape(rows, cols)
+            if raw is None:
+                try:
+                    data = from_detector(det, last)
+                except Exception as exc:
+                    why = str(exc) if isinstance(exc, Refused) else f"The detector could not be asked ({type(exc).__name__})"
+                    raise Refused(f"{why}. {(published or {}).get('no_picture') or 'The worker did not hand the picture over'}") from exc
+            else:
+                rows, cols = info["shape"]
+                data = np.frombuffer(zlib.decompress(raw), "<i4").reshape(rows, cols)
+            self.kept[det] = stamp, data
         data = self.kept[det][1]
         rows, cols = data.shape
         x0, x1 = (max(0, min(cols, int(params.get(k, d)))) for k, d in (("x0", 0), ("x1", cols)))
