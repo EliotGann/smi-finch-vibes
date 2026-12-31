@@ -13,6 +13,7 @@ import Problems from './Problems';
 import Bookmarks, { recallBlocker, HolderOptions, putOnStage } from './Bookmarks';
 import { useBookmarks } from './useBookmarks';
 import { useFindBar } from './useFindBar';
+import { usePhoto } from './usePhoto';
 import { Experiment } from './experiment';
 import BeamMarks from './BeamMarks';
 import Lighting from './Lighting';
@@ -204,6 +205,8 @@ function TopTools({ staff, stack, scope, ready, picking, setPicking, step, setSt
 // The Beam setup page shows this camera too, without what belongs to samples and quick scans.
 const NO_BOOKMARKS = { samples: [], holders: [], marked: [], mounted: null, selected: null, select() {}, setMarked() {} };
 
+let lastFind = 0; // the last asking to find the bar that was answered, so that coming back to the page does not ask again
+
 export function Camera({ state, bookmarks, staff, placing, wish, setup }) {
   if (setup) {
     bookmarks = NO_BOOKMARKS;
@@ -227,6 +230,7 @@ export function Camera({ state, bookmarks, staff, placing, wish, setup }) {
   const [receipt, setReceipt] = useState(null);
   const [tool, setTool] = useState(wish?.what === 'place' ? 'add' : 'move'), [scan, setScan] = useState(QUICK), [spot, setSpot] = useState(null), [quickNotice, setQuickNotice] = usePassing();
   useEffect(() => { if (wish?.what === 'place') setTool('add'); }, [wish]);
+  useEffect(() => { if (wish?.what === 'find' && !setup && wish.at !== lastFind) { lastFind = wish.at; find.start(); } }, [wish]); // eslint-disable-line react-hooks/exhaustive-deps
   const spots = useSpots({ request, state, bookmarks, placing, cancelMove: () => cancelPreview() });
   const previewVersion = useRef(0);
   const asked = useRef(null), again = useRef(false); // a second click may come before the answer to the first
@@ -674,11 +678,12 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
   const [helpStatus] = usePoll(page === 'Control help' ? 'beamline-status' : null, 10000);
   const waits = new Set([...(state?.queue || []), state?.running_item].flatMap((i) => [i?.sample_id, ...(i?.sample_ids || [])]).filter(Boolean));
   const queued = (catalog.samples || []).filter((s) => s.holder_id === catalog.mounted && waits.has(s.id)).length;
-  const bookmarks = { ...catalog, selected, select, marked, setMarked, queued, fates: fatesOf(state) };
+  const photo = usePhoto(request, catalog.mounted, state?.bookmarks_enabled);
+  const bookmarks = { ...catalog, selected, select, marked, setMarked, queued, fates: fatesOf(state), photo };
   const fill = useFillBar({ request, samples: catalog.samples, mounted: catalog.mounted, enabled: state?.bookmarks_enabled, accept: catalog.accept, notify: setReceipt });
   const placing = { ...usePlacing(bookmarks), fill, edit: bookmarks.edit };
   const measure = (chosen) => { bookmarks.setMarked(chosen); setMeasuring((n) => n + 1); navigate('Experiment'); };
-  const camera = (what) => { if (what === 'place') placing.resume(); setWish({ what }); navigate('Camera'); };
+  const camera = (what) => { if (what === 'place') placing.resume(); setWish({ what, at: Date.now() }); navigate('Camera'); };
   return (
     <>
       {bookmarkSlot && createPortal(<SidePanel id="bookmark-panel" label="bookmarks" title="sample list" summary={<span>{selected?.name || 'On the stage'}</span>}>
@@ -725,7 +730,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
               place={(id) => { placing.choose(id); setWish({ what: 'place' }); }} />}
             <Camera state={state} bookmarks={bookmarks} staff={staff} placing={placing} wish={wish} /></></Guard>}
           {page === 'Samples' && <Guard name={page}><Samples bookmarks={bookmarks} request={request} enabled={state?.bookmarks_enabled} measure={(chosen) => { bookmarks.setMarked(chosen); setMeasuring((n) => n + 1); navigate('Experiment'); }}
-            camera={(what) => { if (what === 'place') { placing.resume(); setWish({ what }); } navigate('Camera'); }} /></Guard>}
+            camera={(what) => { if (what === 'place') placing.resume(); setWish({ what, at: Date.now() }); navigate('Camera'); }} /></Guard>}
         </div>
       </main>
     </>

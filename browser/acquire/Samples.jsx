@@ -6,6 +6,7 @@ import { useData } from '../ui';
 import Realign from './Realign';
 import SampleEditor from './SampleEditor';
 import { hasPosition, version, poseOf } from './sampleData';
+import { markedOnPhoto } from './usePhoto';
 import { swapPositions } from './swap';
 
 const LOOSE = 'loose', ALL = 'all', NEW = 'new', STEP = 200;
@@ -60,7 +61,12 @@ function NextStep({ bookmarks, holders, measure, camera, act }) {
   const waits = (h) => samples.some((s) => s.holder_id === h.id && bookmarks.fates?.[s.id]?.word === 'waiting'), then = !waits(bar) && holders.find((h) => h.id !== mounted && waits(h));
   if (then) return <p className="next-step"><b>Next:</b> {then.name} waits in the queue. Put it on the stage.<button className="primary" onClick={() => act(() => putOnStage(bookmarks, then))}>{then.name} is there now</button></p>;
   if (!list.length) return <p className="next-step"><b>Next:</b> {bar.name} is on the stage and has no samples yet. Choose samples below and put them on it.</p>;
-  if (placed.length < list.length) return <p className="next-step"><b>Next:</b> {list.length - placed.length} of {list.length} on {bar.name} have no position.<button className="primary" onClick={() => camera('place')}>Place them on the camera</button></p>;
+  if (placed.length < list.length) {
+    const photo = markedOnPhoto(bookmarks.photo, list, hasPosition), missing = list.length - placed.length;
+    if (photo) return <p className="next-step"><b>Next:</b> {missing} of {list.length} on {bar.name} have no position yet. {photo === missing ? 'All of them are' : `${photo} ${photo === 1 ? 'is' : 'are'}`} marked on its photo: find the bar on the camera next.
+      <button className="primary" onClick={() => camera('find')}>Find the bar on the camera</button><button onClick={() => camera('place')}>Place them one by one</button></p>;
+    return <p className="next-step"><b>Next:</b> {missing} of {list.length} on {bar.name} have no position.<button className="primary" onClick={() => camera('place')}>Place them on the camera</button></p>;
+  }
   if (unsure.length) return <p className="next-step"><b>Next:</b> nobody has seen {unsure.length === 1 ? 'one position' : `${unsure.length} positions`} on {bar.name} yet.<button className="primary" onClick={() => camera('check')}>Check on the camera</button><button onClick={() => measure(placed)}>Measure without looking…</button></p>;
   const left = placed.filter((s) => !bookmarks.fates?.[s.id]);
   if (!left.length) return null;
