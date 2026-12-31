@@ -151,6 +151,7 @@ class Import(Spec):
     headers: list[str] = Field(max_length=100)
     rows: list[list] = Field(max_length=SAMPLES_AT_ONCE)
     roles: dict[Literal["name", "holder", "notes", "project", "proposal", "piezo_x", "piezo_y", "piezo_z", "piezo_th", "stage_x", "stage_y", "stage_z"], int]
+    holder: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] = ""  # for rows that name none
     base: Pose | None = None  # where the stages are now, for the axes that the list does not give
     limits: dict[str, tuple[Number, Number]] = {}
     skip: list[Text] = Field([], max_length=200)  # proposals whose rows are left out
@@ -710,6 +711,7 @@ class SampleBook:
             raise ValueError("No sample names were found in that column")
         for row in rows:
             row.proposal = row.proposal or proposal
+            row.holder = row.holder.strip() or spec.holder
         proposals = dict(Counter(r.proposal or "" for r in rows))
         rows = [r for r in rows if r.proposal not in spec.skip]
         repeated = [name for (name, _), n in Counter((r.name, r.proposal) for r in rows).items() if n > 1]
@@ -756,8 +758,9 @@ class SampleBook:
                 holder_id=home if joins or not old else old["holder_id"], joins=joins, md=md, fields=fields, pose=pose,
                 what="new" if not old else "changed" if fields or joins else "same"))
         counts = Counter(p["what"] for p in plan)
+        home = holders.get(spec.holder)
         xs = [abs(r.position[k]) for r in located for k in ("piezo_x", "piezo_y") if k in r.position]
-        reply = dict(positions=sum(bool(p["pose"]) for p in plan), positions_kept=stays, beyond=beyond_reach[:200],
+        reply = dict(home=home, positions=sum(bool(p["pose"]) for p in plan), positions_kept=stays, beyond=beyond_reach[:200],
                      millimetres=len(xs) > 2 and 0 < max(xs) <= 100, new=counts["new"], changed=counts["changed"], same=counts["same"], kept_holder=kept,
                      proposals=proposals,
                      new_holders=list(added_holders), rows=[

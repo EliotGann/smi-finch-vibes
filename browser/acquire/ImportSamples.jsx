@@ -28,11 +28,11 @@ function Heading({ header, role, likely, set, refuse }) {
 }
 
 // Choose or paste a list, check what it would do, then import. Nothing is saved before the last step.
-export default function ImportSamples({ request, edit, proposal, done, close }) {
+export default function ImportSamples({ request, edit, proposal, holders = [], mounted, done, close }) {
   const [source, setSource] = useState(null), [table, setTable] = useState(null), [roles, setRoles] = useState({}), [likely, setLikely] = useState({});
   const [check, setCheck] = useState(null), [problem, setProblem] = useState(''), [busy, setBusy] = useState(false);
-  const [skip, setSkip] = useState([]);
-  const spec = table && { op: 'import', headers: table.headers, rows: table.rows, roles, skip };
+  const [skip, setSkip] = useState([]), [bar, setBar] = useState(''), [there, setThere] = useState(false);
+  const spec = table && { op: 'import', headers: table.headers, rows: table.rows, roles, skip, holder: bar };
   const waiting = Object.keys(likely).length;
   const roleOf = (map, i) => Object.keys(map).find((role) => map[role] === i);
   const without = (map, i, role) => Object.fromEntries(Object.entries(map).filter(([r, n]) => n !== i && r !== role));
@@ -65,13 +65,18 @@ export default function ImportSamples({ request, edit, proposal, done, close }) 
     setProblem('');
     edit({ ...spec, dry_run: true }).then((reply) => current && setCheck(reply), (err) => current && setProblem(err.message));
     return () => { current = false; };
-  }, [table, roles, waiting, proposal, skip]);
+  }, [table, roles, waiting, proposal, skip, bar]);
   async function save() {
     setBusy(true);
     setProblem('');
     try {
       const reply = await edit({ ...spec, dry_run: false });
-      done(`Imported: ${some(reply.new, 'new sample')}, ${reply.changed} updated.`, Object.keys(reply.proposals).some((p) => p && p !== proposal));
+      let stage = '';
+      if (there && reply.home !== mounted) {
+        stage = await edit({ op: 'mount', holder_id: reply.home, previous: mounted ?? null }).then(
+          () => ` ${bar.trim()} is now recorded as on the stage.`, (err) => ` ${bar.trim()} could not be recorded as on the stage: ${err.message} Choose it under “On the stage”.`);
+      }
+      done(`Imported: ${some(reply.new, 'new sample')}, ${reply.changed} updated.${stage}`, Object.keys(reply.proposals).some((p) => p && p !== proposal));
     } catch (err) {
       setProblem(err.message);
       setBusy(false);
@@ -82,7 +87,10 @@ export default function ImportSamples({ request, edit, proposal, done, close }) 
       <label>Excel or CSV file <input type="file" accept=".xlsx,.xlsm,.csv,.tsv,.txt" disabled={busy}
         onChange={async (e) => {
           const [file] = e.target.files;
-          if (file) read(file).then((data) => load({ data }), (err) => setProblem(err.message));
+          if (file) {
+            setBar(file.name.replace(/\.[^.]*$/, ''));
+            read(file).then((data) => load({ data }), (err) => setProblem(err.message));
+          }
         }} /></label>
       <label>or paste cells copied from a spreadsheet <textarea aria-label="Paste cells" rows={1} disabled={busy} value=""
         placeholder="Click here and press Ctrl+V" onChange={() => {}}
@@ -107,6 +115,12 @@ export default function ImportSamples({ request, edit, proposal, done, close }) 
       {waiting > 0 && <p className="likely-note">Answer the {waiting === 1 ? 'yellow column' : `${waiting} yellow columns`} to continue.
         {waiting > 1 && <button onClick={() => { setRoles({ ...roles, ...likely }); setLikely({}); }}>Yes to all {waiting}</button>}</p>}
       {!waiting && roles.name === undefined && <p>Choose sample_name under the column with the sample names.</p>}
+      {!waiting && roles.name !== undefined && <div className="actions import-bar">
+        <label>{roles.holder === undefined ? 'These samples are on the bar or holder' : 'Samples without a holder in the list go on'} <input list="import-holders" value={bar} maxLength={128} placeholder="Such as: Bar 1" onChange={(e) => setBar(e.target.value)} /></label>
+        <datalist id="import-holders">{holders.map((h) => <option key={h.id} value={h.name} />)}</datalist>
+        {bar.trim() && holders.find((h) => h.id === mounted)?.name !== bar.trim() && <label className="check"><input type="checkbox" checked={there} onChange={(e) => setThere(e.target.checked)} /> It is on the stage now</label>}
+        {!bar.trim() && roles.holder === undefined && <small role="alert">Without a bar or holder they cannot be placed or measured yet.</small>}
+      </div>}
       {check && <div role="status">
         <p><b>{some(check.new, 'new sample')}</b>, {check.changed} to update, {check.same} unchanged, for {Object.entries(check.proposals).map(([p, n]) => `${p || 'no proposal'}${Object.keys(check.proposals).length > 1 ? ` (${n})` : ''}`).join(', ')}.
           {check.new_holders.length > 0 && ` Creates ${some(check.new_holders.length, 'holder')}: ${check.new_holders.join(', ')}.`}

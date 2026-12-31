@@ -318,6 +318,7 @@ def test_positions_in_a_list_are_kept_to_be_confirmed(lab):
     lab.book.edit(dict(ask, dry_run=False), "pass-1")
     found = {s["name"]: s for s in lab.book.read(fresh=True)["samples"]}
     a = found["A"]["nominal"]
+    assert not found["A"]["holder_id"]
     assert (a["piezo_x"], a["stage_x"], a["stage_y"]) == (-54000, -12, 6) and found["A"]["md"]["to_confirm"] and not found["C"]["nominal"].get("piezo_x")
 
     ask["rows"][0][3] = 3050  # a corrected list replaces what nobody has looked at yet, and nothing else
@@ -330,3 +331,9 @@ def test_positions_in_a_list_are_kept_to_be_confirmed(lab):
         lab.book.edit(dict(ask, base=None), "pass-1")
     with pytest.raises(ValueError, match="is not a position"):
         lab.book.edit(dict(ask, rows=[["A", "left", 1, 1, 1]]), "pass-1")
+
+
+def test_a_list_without_holders_goes_on_one_bar(lab):
+    found = lab.book.edit(dict(op="import", headers=["n", "h"], rows=[["A", None], ["B", "Bar 2"]], roles=dict(name=0, holder=1), holder="Bar 1", dry_run=False), "pass-1")
+    homes = {h["id"]: h["name"] for h in found["catalogue"]["holders"]}
+    assert {s["name"]: homes[s["holder_id"]] for s in found["catalogue"]["samples"]} == dict(A="Bar 1", B="Bar 2") and homes[found["home"]] == "Bar 1"

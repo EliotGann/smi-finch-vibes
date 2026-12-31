@@ -115,7 +115,7 @@ export default function Samples({ bookmarks, request, enabled }) {
         <button disabled={!newName.trim()}>Add</button></form>
       {!enabled && <small>Look only. Start Finch with --bookmarks to change samples.</small>}
     </fieldset>
-    {importing && <ImportSamples request={request} edit={edit} proposal={proposal} close={() => setImporting(false)}
+    {importing && <ImportSamples request={request} edit={edit} proposal={proposal} holders={bookmarks.holders} mounted={bookmarks.mounted} close={() => setImporting(false)}
       done={(message, others) => { if (others) setEveryone(true); setImporting(false); setNotice(message); setShow(ALL); }} />}
     {(problem || bookmarks.error) && <p role="alert">{problem || bookmarks.error}</p>}
     <output role="status">{notice}</output>
