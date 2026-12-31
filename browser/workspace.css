@@ -1513,3 +1513,8 @@ button.urgent { background: #b3261e; border-color: #b3261e; color: white; animat
 .setup-head > p { margin-bottom: 0; }
 .setup-busy { min-height: 2.4rem; } /* its text comes and goes while something runs */
 .setup-next { flex: none; white-space: nowrap; }
+.start-waxs { margin: .4rem 0; min-height: 2rem; }
+.help-command { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.help-command code { padding: .25rem .5rem; border: 1px solid #c0c0c0; background: #f3f6f7; font-size: 1rem; user-select: all; }
+.help-assistant { margin: .8rem 0; padding: .4rem .6rem; border: 1px solid #c0c0c0; background: white; }
+.help-assistant h4 { margin: 0 0 .3rem; }

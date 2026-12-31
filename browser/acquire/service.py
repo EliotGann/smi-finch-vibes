@@ -922,6 +922,10 @@ class Acquisition:
             self.beamline_time = -math.inf
             return dict(message="Changed")
         if self.controls and resource in ("shutter", "chamber", "linkam", "lakeshore", "go", "project", "proposal"):
+            if resource == "chamber" and body.get("action") == "start_waxs":
+                now = await self.beamline_state(max_age=0)
+                if (now.get("chamber") or {}).get("state") != "pumped":
+                    raise Refused("The WAXS detector can only be started while the chamber is pumped")
             return await getattr(self.controls, resource)(body)
         if resource == "calibrate":
             if body.get("stop"):

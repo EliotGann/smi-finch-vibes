@@ -8,7 +8,7 @@ AXES = {**{f"sample_piezo_{a}": (a.upper(), "µm") for a in "xyz"}, "sample_piez
         "stage_chi": ("the coarse stage tilt", "°"), "stage_phi": ("the coarse stage rotation", "°")}
 MOVES = {"waxs": "WAXS arc", "energy": "energy", "attenuation": "attenuation", "oav_acquire_time": "camera exposure",
          "oav2_acquire_time": "camera exposure"}
-SIMPLE = {"shopen": "Open the shutter", "shclose": "Close the shutter", "start_pump": "Pump the chamber", "start_vent": "Vent the chamber",
+SIMPLE = {"shopen": "Open the shutter", "shclose": "Close the shutter", "start_pump": "Pump the chamber", "start_vent": "Vent the chamber", "startWAXS": "Restart the WAXS detector",
           "linkam_off": "Turn the heater off", "lakeshore_off": "Turn the heater off", "camera_snapshot": "Camera pictures", "queue_stop": "The queue stops here",
           "move_piezo_xy": "Move the sample", "move_piezo_xz": "Move the sample", "move_huber_xy": "Move the stage", "move_huber_xz": "Move the stage"}
 

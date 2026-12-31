@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Shutter } from './panels';
+import { Shutter, StartWaxs } from './panels';
 import { DANGER, LADDER, isDark, SHOT_LIMIT, WARN, factorName, feedbackWords, level, measuredCentre, mm, ologText, pixels, predict, rate, same, shadowStep, stepLess, undoWhy, when } from './setupLogic';
 
 const STANDARD = ['YAG', 'AgB', 'blank', 'direct beam'];
@@ -194,6 +194,7 @@ export function Steps({ c }) {
       {!shotWhy && next == null && att != null && <p className="setup-why">There is no attenuation to take away: One step less is off.</p>}
       {!shotWhy && next != null && !shut && next < 1e6 && (blind || expected == null) && <p className="setup-why">{blind ? 'There is no beam now and the photon shutter is open, so a picture needs an attenuation of 1e6 or more.'
         : last && lastDark ? 'The last picture was taken without beam, so the next real one starts at 1e6 again.' : 'No earlier picture at this energy and beamstop place: take one at 1e6 or more first.'}</p>}
+      <StartWaxs status={status} state={c.state} post={(path, body) => c.act('shot', body, path)} />
       <Result det="saxs" last={setup?.last?.saxs} /><Result det="waxs" last={setup?.last?.waxs} />
       <Missing plans={c.lacking('setup_shot')} /><Note c={c} step="shot" />
     </Step>
