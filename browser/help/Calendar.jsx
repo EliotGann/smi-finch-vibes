@@ -121,13 +121,14 @@ export function Contacts({ schedule, error, loading, staff, proposal }) {
       <p>No schedule has been loaded, so there is no calendar.{staff ? ' Load one below.' : ' Staff load it in the Control window.'}</p></div>
   );
   const within = schedule.state === 'within';
+  const present = schedule.days.find((day) => day.date === schedule.today)?.segments.find((s) => s.now), onDuty = schedule.contacts[present?.contact]?.name;
   return (
     <div className="contacts">
-      {schedule.standing.map((person) => <Person key={person.name} person={person} />)}
       {within ? <Now schedule={schedule} proposal={proposal} /> : (
         <p className="outside">The schedule loaded is for cycle {schedule.cycle}, {shortTime(schedule.first)} to {shortTime(schedule.last)}.
-          {schedule.state === 'before' ? ' It has not begun' : ' It is over'}, so no local contact is shown for today. Ask beamline staff.</p>
+          {schedule.state === 'before' ? ' It has not begun' : ' It is over'}, so no local contact of the day is known. Ask:</p>
       )}
+      {schedule.standing.filter((person) => person.name !== onDuty).map((person) => <Person key={person.name} person={person} prefix={within ? 'Backup: ' : ''} />)}
       <small>Schedule for cycle {schedule.cycle}, loaded {schedule.loaded}.</small>
     </div>
   );

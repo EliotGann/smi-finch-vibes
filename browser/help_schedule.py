@@ -180,7 +180,10 @@ def view(document, now):
     if shown["state"] != "within":
         return shown
     notes = [(datetime.fromisoformat(n["at"]), n["text"]) for n in document["notes"]]
-    periods = [(datetime.fromisoformat(p["start"]), datetime.fromisoformat(p["end"]), p) for p in document["periods"]]
+    # A time with beam and no name belongs to the first of the standing contacts.
+    first_name = (document["standing"] or [""])[0]
+    periods = [(datetime.fromisoformat(p["start"]), datetime.fromisoformat(p["end"]),
+                dict(p, contact=p["contact"] or ("" if p["kind"] in DARK else first_name))) for p in document["periods"]]
     day = schedule_day(first)
     while datetime.combine(day, DAY_STARTS) < last:
         begin = datetime.combine(day, DAY_STARTS)

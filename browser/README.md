@@ -217,7 +217,8 @@ the periods must follow each other without overlap. An invented example:
 
 - `format` is 1. `cycle` looks like `2031-2`. `timezone` is an IANA name. `note` is optional text shown under the calendar.
 - `contacts` is an object from a short key (lower case, digits, `-`, `_`) to `name`, optional `email`, `phone` and `role`.
-- `standing` lists the keys of the people who are always shown first, such as the lead beamline scientist.
+- `standing` lists the keys of the people who are always shown as backup, such as the lead beamline scientist. The first is the
+  contact of every time with beam that names nobody.
 - `periods` are in time order. `start` and `end` look like `2031-05-06T08:00`. `kind` is `beamtime`, `commissioning`,
   `development`, `maintenance`, `studies`, `interlock`, `holiday` or `other`. The kinds `maintenance`, `studies`,
   `interlock` and `holiday` are dark: no beam for users. `contact` is a key of `contacts`

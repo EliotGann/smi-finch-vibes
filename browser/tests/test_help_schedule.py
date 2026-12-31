@@ -93,7 +93,7 @@ def test_today_names_the_contact_and_marks_the_present_period():
     shown = view(check(DOCUMENT), at("2031-05-06T15:00"))
     today = next(day for day in shown["days"] if day["date"] == shown["today"])
     assert [(s["from"], s["to"], s["contact"], s["now"]) for s in today["segments"]] == [
-        ("08:00", "22:00", "cy", True), ("22:00", "08:00", "", False)]
+        ("08:00", "22:00", "cy", True), ("22:00", "08:00", "ann", False)]
     assert today["notes"] == ["Remove the pipe"]
     assert shown["contacts"]["cy"]["name"] == "Cy Test" and shown["standing"][0]["phone"] == "x1111"
 
@@ -227,3 +227,13 @@ def test_the_help_text_is_complete_small_and_has_no_schedule_in_it():
     assert all(step.get("alt") for walk in text["walkthroughs"] for step in walk["steps"] if step.get("picture"))
     assert all(isinstance(w["text"], str) or all(isinstance(line, str) for line in w["text"]) for w in text["words"])
     assert not re.search(r"@[a-z0-9.-]+\.[a-z]{2,}|\bx\d{4}\b|\b3\d{5}\b", json.dumps(text))
+
+
+def test_the_first_standing_contact_covers_times_without_a_name():
+    document = deepcopy(DOCUMENT)
+    assert document["standing"][0] == "ann"
+    document["periods"][0]["contact"] = ""
+    shown = view(check(document), datetime(2031, 5, 5, 12, tzinfo=NEW_YORK))
+    segments = [s for d in shown["days"] for s in d["segments"]]
+    assert next(s for s in segments if s["now"])["contact"] == "ann" and shown["contacts"]["ann"]["phone"] == "x1111"
+    assert all(s["contact"] == "" for s in segments if s["dark"])
