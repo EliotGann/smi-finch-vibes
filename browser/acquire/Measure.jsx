@@ -17,10 +17,20 @@ function useSettings() {
   return [settings, (change) => setSettings((s) => ({ ...s, ...change })), saved, setSaved];
 }
 
-// An exposure time in the spreadsheet belongs to its sample.
-function ownExposure(sample) {
-  const [, value] = Object.entries(details(sample)).find(([k]) => /^exposure\b/i.test(k)) || [];
-  return +value > 0 ? +value : null;
+// Columns of the spreadsheet that belong to one sample: its exposure time, the length and points of its line, and the angle at which it faces the beam.
+function ownSettings(sample, { on, mapX, mapNx, mapY, mapNy }) {
+  const columns = Object.entries(details(sample));
+  const read = (test) => { const [, v] = columns.find(([k]) => test.test(k)) || []; return v !== '' && v != null && Number.isFinite(+v) ? +v : null; };
+  const found = {}, exposure = read(/^exposure\b/i), length = read(/^(scan )?length\b/i), points = read(/^points\b/i), step = read(/^step\b/i), turn = read(/^(phi|rotation)\b/i);
+  if (exposure > 0) found.exposure = exposure;
+  if (on.includes('phi') && turn) found.turn = turn;
+  if (on.includes('positions') && (length > 0 || points > 1)) {
+    const down = +mapNy > 1 && +mapY > 0, size = length > 0 ? length : +(down ? mapY : mapX);  // along the line that is set up; X for a map
+    const n = points > 1 ? Math.round(points) : step > 0 ? Math.floor(size / step + 1e-6) + 1 : Math.max(2, Math.round(size / ((down ? mapY : mapX) / ((down ? mapNy : mapNx) - 1))) + 1);
+    found.pattern = down && !(+mapNx > 1 && +mapX > 0) ? { height: size, ny: n } : down ? null : { width: size, nx: n };
+    if (!found.pattern) delete found.pattern;
+  }
+  return found;
 }
 
 function Recipes({ settings, set, saved, setSaved }) {
@@ -50,9 +60,10 @@ export default function Measure({ state, bookmarks, request }) {
   const listed = samples.filter(s => s.holder_id === mounted).length, unplaced = mounted ? listed - onHolder.length : 0;
   // What the last hundred queue steps measured of these samples, to carry on where an earlier batch stopped.
   const fates = fatesOf(state), done = chosen.filter(s => fates[s.id]?.word === 'measured');
-  const timed = chosen.filter(ownExposure).length;
+  const own = new Map(chosen.map(s => [s.id, ownSettings(s, settings)])), special = chosen.filter(s => Object.keys(own.get(s.id)).length);
+  const words = [...new Set(special.flatMap(s => Object.keys(own.get(s.id))))].map(k => ({ exposure: 'exposure time', pattern: 'line', turn: 'zero angle' })[k]);
   const draft = {
-    samples: here ? [] : chosen.map(s => ({ id: s.id, holder_id: s.holder_id, updated: s.updated, name: s.name, project: s.md?.project_name || '', metadata: details(s), exposure: ownExposure(s),
+    samples: here ? [] : chosen.map(s => ({ id: s.id, holder_id: s.holder_id, updated: s.updated, name: s.name, project: s.md?.project_name || '', metadata: details(s), ...own.get(s.id),
       ...(hasPosition(s) ? { at: [poseOf(s).piezo_x, poseOf(s).piezo_y] } : {}) })),
     here: here ? name : '', q, exposure: Number(exposure), open_shutter: open, close_shutter: close, ...wire(settings) };
   const fresh = state?.capabilities?.fresh_spots, counts = imagesOf(settings);
@@ -116,7 +127,7 @@ export default function Measure({ state, bookmarks, request }) {
       <label title="SAXS looks at small angles with the far detector, WAXS at wide angles with the near one">Detectors <select aria-label="Detectors" value={q} onChange={e => set({ q: e.target.value })}>
         <option value="both">SAXS and WAXS</option><option value="saxs">SAXS (pil2M, small angles)</option><option value="waxs">WAXS (pil900KW, wide angles)</option></select></label>
       <label title="How long each image is exposed, in seconds">Exposure of each image <input type="number" min="0" step="any" value={exposure} aria-label="Exposure of each image (s)" onChange={e => set({ exposure: e.target.value })} /> s</label>
-      {!here && timed > 0 && <small>{timed === chosen.length ? 'All samples have' : `${timed} of ${chosen.length} samples have`} their own exposure time from the spreadsheet, and that is used.</small>}
+      {!here && special.length > 0 && <small role="status">{special.length === chosen.length ? 'All samples have' : `${special.length} of ${chosen.length} samples have`} their own {words.join(' and ')} from the spreadsheet, and that is used.</small>}
       <MeasureChanges s={settings} set={set} {...{ caps, heater, here, fresh }} />
       {counts?.length > 1 && <small role="status">{counts.join(' × ')} = <b>{counts.reduce((a, b) => a * b)} images</b> of each sample</small>}
       <details className="more"><summary>Background, fresh places, names{(settings.beside || settings.suffix || +settings.moveX || +settings.moveY) ? ' (in use)' : ''}</summary>

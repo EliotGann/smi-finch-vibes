@@ -259,3 +259,14 @@ def test_one_temperature_can_wait_longer_and_places_can_be_moved():
     assert (scans[0]['axes'][1]['x'], scans[0]['axes'][1]['center']) == ([30], [30, 7])
     with pytest.raises(ValueError, match='each temperature'):
         films(1, temperatures=[25, 50], soaks=[60])
+
+
+def test_each_fibre_has_its_own_line_and_each_die_its_own_zero():
+    from acquire.planner import Measurement, measure
+
+    places = [dict(id=f's{i}', holder_id='h', updated=1.0, name=f'F{i}', at=(0, 100), **own) for i, own in enumerate((dict(), dict(pattern=dict(height=100, ny=11), turn=-2, exposure=3)))]
+    plan = measure(Measurement(samples=places, exposure=1, pattern=dict(height=20, ny=3), rotation=dict(start=-1, stop=1, step=1, reference=0)), 1e4, phi_now=0)
+    a, b = (i['args'][0] for i in plan['items'] if i['name'] == 'acquire_from_spec')
+    assert a['axes'][1]['y'] == [90, 100, 110] and len(b['axes'][1]['y']) == 11 and b['axes'][1]['y'][0] == 50 and b['exposure_s'] == 3
+    assert a['axes'][0]['values'] == [0, -1, 0, 1, 0] and b['axes'][0]['values'] == [-2, -3, -2, -1, -2]
+    assert plan['images'] == 15 + 55 and plan['seconds'] == 15 + 165 and any('1 of 2 samples have settings of their own' in n for n in plan['notes'])

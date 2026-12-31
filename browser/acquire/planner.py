@@ -162,43 +162,8 @@ def spread(count, width, height):
     return [at(i) for i in range(count)], gap(nx)
 
 
-class Place(BaseModel):
-    id: str = Field(pattern=r'^[a-zA-Z0-9_-]{1,128}$')
-    holder_id: str = Field(pattern=r'^[a-zA-Z0-9_-]{1,128}$')
-    updated: float = Field(allow_inf_nan=False)
-    name: str = Field(min_length=1, max_length=128)
-    project: str = Field('', max_length=2000)
-    metadata: Columns = {}
-    at: tuple[float, float] | None = None  # saved piezo X and Y
-    exposure: float | None = Field(None, gt=0, le=3600, allow_inf_nan=False)  # its own, instead of the one for all
-
-    def md(self):
-        return dict(sample_id=self.id, holder_id=self.holder_id, **({'sample_metadata': self.metadata} if self.metadata else {}))
-
-
-class Grid(BaseModel):
-    boundaries: list[float] = Field(min_length=2, max_length=12)
-    steps: list[float] = Field(min_length=1, max_length=11)
-
-
 Finite = Annotated[float, Field(allow_inf_nan=False)]
 Micrometres = Annotated[float, Field(ge=0, le=60000)]
-
-
-class Rotation(BaseModel):
-    """Huber phi from one angle to another, with an image at `reference` before and after if there is one."""
-    start: Finite = Field(ge=-180, le=360)
-    stop: Finite = Field(ge=-180, le=360)
-    step: float = Field(gt=0, le=180)
-    reference: Finite | None = Field(None, ge=-180, le=360)
-
-    def angles(self):
-        count = math.floor(abs(self.stop - self.start) / self.step + 1e-6) + 1
-        if count > 3601:
-            raise ValueError(f'That is {count} rotation angles. Use at most 3601')
-        way = math.copysign(self.step, self.stop - self.start)
-        found = [round(self.start + i * way, 4) for i in range(count)]
-        return found if self.reference is None else [self.reference, *found, self.reference]
 
 
 class Pattern(BaseModel):
@@ -215,6 +180,43 @@ class Pattern(BaseModel):
         if not xs and not ys:
             raise ValueError('Enter at least 2 positions and a size above 0')
         return Grid2D(xs, ys, center)
+
+
+class Place(BaseModel):
+    id: str = Field(pattern=r'^[a-zA-Z0-9_-]{1,128}$')
+    holder_id: str = Field(pattern=r'^[a-zA-Z0-9_-]{1,128}$')
+    updated: float = Field(allow_inf_nan=False)
+    name: str = Field(min_length=1, max_length=128)
+    project: str = Field('', max_length=2000)
+    metadata: Columns = {}
+    at: tuple[float, float] | None = None  # saved piezo X and Y
+    exposure: float | None = Field(None, gt=0, le=3600, allow_inf_nan=False)  # its own, instead of the one for all
+    pattern: Pattern | None = None  # likewise, where positions are asked for
+    turn: Finite = Field(0, ge=-180, le=180)  # the stage angle at which it faces the beam, added to a rotation
+
+    def md(self):
+        return dict(sample_id=self.id, holder_id=self.holder_id, **({'sample_metadata': self.metadata} if self.metadata else {}))
+
+
+class Grid(BaseModel):
+    boundaries: list[float] = Field(min_length=2, max_length=12)
+    steps: list[float] = Field(min_length=1, max_length=11)
+
+
+class Rotation(BaseModel):
+    """Huber phi from one angle to another, with an image at `reference` before and after if there is one."""
+    start: Finite = Field(ge=-180, le=360)
+    stop: Finite = Field(ge=-180, le=360)
+    step: float = Field(gt=0, le=180)
+    reference: Finite | None = Field(None, ge=-180, le=360)
+
+    def angles(self):
+        count = math.floor(abs(self.stop - self.start) / self.step + 1e-6) + 1
+        if count > 3601:
+            raise ValueError(f'That is {count} rotation angles. Use at most 3601')
+        way = math.copysign(self.step, self.stop - self.start)
+        found = [round(self.start + i * way, 4) for i in range(count)]
+        return found if self.reference is None else [self.reference, *found, self.reference]
 
 
 class Series(BaseModel):
@@ -270,6 +272,17 @@ ALIGNING = 90  # seconds, roughly, for one surface alignment
 def few(values, unit):
     """Up to five values as they are, more as a range with their number."""
     return ', '.join(f'{v:g}{unit}' for v in values) if len(values) < 6 else f'{len(values)} from {values[0]:g} to {values[-1]:g}{unit}'
+
+
+def own_settings(m, place):
+    """The measurement as this sample wants it, from the columns of its list."""
+    change = {}
+    if place and m.pattern and place.pattern:
+        change['pattern'] = place.pattern
+    if place and m.rotation and place.turn:
+        change['rotation'] = m.rotation.model_copy(update={k: v + place.turn for k, v in (
+            ('start', m.rotation.start), ('stop', m.rotation.stop), ('reference', m.rotation.reference)) if v is not None})
+    return m.model_copy(update=change) if change else m
 
 
 def axes_of(m, energies, arc, center, shift=(0, 0), exposure=None):
@@ -358,7 +371,7 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
         items.append(dict(item_type='plan', name='shopen'))
         steps.append('Open the photon shutter')
     detectors = dict(both='SAXS and WAXS', saxs='SAXS', waxs='WAXS')[m.q]
-    seconds, last = 0, None
+    seconds, images, last = 0, 0, None
 
     def visit(place, align=False):
         nonlocal active
@@ -374,6 +387,7 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
         name = (place.name if place else m.here.strip()) + m.suffix
         # Every other sample runs the series backwards, which saves an arc move between samples.
         arc = [at_arc] if late else m.arc[::-1] if i % 2 else m.arc
+        mine = own_settings(m, place)
         shadowed = late and m.q == 'both' and at_arc < CLEAR  # the WAXS detector would be in front of the other
         turn = share[place and place.id] = share.get(place and place.id, -1) + 1
         exposure = place and place.exposure or m.exposure
@@ -396,7 +410,7 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
                 center = (center[0] + m.offset[0], center[1] + m.offset[1])
             if m.pattern:
                 center = (center[0] + warm * m.creep[0], center[1] + warm * m.creep[1])
-            axes, now = axes_of(m, energies[::-1] if back else energies, arc, center if placed else None, shift, exposure)
+            axes, now = axes_of(mine, energies[::-1] if back else energies, arc, center if placed else None, shift, exposure)
             if temperature is not None:  # on every scan, so that a changed order of the queue cannot measure at another one
                 axes.insert(0, Axis('temperature', dict(values=[temperature], soak=soaks[warm] if leads and not n else 0, heater='linkam')))
             context = dict(piezo_x='piezo.x', piezo_y='piezo.y') if placed else {}
@@ -413,8 +427,10 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
                 order = offsets[part * each:(part + 1) * each]
                 item['args'][0]['spots'] = dict(x=[x for x, _ in order], y=[y for _, y in order], center=[center[0] + shift[0], center[1] + shift[1]])
             items.append(item)
-            seconds += (each * (max(exposure, m.series.every) if m.series else exposure)
-                        + (each // (trial[-1].count if m.series else 1) if energies else 0) * SETTLE)
+            count = math.prod(a.count for a in axes)
+            images += count
+            seconds += (count * (max(exposure, m.series.every) if m.series else exposure)
+                        + (count // (trial[-1].count if m.series else 1) if energies else 0) * SETTLE)
             last = (energies[0] if back else energies[-1]) if energies else None
             heat = f'Heat to {temperature:g} °C and wait {soaks[warm]:g} s once it is there. ' if temperature is not None and leads and not n else ''
             where = ('Again, backwards' if again and not beside else f'Beside {name}, as background' if beside else ('Align ' if aligns else 'Go to ') + name if place
@@ -431,6 +447,9 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
         notes.append(f'Every image gets its own spot, {apart:.3g} µm from the next. The beam should be smaller than that.')
     if len([w for w in words if w]) > 1:
         notes.append('The changes named first are the slowest: for each of them, all the later ones run through.')
+    special = sum(bool(p.exposure or (m.pattern and p.pattern) or (m.rotation and p.turn)) for p in m.samples)
+    if special:
+        notes.append(f'{special} of {len(m.samples)} samples have settings of their own from the list.')
     if any(m.offset):
         notes.append(f'Everything is measured {m.offset[0]:g} µm in X and {m.offset[1]:g} µm in Y beside the saved positions.')
     if m.incidence and not m.align:
@@ -465,7 +484,6 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
         if max(temps) > HOT:
             warnings.insert(0, f'{max(temps):g} °C is very hot. Check that the heating stage and your samples can take it.')
     seconds += sum(soaks)
-    images = scans * each
     if seconds > LONG:
         warnings.append(f'This takes at least {seconds / 3600:.0f} hours.')
     return dict(items=items, steps=steps, warnings=warnings, notes=notes, runs=scans, images=images, seconds=seconds, each=each, order=words)
