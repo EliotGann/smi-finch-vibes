@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import SampleEditor from './SampleEditor';
 import SampleRuns from './SampleRuns';
 import ShiftBar from './BarTools';
+import { TurnBar } from './BarMany';
 import Realign from './Realign';
 import { FillBar } from './FillBar';
 import { swapPositions } from './swap';
@@ -97,6 +98,7 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
     {samples && <small role="status">{list.length - placing.left} of {list.length} placed</small>}
     <FillBar fill={placing.fill} edit={bookmarks.edit} holder={holder?.name} />
     {holder && enabled && <ShiftBar list={list} holder={holder.name} edit={bookmarks.edit} />}
+    {holder && enabled && <TurnBar bookmarks={bookmarks} request={request} short />}
     {holder && enabled && <Realign holder={holder} samples={list} edit={bookmarks.edit} act={act} />}
     {list.length > 12 && <input type="search" aria-label="Find a sample on this holder" placeholder="Find…" value={filter} onChange={(e) => setFilter(e.target.value)} />}
     {samples && holder && !list.length && <small>No samples on {holder.name} yet. Shift+click the camera image to add one, or put listed samples on it under Samples and holders.</small>}

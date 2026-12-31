@@ -6,6 +6,7 @@ import BeamSetup from './BeamSetup';
 import Exchanger from './Exchanger';
 import { HomingAsk, HomingReminder, StageNote } from './Homing';
 import { CheckPositions } from './BarTools';
+import { TurnBar } from './BarMany';
 import FindBar from './FindBar';
 import Go from './Go';
 import Next from './Next';
@@ -723,6 +724,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
             {state?.bookmarks_enabled && <CheckPositions list={placing.list} holder={bookmarks.holders?.find(h => h.id === bookmarks.mounted)?.name} going={state.command?.plan === 'load_sample' && ['sending', 'accepted'].includes(state.command.state)}
               measure={(chosen) => { bookmarks.setMarked(chosen); setMeasuring((n) => n + 1); navigate('Experiment'); }} edit={bookmarks.edit} request={request} why={placing.list.some(hasPosition) ? recallBlocker(state, placing.list.find(hasPosition), bookmarks.mounted) : ''}
               place={(id) => { placing.choose(id); setWish({ what: 'place' }); }} />}
+            {state?.bookmarks_enabled && <TurnBar bookmarks={bookmarks} request={request} />}
             <Camera state={state} bookmarks={bookmarks} staff={staff} placing={placing} wish={wish} /></></Guard>}
           {page === 'Samples' && <Guard name={page}><Samples bookmarks={bookmarks} request={request} enabled={state?.bookmarks_enabled} measure={(chosen) => { bookmarks.setMarked(chosen); setMeasuring((n) => n + 1); navigate('Experiment'); }}
             camera={(what) => { if (what === 'place') { placing.resume(); setWish({ what }); } navigate('Camera'); }} /></Guard>}

@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { hasPosition, version } from './sampleData';
+import { useMany } from './useMany';
 
 // The bar sits the other way round: the names stay with their films, the positions change ends.
 export function BarTurn({ holder, samples, many, act }) {
@@ -19,4 +20,21 @@ export function Fallen({ sample, many, act }) {
   return gone ? <button aria-label={`${sample.name} is back`} title="It is on the bar after all" onClick={() => act(() => many({ op: 'gone', samples: [version(sample)], gone: false }))}>back</button>
     : <button aria-label={`${sample.name} fell off`} title="It fell off or is missing: its slot stays empty, nothing is renumbered, and it is not measured"
       onClick={() => act(() => many({ op: 'gone', samples: [version(sample)] }), `${sample.name} is left out. Its slot stays empty.`)}>fell off</button>;
+}
+
+// Where somebody who looks at a bar on the camera will notice it: "is the first film at the wrong end?" is one click away from the bar on the stage.
+export function TurnBar({ bookmarks, request, short }) {
+  const many = useMany(request, bookmarks), [notice, setNotice] = useState('');
+  const bar = (bookmarks.holders || []).find((h) => h.id === bookmarks.mounted), list = (bookmarks.samples || []).filter((s) => s.holder_id === bookmarks.mounted);
+  if (!bar || list.length < 2 || !bookmarks.edit) return null;
+  const act = async (run, done) => {
+    setNotice('');
+    try {
+      await run();
+      setNotice(done || '');
+    } catch (err) {
+      setNotice(err.message);
+    }
+  };
+  return <div className="turn-bar actions">{!short && <span>Is the first film of {bar.name} at the wrong end?</span>}<BarTurn holder={bar} samples={list} many={many} act={act} />{notice && <small role="status">{notice}</small>}</div>;
 }
