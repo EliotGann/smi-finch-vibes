@@ -18,11 +18,11 @@ LIKELY = dict(
     name=("name", "sample", "sampleid", "samplenumber", "sampleno", "*sample"),
     notes=("note", "comments", "comment", "description"))
 # Where the samples are: fine stage in micrometres, coarse stage in millimetres, angle in degrees.
-PLACES = dict(piezo_x=("piezox", "xpiezo", "xum", "xm", "finex"), piezo_y=("piezoy", "ypiezo", "yum", "ym", "finey"),
-              piezo_z=("piezoz", "zpiezo", "zum", "zm", "finez"), piezo_th=("piezoth", "piezotheta", "thpiezo"),
-              stage_x=("stagex", "xstage", "hexax", "xhexa", "huberx", "xhuber", "xmm", "coarsex"),
-              stage_y=("stagey", "ystage", "hexay", "yhexa", "hubery", "yhuber", "ymm", "coarsey"),
-              stage_z=("stagez", "zstage", "hexaz", "zhexa", "huberz", "zhuber", "zmm", "coarsez"))
+PLACES = dict(piezo_x=("piezox", "xpiezo", "xum", "xm", "finex", "piezoxum", "piezoxm"), piezo_y=("piezoy", "ypiezo", "yum", "ym", "finey", "piezoyum", "piezoym"),
+              piezo_z=("piezoz", "zpiezo", "zum", "zm", "finez", "piezozum", "piezozm"), piezo_th=("piezoth", "piezotheta", "thpiezo"),
+              stage_x=("stagex", "xstage", "hexax", "xhexa", "huberx", "xhuber", "xmm", "coarsex", "hubersx", "sx", "hubersxmm", "sxmm", "huberxmm", "stagexmm", "hexaxmm"),
+              stage_y=("stagey", "ystage", "hexay", "yhexa", "hubery", "yhuber", "ymm", "coarsey", "hubersy", "sy", "hubersymm", "symm", "huberymm", "stageymm", "hexaymm"),
+              stage_z=("stagez", "zstage", "hexaz", "zhexa", "huberz", "zhuber", "zmm", "coarsez", "hubersz", "sz", "huberszmm", "szmm", "huberzmm", "stagezmm", "hexazmm"))
 EXACT.update(PLACES)
 LIKELY.update(piezo_x=("x",), piezo_y=("y",), piezo_z=("z",), piezo_th=("th", "theta"))
 NUMBER = re.compile(r"[-+]?(0|[1-9]\d*)(\.\d+)?([eE][-+]?\d+)?")

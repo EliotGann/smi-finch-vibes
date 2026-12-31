@@ -34,7 +34,8 @@ const EDITORS = {
     <small>All samples are measured at one temperature before the next. Also up and down: 30, 60, 30. A longer wait at one of them, in seconds: 60 (1800). The measured temperature is recorded with every image.</small></>,
   arc: ({ s, set }) => <>
     <List {...{ s, set }} k="arc" label="WAXS angles (°)" unit="°" />
-    <label className="choice" title="Fewer moves of the heavy detector arm, but each sample is visited once for every angle"><input type="checkbox" checked={s.arcLast} onChange={(e) => set({ arcLast: e.target.checked })} /> All samples at one angle, then the next angle</label></>,
+    <label className="choice" title="Fewer moves of the heavy detector arm, but each sample is visited once for every angle"><input type="checkbox" checked={s.arcLast} onChange={(e) => set({ arcLast: e.target.checked })} /> All samples at one angle, then the next angle</label>
+    {s.arcLast && s.q === 'both' && <label title="Below about 15° the WAXS detector is in front of the SAXS detector">SAXS only from <Number_ {...{ s, set }} k="saxsFrom" label="SAXS only from (°)" />° on</label>}</>,
   phi: ({ s, set }) => <>
     <div className="sizes"><label>From <Number_ {...{ s, set }} k="phiFrom" label="Rotation from (°)" />°</label><label>to <Number_ {...{ s, set }} k="phiTo" label="Rotation to (°)" />°</label>
       <label>every <Number_ {...{ s, set }} k="phiStep" label="Rotation step (°)" min="0" />°</label></div>

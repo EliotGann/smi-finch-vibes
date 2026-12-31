@@ -299,3 +299,11 @@ def test_new_spots_avoid_those_of_earlier_scans():
     assert new - old == 50 and any('at least 50 µm from the earlier ones' in n for n in plan['notes'])
     third, last = films(1, used=used_places([*first['items'], *plan['items']]), **ask)
     assert last[0]['spots']['center'][0] - old in (25, 75) and not any('earlier ones' in n for n in first['notes'])
+
+
+def test_a_picture_of_each_sample_and_saxs_only_where_asked():
+    plan, scans = films(2, arc=[20, 40], arc_last=True, saxs_from=40, pictures=True)
+    assert [i['name'] for i in plan['items']][:3] == ['load_sample', 'camera_snapshot', 'acquire_from_spec']
+    shots = [i for i in plan['items'] if i['name'] == 'camera_snapshot']
+    assert len(shots) == 2 and shots[1]['kwargs']['md']['sample_name'] == 'film1'
+    assert [len(s['detectors']) for s in scans] == [1, 1, 2, 2]

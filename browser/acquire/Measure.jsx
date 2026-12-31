@@ -139,7 +139,8 @@ export default function Measure({ state, bookmarks, request }) {
       {!here && special.length > 0 && <small role="status">{special.length === chosen.length ? 'All samples have' : `${special.length} of ${chosen.length} samples have`} their own {words.join(' and ')} from the spreadsheet, and that is used.</small>}
       <MeasureChanges s={settings} set={set} {...{ caps, heater, here, fresh }} />
       {counts?.length > 1 && <small role="status">{counts.join(' × ')} = <b>{counts.reduce((a, b) => a * b)} images</b> of each sample</small>}
-      <details className="more"><summary>Background, offset, condition, names{(settings.beside || settings.condition || settings.suffix || +settings.moveX || +settings.moveY) ? ' (in use)' : ''}</summary>
+      <details className="more"><summary>Pictures, background, offset, condition, names{(settings.pictures || settings.beside || settings.condition || settings.suffix || +settings.moveX || +settings.moveY) ? ' (in use)' : ''}</summary>
+        <label className="choice"><input type="checkbox" checked={settings.pictures} disabled={here} onChange={e => set({ pictures: e.target.checked })} /> A camera picture of each sample</label>
         <label className="choice" title="The same measurement again on an empty place next to each sample. Its name ends in _bkg"><input type="checkbox" checked={settings.beside} disabled={here} onChange={e => set({ beside: e.target.checked })} /> Also a background beside each sample</label>
         {settings.beside && <div className="sizes"><label><input type="number" step="any" aria-label="Background beside in X (µm)" value={settings.besideX} onChange={e => set({ besideX: e.target.value })} /> µm in X</label>
           <label>and <input type="number" step="any" aria-label="Background beside in Y (µm)" value={settings.besideY} onChange={e => set({ besideY: e.target.value })} /> µm in Y</label></div>}

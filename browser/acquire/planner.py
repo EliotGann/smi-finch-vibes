@@ -244,6 +244,8 @@ class Measurement(BaseModel):
     q: Literal['both', 'saxs', 'waxs'] = 'both'
     exposure: float = Field(gt=0, le=3600, allow_inf_nan=False)
     arc: list[float] = Field([], max_length=50)
+    saxs_from: float = Field(15, ge=-20, le=90)  # degrees of the arc below which SAXS is left out, where every angle is a round of its own
+    pictures: bool = False  # a camera picture of each sample when it is first visited
     arc_last: bool = False  # all samples at one arc angle before the arc moves
     incidence: list[Annotated[float, Field(ge=-5, le=20)]] = Field([], max_length=100)
     align: Alignment | None = None
@@ -427,7 +429,7 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
     if scans > MAX_SCANS:
         raise ValueError(f'That is {scans} scans. Use at most {MAX_SCANS}')
     items, steps, warnings, notes, tried = [], [], [], [], set()
-    moved, avoided = {}, []
+    moved, avoided, seen = {}, [], set()
     if m.open_shutter:
         items.append(dict(item_type='plan', name='shopen'))
         steps.append('Open the photon shutter')
@@ -449,7 +451,7 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
         # Every other sample runs the series backwards, which saves an arc move between samples.
         arc = [at_arc] if late else m.arc[::-1] if i % 2 else m.arc
         mine = own_settings(m, place)
-        shadowed = late and m.q == 'both' and at_arc < CLEAR  # the WAXS detector would be in front of the other
+        shadowed = late and m.q == 'both' and at_arc < m.saxs_from  # the WAXS detector would be in front of the other
         turn = share[place and place.id] = share.get(place and place.id, -1) + 1
         exposure = place and place.exposure or m.exposure
         # As with the arc, every other energy scan goes back down, and nothing waits for the return.
@@ -466,6 +468,9 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
                 if aligns:
                     tried.add(attempt)
                     seconds += ALIGNING
+            if m.pictures and place and not n and place.id not in seen:
+                seen.add(place.id)
+                items.append(dict(item_type='plan', name='camera_snapshot', kwargs=dict(label='snapshot', md=dict(place.md(), sample_name=name))))
             center = place.at if place else home
             if placed:
                 beside_by = tuple(a + b for a, b in zip(m.offset, place.offset if place else (0, 0)))
@@ -517,6 +522,8 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
         if placed and not place:
             items.append(go_to(home))
             steps.append('Move back to where the stage is now')
+    if seen:
+        notes.append('Both cameras take a picture of each sample when it is first visited.')
     if avoided:
         notes.append(f'{len(avoided)} of these samples had new spots before, so the spots are moved a little. They are at least {min(avoided):.3g} µm from the earlier ones.')
     if any('the other way round' in s for s in steps):
@@ -538,7 +545,7 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
         unaligned = 'measured at its saved position and marked in the sample list' if m.align.go_on else 'where the queue stops'
         notes.append(f'About {ALIGNING} s are counted for each alignment. A sample that cannot be aligned is {unaligned}.')
     if m.q == 'both' and m.arc and min(m.arc) < CLEAR:
-        notes.append(f'Below {CLEAR}° the WAXS detector shadows the SAXS detector, so ' + ('SAXS is taken only at the larger angles.' if late else 'use the SAXS images of the larger angles. The others cost no time.'))
+        notes.append(f'Below {CLEAR}° the WAXS detector shadows the SAXS detector, so ' + (f'SAXS is taken only from {m.saxs_from:g}° on.' if late else 'use the SAXS images of the larger angles. The others cost no time.'))
     if m.rotation:
         items.append(dict(item_type='plan', name='move_stages', args=[dict(stage_phi=phi_now)]))
         steps.append(f'Rotate back to {phi_now:g}°')

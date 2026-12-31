@@ -31,8 +31,30 @@ export default function QueueDone({ state, request, view }) {
       setBusy('');
     }
   }
+  // The latest attempt of each scan counts: one that was repeated and worked is not offered again.
+  const latest = new Map(), key = (i) => `${i.sample_id || i.sample}|${i.what}`;
+  done.forEach((i) => { if (!latest.has(key(i))) latest.set(key(i), i); });
+  const queued = new Set((state.queue || []).filter((i) => i.data).map(key));
+  const missing = [...latest.values()].filter((i) => i.name === 'acquire_from_spec' && resultOf(i).key !== 'done' && !queued.has(key(i))).reverse();
+  async function repeatAll() {
+    if (!window.confirm(`Add these ${missing.length} scans to the queue again?\n\n${missing.slice(0, 8).map((i) => `${i.sample}: ${resultOf(i).text.slice(0, 40)}`).join('\n')}${missing.length > 8 ? '\n…' : ''}`)) return;
+    setBusy('all');
+    let added = 0;
+    try {
+      for (const item of missing) {
+        await request('queue-repeat', undefined, 'POST', { uid: item.uid, confirmed: true });
+        added += 1;
+      }
+      setNotice(`${added} scans are in the queue again.`);
+    } catch (err) {
+      setNotice(`${added} of ${missing.length} added. ${err.message}`);
+    } finally {
+      setBusy('');
+    }
+  }
   return <section aria-label="Measured" className="queue-table queue-done">
     <h2>Measured <small>{count.done || 0} done{bad.length > 0 && <b>, {bad.join(', ')}</b>}{done.length >= 40 && ', of the last hundred steps'}</small></h2>
+    {missing.length > 0 && <button disabled={Boolean(busy)} onClick={repeatAll}>Repeat the {missing.length} that did not work…</button>}
     <table>
       <thead><tr><th>Ended</th><th>Sample</th><th>What</th><th>Result</th><th /></tr></thead>
       <tbody>{done.slice(0, all ? undefined : 12).map((i) => { const r = resultOf(i); return <tr key={i.uid} className={r.key === 'done' ? '' : 'trouble'}>
