@@ -113,3 +113,15 @@ body { margin: 0; }
 
 /* Users have the same in words, in the two tables. */
 .queue-layout.simple > :not(.flex-grow) { display: none; }
+
+/* Staff: the messages are the main thing while measuring. */
+.console-tail.big { flex: none; min-height: 20rem; }
+.console-tail.big .queue-console { max-width: none; font: .85rem/1.35 ui-monospace, Menlo, Consolas, monospace; background: #fbfbfb; border: 1px solid #c0c0c0; user-select: text; }
+.queue-console .bad { color: #a3261c; font-weight: 600; background: #fdeceb; display: inline-block; width: 100%; }
+.queue-console .warn { color: #7a5200; }
+.engine-console .queue-status-grid { display: block; margin-bottom: .4rem; }
+.engine-console .queue-status-grid dt, .engine-console .queue-status-grid dd { display: inline; margin: 0; }
+.engine-console .queue-status-grid dt { font-weight: 600; margin-left: 1.2rem; }
+.engine-console .queue-status-grid dt:first-child { margin-left: 0; }
+.engine-console .queue-status-grid dt::after { content: ':'; }
+.engine-console .queue-status-grid dd { margin-left: .3rem; }

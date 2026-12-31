@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import QueueServer from '@/components/QServer/QueueServer';
@@ -35,7 +35,19 @@ for (const [name, label] of Object.entries(actions)) {
   };
 }
 
-function ConsoleTail() {
+// Lines that tell of trouble, and the lines of a traceback after them.
+function marked(text) {
+  let trace = false;
+  const all = text.split('\n');
+  return all.map((line, i) => {
+    trace = /^Traceback/.test(line) || (trace && /^(\s|$)/.test(line)) || (trace && /^\w*(Error|Exception)\b/.test(line));
+    const bad = trace || /\b(error|exception|traceback|failed|failure|critical)\b/i.test(line);
+    return <span key={i} className={bad ? 'bad' : /\bwarn(ing)?\b/i.test(line) ? 'warn' : undefined}>{i < all.length - 1 ? line + '\n' : line}</span>;
+  });
+}
+
+// `big`: the large area staff read while measuring. It follows the end until somebody scrolls up, and again once they are back at the end.
+function ConsoleTail({ big }) {
   const queries = useQueryClient();
   const { data, dataUpdatedAt, error } = useQuery({
     queryKey: ['workstation', 'console'],
@@ -54,8 +66,16 @@ function ConsoleTail() {
     },
     refetchInterval: 2000,
   });
-  const [follow, setFollow] = useState(true);
+  const [follow, setFollow] = useState(true), [copied, setCopied] = useState(false);
   const output = useRef(null);
+  const [height, setHeight] = useState(0);
+  useEffect(() => { // at least 45 % of the height of the whole window, which is more than this frame
+    if (!big) return undefined;
+    const measure = () => setHeight(Math.round(0.45 * (window.parent?.innerHeight || window.innerHeight)));
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [big]);
   useLayoutEffect(() => {
     if (!follow) return;
     const element = output.current;
@@ -66,14 +86,18 @@ function ConsoleTail() {
     observer.observe(element);
     return () => observer.disconnect();
   }, [follow, data?.text]);
-  return <div className="console-tail">
+  const lines = useMemo(() => marked(data?.text || 'No console output.'), [data?.text]);
+  return <div className={`console-tail ${big ? 'big' : ''}`} style={big ? { height: Math.max(height, 320) } : undefined}>
     <div className="console-tools">
       <label><input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> Follow latest</label>
       <span>{error ? `Console refresh failed: ${error.message}` : dataUpdatedAt
         ? `Last checked ${new Date(dataUpdatedAt).toLocaleTimeString()} · every 2 s` : 'Connecting…'}</span>
       {data?.last_message_time && <span>Last message: {new Date(data.last_message_time * 1000).toLocaleString()}</span>}
+      {big && <button type="button" onClick={async () => { await navigator.clipboard.writeText(data?.text || ''); setCopied(true); setTimeout(() => setCopied(false), 3000); }}>Copy all</button>}
+      {copied && <span role="status">Copied.</span>}
     </div>
-    <pre ref={output} className="queue-console overflow-auto p-2">{data?.text || 'No console output.'}</pre>
+    <pre ref={output} className="queue-console overflow-auto p-2" tabIndex={0}
+      onScroll={big ? (e) => { const el = e.currentTarget; setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 24); } : undefined}>{lines}</pre>
   </div>;
 }
 
@@ -162,7 +186,7 @@ function Controls() {
   const enabled = status.data.queue_autostart_enabled;
   const known = typeof enabled === 'boolean';
   const unavailable = snapshotError || snapshot?.errors.status || 'Waiting for QueueServer status…';
-  const queueDetails = snapshot?.connected ? <>
+  const pending = snapshot?.connected ? <>
     {staff && <dl className="queue-status-grid">
       {Object.entries({ Manager: snapshot.manager, Worker: snapshot.environment,
         RunEngine: snapshot.re, Pending: snapshot.count, Autostart: known ? (enabled ? 'On' : 'Off') : null,
@@ -172,8 +196,11 @@ function Controls() {
     </dl>}
     {staff && snapshot.running_item && snapshot.progress?.line && <p className="worker-line">Last message while measuring: <code>{snapshot.progress.line}</code></p>}
     {snapshot.errors.queue ? <p>Pending queue unavailable: {snapshot.errors.queue}</p> : <QueueTable state={{ ...snapshot, staff }} request={acquire} />}
-    <QueueDone state={snapshot} request={acquire} view={window.parent === window ? null : (uid) => window.parent.postMessage({ type: 'finch:open-run', uid }, window.location.origin)} />
   </> : <p>{unavailable}</p>;
+  const measured = snapshot?.connected ? <>
+    <QueueDone state={snapshot} request={acquire} view={window.parent === window ? null : (uid) => window.parent.postMessage({ type: 'finch:open-run', uid }, window.location.origin)} />
+  </> : null;
+
   return <>
     <header className="queue-toolbar">
       {staff ? <p>Live: {workstation_target} · Manager: {manager_state} · Worker: {worker_environment_state}</p>
@@ -213,8 +240,14 @@ function Controls() {
         }}>Open the Experiment scan builder</a></p>,
       runEngine: <div className="engine-console">
         {staff && <div className="queue-details">{snapshot?.connected ? <QueuePanel state={snapshot} staff={staff} /> : <p>{unavailable}</p>}</div>}
-        <div className="queue-details">{queueDetails}</div>
-        {staff ? <><h2>Messages while measuring</h2><ConsoleTail /></> : <details><summary>Messages while measuring</summary><ConsoleTail /></details>}
+        {staff ? <>
+          <div className="queue-details">{pending}</div>
+          <h2>Messages while measuring</h2><ConsoleTail big />
+          <div className="queue-details">{measured}</div>
+        </> : <>
+          <div className="queue-details">{pending}{measured}</div>
+          <details><summary>Messages while measuring</summary><ConsoleTail /></details>
+        </>}
       </div>,
       settingsFooter: <div className="queue-details"><Capabilities caps={snapshot?.capabilities} /></div>,
     }} />
