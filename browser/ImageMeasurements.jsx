@@ -5,7 +5,7 @@ import { download, ErrorText, Plot, request, Select, useData } from './ui';
 
 // Takes the mouse before Plotly does. Positions come from the current axes, so zoom and display
 // decimation do not change the source pixel coordinates used for measurements.
-export function GestureCanvas({ tool = 'Inspect', onSelection, view, full, onNavigate, onCursor, children }) {
+export function GestureCanvas({ tool = 'Inspect', onSelection, view, full, onNavigate, onCursor, onPick, children }) {
   const active = useRef(null);
   const [draft, setDraft] = useState(null);
   function location(e, element = e.currentTarget) {
@@ -54,6 +54,7 @@ export function GestureCanvas({ tool = 'Inspect', onSelection, view, full, onNav
     else if (mode === 'Zoom') {
       const box = dragged && full && boxView(start, end, full);
       if (box) onNavigate(box);
+      else if (!dragged) onPick?.([end.x, end.y]);
     } else onSelection(mode, start, end, dragged);
   }
   return (

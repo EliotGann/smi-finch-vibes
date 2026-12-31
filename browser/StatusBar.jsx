@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { request, usePoll } from './acquire/app';
 import LoginPanel from './acquire/LoginPanel';
 import DirectBeam from './acquire/DirectBeam';
+import BeamstopReminder from './acquire/BeamstopReminder';
 import QueueBar, { itemText } from './acquire/QueueBar';
 import { RunLabels } from './acquire/panels';
 import { followScans } from './windows';
@@ -142,5 +143,6 @@ export default function StatusBar({ navigate, staff }) {
     {error && <span role="alert">Status unavailable: {error}</span>}
   </div>
   <DirectBeam status={status} queue={queue} staff={staff} request={request} />
+  <BeamstopReminder status={status} staff={staff} navigate={navigate} />
   <QueueBar state={queue} status={status} navigate={navigate} /></div>;
 }

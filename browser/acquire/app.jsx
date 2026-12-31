@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { usePassing } from './usePassing';
 import { createPortal } from 'react-dom';
 import Alignment from './Alignment';
+import BeamSetup from './BeamSetup';
 import { CheckPositions } from './BarTools';
 import Go from './Go';
 import Next from './Next';
@@ -665,7 +666,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
         {page === 'QueueServer' && <iframe ref={queueFrame} onLoad={publishQueueState} title="Live Finch QueueServer controls" src="/qserver" className="qserver-frame" />}
         {page === 'Control help' && <Help staff={staff} proposal={helpStatus?.proposal} />}
         <div className="acquisition" hidden={page === 'QueueServer' || page === 'Control help'}>
-          {(staff || !state?.connected || Object.keys(state?.errors || {}).length > 0) && <div className="status" role="status">
+          {(staff || !state?.connected || Object.keys(state?.errors || {}).length > 0) && (page !== 'Beam setup' || !state?.connected) && <div className="status" role="status">
             {state?.connected
               ? `Manager: ${state.manager} · RE: ${state.re || '—'} · Worker: ${state.environment || '—'} · Pending: ${state.count} · Running: ${state.running || 'none'}`
               : error || 'QueueServer disconnected'}
@@ -679,6 +680,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
           <div hidden={page !== 'Alignment'}>
             <Guard name={page}><Alignment state={state} bookmarks={bookmarks} staff={staff} active={page === 'Alignment'} request={request} usePoll={usePoll} /></Guard>
           </div>
+          {page === 'Beam setup' && staff && <Guard name={page}><BeamSetup state={state} /></Guard>}
           {page === 'Environment' && <Guard name={page}><Environment state={state} staff={staff} request={request} /></Guard>}
           {page === 'Camera' && <Guard name={page}><>
             {state?.bookmarks_enabled && <CheckPositions list={placing.list} holder={bookmarks.holders?.find(h => h.id === bookmarks.mounted)?.name} going={state.command?.plan === 'load_sample' && ['sending', 'accepted'].includes(state.command.state)}

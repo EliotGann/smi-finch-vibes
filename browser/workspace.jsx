@@ -12,6 +12,7 @@ import {
   Aperture,
   Camera,
   Crosshair,
+  Target,
   Thermometer,
   FlaskConical,
   LayoutList,
@@ -48,7 +49,7 @@ const pages = [
   ['Reduce', Settings2, ['Process', 'Collection', 'Export', 'Published reductions']],
   ['Help', CircleHelp],
 ];
-const controls = BEAMLINE_BUILD ? [['Camera', Camera], ['Alignment', Crosshair], ['Samples', FlaskConical], ['Environment', Thermometer], ['Experiment', Aperture], ['QueueServer', ListVideo], ['Control help', CircleHelp]] : [];
+const controls = BEAMLINE_BUILD ? [['Camera', Camera], ['Alignment', Crosshair], ['Beam setup', Target], ['Samples', FlaskConical], ['Environment', Thermometer], ['Experiment', Aperture], ['QueueServer', ListVideo], ['Control help', CircleHelp]] : [];
 
 function Catalog({ known, search, setSearch, uids, select, locked, rev, session, only, setOnly }) {
   const user = session.result?.user;
@@ -639,7 +640,7 @@ function Workspace({ lock }) {
   const [bookmarkSlot, setBookmarkSlot] = useState(null);
   const [staff, toggleStaff] = useStaff(BEAMLINE_BUILD && role !== 'analysis' ? () => controlRequest('direct-beam', undefined, 'POST', { action: 'leave' }) : undefined);
   const [page, setPage] = useState(() => !BEAMLINE_BUILD || role === 'analysis' ? (pages.some(([name, , views]) => (views || [name]).includes(sessionStorage.getItem('smi.page'))) ? sessionStorage.getItem('smi.page') : 'Explore')
-    : window.location.hash === '#experiment' ? 'Experiment' : role === 'control' ? (controls.some(([name]) => name === sessionStorage.getItem('smi.control')) ? sessionStorage.getItem('smi.control') : 'Camera') : 'Explore'),
+    : window.location.hash === '#experiment' ? 'Experiment' : role === 'control' ? (controls.some(([name]) => name === sessionStorage.getItem('smi.control') && (name !== 'Beam setup' || Number(sessionStorage.getItem('smi.staffUntil')) > Date.now())) ? sessionStorage.getItem('smi.control') : 'Camera') : 'Explore'),
     [inspect, showInspector] = useState(false);
   const [search, setSearch] = useState({ filters: [], page: 0 }),
     [uids, setUids] = useState(() => (role === 'control' ? [] : restoreSelection())),
@@ -798,6 +799,9 @@ function Workspace({ lock }) {
     if (role === 'analysis') sessionStorage.setItem('smi.page', page);
     if (role === 'control') sessionStorage.setItem('smi.control', page); // a reload comes back here
   }, [page]);
+  useEffect(() => {
+    if (!staff && page === 'Beam setup') setPage('Camera');
+  }, [staff, page]);
   const section = pages.find(([name, , views]) => (views || [name]).includes(page));
   const sectionName = section?.[0];
   const lastAnalysis = useRef('Explore');
@@ -987,7 +991,7 @@ function Workspace({ lock }) {
             />
         </SidePanel>}
         <nav className="page-rail" aria-label={control ? 'Control tools' : 'Analysis tools'}>
-          {(control ? controls : pages).map(([name, Icon, views]) => (
+          {(control ? controls.filter(([name]) => staff || name !== 'Beam setup') : pages).map(([name, Icon, views]) => (
             <button
               key={name}
               aria-current={(control ? page : sectionName) === name ? 'page' : undefined}
