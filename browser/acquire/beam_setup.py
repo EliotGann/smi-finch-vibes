@@ -21,6 +21,8 @@ BEAMSTOP_AXES = ("rod_x", "pin_x", "pin_y", "waxs_bs_x", "waxs_bs_y")
 MOST_PLACES, LONGEST = 50, 40
 CHECK_MM = 1.0  # the 2M in Z further than this from where the beamstop was last set: staff should look at it
 HOLD = 0.8  # once shown, the reminder stays until the detector is this part of the limit from there: a readback that flickers cannot switch it
+STEPS_KEY = PREFIX + "setup_steps"  # db 2: the ticks of the checklist for one setup day, {step: {by, at}}, the same for everybody
+STEP_COUNT = 15
 REFERENCE = PREFIX + "beamstop_reference"  # db 2: {z, at, by, how}, how is "saved" (seen in the worker's records) or "confirmed" (staff said it is fine)
 
 
@@ -130,11 +132,41 @@ def reminder(z, moving, reference, shown=False):
     return dict(was=reference["z"], now=z, text=f"The SAXS detector moved from {before} to {now} since the beamstop was last set. Ask staff to check it before measuring.")
 
 
+class Progress:
+    """Which steps of the setup are ticked as done, by whom and when. Shared by every window until somebody starts over."""
+
+    def __init__(self, client):
+        self.client = client
+
+    def read(self):
+        raw = self.client.get(STEPS_KEY)
+        return json.loads(raw) if raw else {}
+
+    def mark(self, n, done, by):
+        steps = self.read()
+        steps.pop(str(n), None)
+        if done:
+            steps[str(n)] = dict(by=by, at=time.time())
+        self.client.set(STEPS_KEY, json.dumps(steps))
+        return steps
+
+    def clear(self):
+        self.client.delete(STEPS_KEY)
+        return {}
+
+
+async def who(acq):
+    try:
+        return (await asyncio.to_thread(login_records, acq.store, "username"))[0] or "staff"
+    except Exception:
+        return "staff"
+
+
 class Pictures:
     """The last setup image of each detector, cut to a size a browser can draw. Blocks keep the largest count, so no peak is lost."""
 
     def __init__(self):
-        self.kept = {}
+        self.kept, self.parameters = {}, {}  # the pictures read last; what the worker's plans take, looked at every 30 s
 
     def read(self, store, det, params):
         key = f"{PUBLISHED}:image:{det}"
@@ -161,13 +193,23 @@ class Pictures:
                     top=int(data.max()), top_at=[int(col), int(row)])
 
 
+async def has_parameter(acq, plan, name):
+    """Whether the worker's plan has this parameter: a newer profile than the one that is running may not."""
+    known = acq.pictures.parameters
+    if time.monotonic() - known.get("at", -math.inf) > 30:
+        listed = (await acq.backend.controls.get("plans/allowed"))["plans_allowed"]
+        known.update(at=time.monotonic(), plans={k: {p.get("name") for p in (v or {}).get("parameters", [])} for k, v in listed.items()})
+    return name in known["plans"].get(plan, ())
+
+
 async def read(acq, resource, params):
     """The resources of the page that only look."""
     if resource == "setup-image":
         det = detector(dict(det=params.get("det")))
         return await asyncio.to_thread(acq.pictures.read, acq.store, det, params)
     published, shot = await asyncio.to_thread(acq.store.read, 3, PUBLISHED, INTERRUPTED)
-    return dict(published=published, interrupted=shot if isinstance(shot, dict) and shot.get("active") else None, places=await asyncio.to_thread(acq.places().read))
+    return dict(published=published, interrupted=shot if isinstance(shot, dict) and shot.get("active") else None, places=await asyncio.to_thread(acq.places().read),
+                keep_foils=await has_parameter(acq, "setup_back", "keep_foils"), steps=await asyncio.to_thread(Progress(acq.places().client).read))
 
 
 async def place(acq, body):
@@ -231,14 +273,24 @@ async def act(acq, body):
         return await plan(acq, "setup_scan_beamstop", [det], det)
     if action == "back":
         return await plan(acq, "setup_back", [], "back")
+    if action == "beamstop_in":  # the attenuation stays: the setup goes on
+        if not await has_parameter(acq, "setup_back", "keep_foils"):
+            raise Refused("The worker cannot put the beamstop in and keep the attenuation yet: it needs the new profile. Finish takes the attenuators out too")
+        return await plan(acq, "setup_back", [], "beamstop in", dict(keep_foils=True))
     if action == "feedback":
         return await plan(acq, "feedback_on" if body.get("on") is True else "feedback_off", [], "feedback")
+    if action == "step":
+        n = body.get("n")
+        if type(n) is not int or not 1 <= n <= STEP_COUNT or not isinstance(body.get("done"), bool):
+            raise Refused("Choose a step from 1 to 15")
+        return dict(steps=await asyncio.to_thread(Progress(acq.places().client).mark, n, body["done"], await who(acq)))
+    if action == "steps_clear":
+        return dict(steps=await asyncio.to_thread(Progress(acq.places().client).clear))
     if action == "beamstop_fine":
         status = await acq.beamline_state(max_age=0)
         if status.get("saxs_z") is None or status.get("saxs_moving") is not False:
             raise Refused("The distance of the 2M cannot be read now, or the detector is moving")
-        who = (await asyncio.to_thread(login_records, acq.store, "username"))[0] if acq.store else None
-        await asyncio.to_thread(acq.reference().confirm, status["saxs_z"], who or "staff")
+        await asyncio.to_thread(acq.reference().confirm, status["saxs_z"], await who(acq))
         acq.beamline_time = -math.inf
         return dict(message="The reminder is off for this distance")
     if action in ("save_beamstop", "waxs_here", "undo"):

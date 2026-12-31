@@ -23,14 +23,15 @@ IDLE = dict(manager_state="idle", re_state="idle", worker_environment_state="idl
 
 class Worker:
     def __init__(self, plans=SETUP_PLANS):
-        self.plans, self.items, self.functions, self.status = plans, [], [], dict(IDLE)
+        self.plans, self.items, self.functions, self.status, self.keep_foils = plans, [], [], dict(IDLE), False
 
     async def get(self, path, body=None):
         if path == "status":
             return dict(self.status)
         if path == "task/result":
             return dict(status="completed", result=dict(success=True, return_value=dict(done=body["task_uid"])))
-        return {"plans/allowed": {"plans_allowed": {p: {} for p in self.plans}}, "devices/allowed": {"devices_allowed": {}}}[path]
+        listed = {p: ({"parameters": [{"name": "keep_foils"}]} if p == "setup_back" and self.keep_foils else {}) for p in self.plans}
+        return {"plans/allowed": {"plans_allowed": listed}, "devices/allowed": {"devices_allowed": {}}}[path]
 
     async def post(self, path, body):
         self.functions.append(body["item"])
@@ -196,7 +197,7 @@ def test_functions_are_called_in_the_background_with_checked_arguments(rig):
 
 
 def test_the_state_is_what_the_worker_published_and_the_places(rig):
-    assert run(rig.get("setup-state", {})) == dict(published=None, interrupted=None, places=[])
+    assert run(rig.get("setup-state", {})) == dict(published=None, interrupted=None, places=[], keep_foils=False, steps={})
     rig.store.data[PUBLISHED] = json.dumps(dict(problem=""))
     rig.places().edit("save", dict(name="AgB"), POSE)
     state = run(rig.get("setup-state", {}))
@@ -359,3 +360,31 @@ def test_the_page_understands_the_words_of_the_worker_for_the_beamstop(tmp_path)
         f"beamstopNow({{kind: 'rod', state: '{s}', x: {x}, saved_x: 6.8}}).state" for s, x, _ in cases) + ", beamstopNow({error: 'x'}), beamstopNow(undefined)]));\n")
     out = json.loads(subprocess.run(["node", "run.mjs"], cwd=tmp_path, check=True, capture_output=True, text=True).stdout)
     assert out == [w for *_, w in cases] + [None, None]
+
+
+def test_the_beamstop_goes_in_with_the_attenuation_kept_only_if_the_worker_can(rig):
+    with pytest.raises(Refused, match="needs the new profile"):
+        run(rig.post("setup", dict(action="beamstop_in")))
+    assert not rig.worker.items
+    rig.worker.keep_foils, rig.pictures.parameters = True, {}  # the worker was reloaded
+    assert run(rig.get("setup-state", {}))["keep_foils"] is True
+    run(rig.post("setup", dict(action="beamstop_in")))
+    item = rig.worker.items[-1]
+    assert (item["name"], item["args"], item["kwargs"]) == ("setup_back", [], dict(keep_foils=True))
+    rig.backend.controls.command = None  # the first one has ended
+    run(rig.post("setup", dict(action="back")))
+    assert rig.worker.items[-1].get("kwargs") is None  # Finish takes the foils out
+
+
+def test_the_checklist_is_ticked_for_everybody_and_can_be_started_over(rig, monkeypatch):
+    rig.store.read = lambda db, *keys: ["Ann"] * len(keys) if db == 0 else rig.store.ask(db, *keys)
+    steps = run(rig.post("setup", dict(action="step", n=3, done=True)))["steps"]
+    assert steps["3"]["by"] == "Ann" and isinstance(steps["3"]["at"], float)
+    run(rig.post("setup", dict(action="step", n=10, done=True)))
+    assert sorted(run(rig.get("setup-state", {}))["steps"]) == ["10", "3"]
+    assert sorted(run(rig.post("setup", dict(action="step", n=3, done=False)))["steps"]) == ["10"]  # a tick can be taken away
+    for body in (dict(n=0, done=True), dict(n=16, done=True), dict(n="3", done=True), dict(n=3, done="yes"), dict(n=True, done=True)):
+        with pytest.raises(Refused):
+            run(rig.post("setup", dict(action="step", **body)))
+    assert run(rig.post("setup", dict(action="steps_clear")))["steps"] == {}
+    assert run(rig.get("setup-state", {}))["steps"] == {}
