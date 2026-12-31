@@ -1635,7 +1635,6 @@ button.urgent { background: #b3261e; border-color: #b3261e; color: white; animat
 .night-bars { margin: .2rem 0; padding-left: 1.4rem; }
 .night-bars button { padding: .05rem .4rem; margin-left: .3rem; }
 .night-plan input[type=number] { width: 4.5rem; }
-.queue-bars button { padding: .05rem .5rem; margin-right: .2rem; }
 .bar-places { margin-top: .5rem; }
 .bar-places h3 { margin: .5rem 0 .2rem; }
 .garage-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
@@ -1720,12 +1719,9 @@ button.urgent { background: #b3261e; border-color: #b3261e; color: white; animat
 .find-body .find-line { min-height: 1.3rem; }
 .ours-switch { align-items: center; gap: .3rem 1rem; padding: .2rem 0; }
 .ours-switch input[type=text], .ours-switch input:not([type]) { width: 12rem; }
-.owner-tag { color: #5b6770; }
 .whose-plan { margin: 0; font-weight: 600; }
 .start-check { display: grid; gap: .5rem; }
 .start-check input[type=number], .check-wait input[type=number] { width: 4.5rem; }
 .check-wait { display: grid; gap: .2rem; }
 .morning-note { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; margin: .3rem 0; padding: .4rem .6rem; background: #fff8e1; border-left: .3rem solid #e0a100; }
-.going-home { display: grid; gap: .3rem; margin-bottom: .6rem; }
-.going-home textarea { width: min(100%, 36rem); }
-.going-home ul { margin: 0; padding-left: 1.2rem; }
+.ours-switch label { display: inline-flex; align-items: center; gap: .4rem; }

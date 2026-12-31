@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { request } from './app';
 import { HelpLink } from '../help/topic';
 import { openRun } from '../windows';
@@ -30,6 +30,19 @@ function CutFilm({ state, status }) {
 
 export default function QueueBar({ state, status, navigate, staff }) {
   const [busy, setBusy] = useState(false), [notice, setNotice] = usePassing(), [asking, setAsking] = useState(false), [check, setCheck] = useState(null);
+  const begin = useRef(null), [auto, setAuto] = useState(false), seen = useRef(null);
+  // "Add and start now" on the Experiment page asks the same question as Start, once the new steps are in the queue.
+  useEffect(() => {
+    const ask = () => { seen.current = state?.queue_revision; setAuto(true); };
+    window.addEventListener('smi:start', ask);
+    return () => window.removeEventListener('smi:start', ask);
+  });
+  useEffect(() => {
+    if (auto && state?.queue_revision !== seen.current) {
+      setAuto(false);
+      begin.current?.();
+    }
+  }, [auto, state?.queue_revision]);
   if (!state?.queue_enabled) return null;
   const held = status?.direct_beam; // nothing starts while staff hold the fast shutter open
   const can = (action) => !busy && !(held && ['start', 'resume'].includes(action)) && !(state.exchanging && ['start', 'resume'].includes(action)) && !state.errors?.queue && state.queue_actions?.includes(action);
@@ -69,13 +82,14 @@ export default function QueueBar({ state, status, navigate, staff }) {
   const noBeam = low && 'There is no beam in the ring.';
   // Four places that never move: a press must not land on another button because the text or the scan changed.
   const exchanging = Boolean(status?.exchange?.exchange), arm = 'The sample exchanger is moving. Hold or Stop it with the buttons at the top of the page: this does not act on the arm.';
+  const question = `Start the queue now?\n\n${more}${waiting[0] ? `\nFirst: ${itemText(waiting[0])}` : ''}\n\nNew data goes to ${status?.proposal || 'an unknown proposal'}.${status && !(status.ring_current > 1) ? '\n\nTHERE IS NO BEAM IN THE RING NOW, so images would be empty.' : ''}`;
+  begin.current = () => (stray && !window.confirm(STRAY) ? null : look(state, setCheck, () => (unlit ? setAsking(true) : send('start', question))));
   return <><div className={`queue-bar ${paused ? 'paused' : active ? 'running' : waits ? 'waiting' : ''}`} role="group" aria-label="Queue">
     <div className="queue-buttons">
       {paused ? <button className="primary" disabled={!can('resume')} onClick={() => send('resume', dim && `Continue without beam?\n\n${dim}`)}>Continue</button>
         : active ? state.pause_pending ? <button disabled={!can('pause-immediate') || exchanging} onClick={() => send('pause-immediate')} title={exchanging ? arm : 'Pause now, in the middle of an image if need be'}>Pause at once</button>
           : <button disabled={!can('pause-deferred') || exchanging} title={exchanging ? arm : 'Pause after the present image. Continue picks up from there'} onClick={() => send('pause-deferred')}>Pause</button>
-          : <button className={waits ? 'primary' : ''} disabled={!can('start')} onClick={() => (stray && !window.confirm(STRAY) ? null : look(state, setCheck, () => (unlit ? setAsking(true) : send('start',
-            `Start the queue now?\n\n${more}${waiting[0] ? `\nFirst: ${itemText(waiting[0])}` : ''}\n\nNew data goes to ${status?.proposal || 'an unknown proposal'}.${status && !(status.ring_current > 1) ? '\n\nTHERE IS NO BEAM IN THE RING NOW, so images would be empty.' : ''}`))))}>Start</button>}
+          : <button className={waits ? 'primary' : ''} disabled={!can('start')} onClick={begin.current}>Start</button>}
       {state.stop_pending ? <button disabled={!can('cancel-stop')} onClick={() => send('cancel-stop')}>Carry on instead</button>
         : <button disabled={!can('stop-after')} title="Finish the running scan, then do not start the next" onClick={() => send('stop-after')}>Stop after this</button>}
       <button className="risky" title={exchanging ? arm : 'Stop the running scan at once. The film in progress is not kept as measured, and it does not stay in the queue'} disabled={!can('stop-plan') || exchanging} onClick={() => send('stop-plan',

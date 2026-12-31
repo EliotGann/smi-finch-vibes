@@ -13,16 +13,21 @@ const MEMORY = 'smi.columns'; // what was answered for a heading, for the next l
 
 const recalled = () => { try { return JSON.parse(localStorage.getItem(MEMORY)) || {}; } catch { return {}; } };
 
-// The columns of the positions, read as another unit or on the other stage so that they all fit: offered where the refusal is.
-export function offers(table, roles, units, limits) {
+// The columns of the positions, read on the other stage or in another unit so that they all fit: offered where the refusal is.
+// A heading that names its unit keeps it (59 mm is not 59 µm); only the stage changes. Without a unit, a small list may be millimetres.
+export function offers(table, roles, units, limits, small = false) {
   const cols = AXES.flatMap((a) => ['piezo', 'stage'].flatMap((k) => (roles[`${k}_${a}`] !== undefined ? [{ a, k, i: roles[`${k}_${a}`] }] : [])));
   if (!cols.length || !limits || !Object.keys(limits).length) return [];
   const unitOf = (c) => units[c.i] || (c.k === 'piezo' ? 'um' : 'mm');
-  const size = (i) => Math.max(0, ...table.rows.map((r) => Math.abs(parseFloat(String(r[i] ?? '').replace('\u2212', '-')))).filter(Number.isFinite));
-  const reach = (k, a) => Math.max(...(limits[`${k}_${a}`] || [Infinity]).map(Math.abs));
-  const fits = (k, unit) => cols.every((c) => (size(c.i) * MICRO[unit]) / (k === 'piezo' ? 1 : 1000) <= reach(k, c.a));
+  const named = cols.every((c) => units[c.i]);
+  const values = (i) => table.rows.map((r) => parseFloat(String(r[i] ?? '').replace('\u2212', '-'))).filter(Number.isFinite);
+  const fits = (k, unit) => cols.every((c) => {
+    const [low, high] = limits[`${k}_${c.a}`] || [-Infinity, Infinity], factor = MICRO[unit] / (k === 'piezo' ? 1 : 1000);
+    return values(c.i).every((v) => v * factor >= low && v * factor <= high);
+  });
   const same = (k, unit) => cols.every((c) => c.k === k && unitOf(c) === unit);
-  return ['stage', 'piezo'].flatMap((k) => ['um', 'mm'].filter((unit) => !same(k, unit) && fits(k, unit)).map((unit) => ({
+  const bigger = (unit) => MICRO[unit] > MICRO[unitOf(cols[0])];
+  return ['stage', 'piezo'].flatMap((k) => ['um', 'mm'].filter((unit) => !same(k, unit) && (named ? cols.every((c) => unitOf(c) === unit) : !small || bigger(unit)) && fits(k, unit)).map((unit) => ({
     k, unit, text: `Read the positions as ${UNIT_WORDS[unit]} of the ${k === 'piezo' ? 'fine' : 'coarse'} stage${MICRO[unit] / (k === 'piezo' ? 1 : 1000) !== 1 ? ` (converted to ${k === 'piezo' ? 'µm' : 'mm'})` : ''}: all of them fit` })));
 }
 
@@ -52,14 +57,14 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
   const [source, setSource] = useState(null), [table, setTable] = useState(null), [roles, setRoles] = useState({}), [likely, setLikely] = useState({});
   const [check, setCheck] = useState(null), [problem, setProblem] = useState(''), [busy, setBusy] = useState(false);
   const [skip, setSkip] = useState([]), [bar, setBar] = useState(''), [there, setThere] = useState(false);
-  const [answer, setAnswer] = useState({}), [fresh, setFresh] = useState({}), [same, setSame] = useState(''), [checking, setChecking] = useState(false), [whose, setWhose] = useState(() => readOurs().name);
+  const [answer, setAnswer] = useState({}), [fresh, setFresh] = useState({}), [same, setSame] = useState(''), [checking, setChecking] = useState(false), [whose, setWhose] = useState('');
   const [units, setUnits] = useState({}), [refused, setRefused] = useState({}), [recalledN, setRecalledN] = useState(0);
   const toBars = (clashes = []) => Object.fromEntries(clashes.map((c) => [c.name, answer[c.name] === 'add' ? 'add' : answer[c.name] === 'new' ? (fresh[c.name] ?? `${c.name} (2)`).trim() : '']));
   const spec = table && { op: 'import', headers: table.headers, rows: table.rows, roles, skip, holder: bar, owner: whose.trim(), units, names: same, bars: toBars(check?.clashes) };
   const roleOf = (map, i) => Object.keys(map).find((role) => map[role] === i);
   const kept = table ? table.headers.filter((h, i) => roleOf(roles, i) === undefined) : [];
   const unanswered = (check?.clashes || []).filter((c) => !answer[c.name]);
-  const fix = check && table && (check.beyond?.length || check.millimetres) ? offers(table, roles, units, check.limits) : [];
+  const fix = check && table && (check.beyond?.length || check.millimetres) ? offers(table, roles, units, check.limits, !check.beyond?.length) : [];
   const waiting = Object.keys(likely).length, homeless = !table || roles.holder === undefined || table.rows.some((r) => r[roles.name] != null && r[roles.holder] == null);
   const without = (map, i, role) => Object.fromEntries(Object.entries(map).filter(([r, n]) => n !== i && r !== role));
   function give(i, role) {
@@ -187,6 +192,7 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
         {waiting > 1 && <button onClick={() => { setRoles({ ...roles, ...likely }); setLikely({}); }}>Yes to all {waiting}</button>}</p>}
       {!waiting && roles.name === undefined && <p>Choose sample_name under the column with the sample names.</p>}
       {!waiting && roles.name !== undefined && <div className="actions"><label>Whose samples (group or person) <input aria-label="Whose samples" maxLength={128} placeholder="Such as: Lee group" value={whose} onChange={(e) => setWhose(e.target.value)} /></label>
+        {!whose.trim() && readOurs().name && <button type="button" onClick={() => setWhose(readOurs().name)}>Use “{readOurs().name}”</button>}
         <small>{roles.owner === undefined ? 'Kept with each sample and bar, shown in the plan and the queue, and written into the data of each scan.' : 'For rows where the list names nobody.'}</small></div>}
       {!waiting && roles.name !== undefined && homeless && <div className="actions import-bar">
         <label>{roles.holder === undefined ? 'These samples are on the bar or holder' : 'Samples without a holder in the list go on'} <input list="import-holders" value={bar} maxLength={128} placeholder="Such as: Bar 1" onChange={(e) => setBar(e.target.value)} /></label>

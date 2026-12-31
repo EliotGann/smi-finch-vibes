@@ -29,3 +29,14 @@ def test_micrometres_along_a_long_bar_are_offered_in_millimetres_and_remembered(
         until(lambda: page.shows("The answers of last time were used for"))
         until(lambda: page.shows("Converted:"))
         assert not page.js(BUTTON)
+
+
+def test_millimetres_that_are_beyond_the_travel_are_not_offered_as_micrometres(monkeypatch, tmp_path, firefox):  # noqa: F811
+    with control_window(monkeypatch, tmp_path, firefox) as page:
+        page.press("Samples")
+        page.press("Import a spreadsheet…")
+        page.paste("name\tX [mm]\nA\t59\nB\t5\n")
+        until(lambda: page.shows("Answer the"))
+        page.press("Yes")
+        until(lambda: page.shows("outside what the stage can reach"))
+        assert not page.js(BUTTON)  # 59 mm is 59 mm: the list is longer than the stage, nothing to convert

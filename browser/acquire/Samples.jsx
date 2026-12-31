@@ -63,12 +63,15 @@ function HolderCard({ holder, samples, mounted, count, open, toggle, put, act, b
 
 // The list of all samples on the left, the holders they go on to the right.
 // What usually comes next, so that nobody has to know the order of the pages.
+const placedCount = (samples, holder) => samples.filter((s) => s.holder_id === holder && hasPosition(s) && !s.md.gone).length;
 function NextStep({ bookmarks, holders, measure, camera, act }) {
   const { samples = [], mounted, marked, setMarked } = bookmarks, bar = holders.find((h) => h.id === mounted);
   const list = samples.filter((s) => s.holder_id === mounted), placed = list.filter(hasPosition), unsure = placed.filter((s) => positionState(s) !== 'seen');
   const filled = holders.filter((h) => h.sample_ids.length);
   if (!samples.length || (!bar && !filled.length)) return null;
   const kept = holders.filter((h) => h.place && samples.some((s) => s.holder_id === h.id && hasPosition(s) && !s.md.gone)).sort((a, b) => a.place - b.place);
+  const everything = kept.length > 1 && bar ? samples.filter((s) => kept.some((h) => h.id === s.holder_id) && hasPosition(s) && !s.md.gone && !bookmarks.fates?.[s.id]) : [];
+  const wide = everything.length > placedCount(samples, mounted) ? <button onClick={() => measure([...kept].sort((a, b) => (b.id === mounted) - (a.id === mounted)).flatMap((h) => everything.filter((s) => s.holder_id === h.id)))}>Measure all {everything.length} in the exchanger…</button> : null;
   if (!bar && kept.length) {
     const ready = samples.filter((s) => kept.some((h) => h.id === s.holder_id) && hasPosition(s) && !s.md.gone && !bookmarks.fates?.[s.id]);
     if (ready.length) return <p className="next-step"><b>Next:</b> {kept.length === 1 ? kept[0].name : `${kept.length} bars`} with positions {kept.length === 1 ? 'is' : 'are'} in the exchanger.<button className="primary" onClick={() => measure(kept.flatMap((h) => ready.filter((s) => s.holder_id === h.id)))}>Measure the {ready.length} samples…</button></p>;
@@ -78,10 +81,10 @@ function NextStep({ bookmarks, holders, measure, camera, act }) {
   if (then) return <p className="next-step"><b>Next:</b> {then.name} waits in the queue. Put it on the stage.<button className="primary" onClick={() => act(() => putOnStage(bookmarks, then))}>{then.name} is there now</button></p>;
   if (!list.length) return <p className="next-step"><b>Next:</b> {bar.name} is on the stage and has no samples yet. Choose samples below and put them on it.</p>;
   if (placed.length < list.length) return <p className="next-step"><b>Next:</b> {list.length - placed.length} of {list.length} on {bar.name} have no position.<button className="primary" onClick={() => camera('place')}>Place them on the camera</button></p>;
-  if (unsure.length) return <p className="next-step"><b>Next:</b> {unsure.length} of {placed.length} positions on {bar.name} were never looked at.<button className="primary" onClick={() => camera('check')}>Check on the camera</button><button onClick={() => measure(placed)}>Measure without looking…</button></p>;
+  if (unsure.length) return <p className="next-step"><b>Next:</b> {unsure.length} of {placed.length} positions on {bar.name} were never looked at.<button className="primary" onClick={() => camera('check')}>Check on the camera</button><button onClick={() => measure(placed)}>Measure without looking…</button>{wide}</p>;
   const left = placed.filter((s) => !bookmarks.fates?.[s.id] && !s.md.gone);
   if (!left.length) return null;
-  return <p className="next-step"><b>Next:</b> {left.length === list.length ? `all ${list.length}` : `${left.length} more`} on {bar.name} are placed.<button className="primary" onClick={() => measure(left)}>Measure them…</button></p>;
+  return <p className="next-step"><b>Next:</b> {left.length === list.length ? `all ${list.length}` : `${left.length} more`} on {bar.name} are placed.<button className="primary" onClick={() => measure(left)}>Measure them…</button>{wide}</p>;
 }
 
 export default function Samples({ bookmarks, request, enabled, measure, camera }) {

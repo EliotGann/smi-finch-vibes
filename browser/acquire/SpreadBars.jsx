@@ -69,7 +69,7 @@ export default function SpreadBars({ samples, chosen, columns, many, close, done
   }
   const shown = made || plan, bars = shown?.bars || [];
   const slots = Math.max(0, ...bars.map((b) => b.slots.length));
-  const why = !source.length ? 'Every sample is on a bar already.' : problem || (!plan ? 'Working it out…' : '');
+  const why = !source.length ? 'Every sample is on a bar already.' : order === 'column' && !column ? 'Choose the column to order by.' : problem || (!plan ? 'Working it out…' : '');
   return <section className="spread-bars" aria-label="Spread over bars">
     <div className="actions"><b>{made ? 'Bars made' : `Spread ${some(source.length, 'sample')} over bars`}</b><button onClick={close}>Close</button></div>
     {!made && <>

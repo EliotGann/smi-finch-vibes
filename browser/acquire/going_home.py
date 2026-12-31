@@ -114,6 +114,11 @@ async def run(acq, mode, shutter, bar):
         deadline = time.monotonic() + LIMIT
         while time.monotonic() < deadline:
             status = await acq.backend.read("status")
+            if mode == "after" and (acq.backend.state.get("running_item") or {}).get("waits"):
+                try:  # a wait for somebody at a bar's first film: nobody comes, and the queue is meant to stop
+                    await acq.controls.go({})
+                except Exception:
+                    pass
             busy = status.get("running_item_uid") or status.get("manager_state") not in ("idle", None)
             waiting = status.get("items_in_queue", 0) > 0
             if not busy and (mode == "after" or not waiting):

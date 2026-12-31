@@ -121,6 +121,7 @@ export default function Measure({ state, bookmarks, request }) {
       const reply = await (await request('measure', undefined, 'POST', { draft, submit, start })).json();
       setPlan(submit ? null : { ...reply, key });
       setNotice(submit ? reply.message : '');
+      return true;
     } catch (err) {
       setPlan(null);
       setNotice(submit ? `${err.message} Check the queue before trying again.` : err.message);
@@ -202,7 +203,7 @@ export default function Measure({ state, bookmarks, request }) {
       <NightPlan plan={current} waiting={state?.scan_seconds || 0} names={Object.fromEntries(holders.map(h => [h.id, h.name]))} wish={wish} setWish={setWish} important={chosen.length} />
       {current.warnings.map(w => <p key={w} role="alert">{w}</p>)}
       <div className="actions">
-        {canStart && <button className="primary" disabled={busy} onClick={() => send(true, true)}>Add and start now ({duration(current.seconds)})</button>}
+        {canStart && <button className="primary" disabled={busy} onClick={async () => { if (await send(true)) window.dispatchEvent(new Event('smi:start')); }}>Add and start now ({duration(current.seconds)})</button>}
         <button className={canStart ? '' : 'primary'} disabled={busy} onClick={() => send(true)}>Add {current.runs === 1 ? 'this scan' : `these ${current.runs} scans`} to the queue</button></div>
       <Steps steps={current.steps} />
       {current.notes?.length > 0 && <ul className="notes">{current.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
