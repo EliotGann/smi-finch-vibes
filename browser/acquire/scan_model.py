@@ -20,7 +20,8 @@ ALIGNMENT_ROUTINES = [
     "alignement_gisaxs_multisample", "quickalign_gisaxs", "fast_align",
 ]
 DETECTORS = dict(both=["pil2M", "pil900KW"], saxs=["pil2M"], waxs=["pil900KW"])
-READS = dict(both=["energy", "waxs", "xbpm2", "xbpm3", "pin_diode"], saxs=["energy", "xbpm2", "xbpm3", "pin_diode"],
+# The arc angle belongs to SAXS too: below 15° the WAXS detector shadows it, which the reduction masks.
+READS = dict(both=["energy", "waxs", "xbpm2", "xbpm3", "pin_diode"], saxs=["energy", "waxs", "xbpm2", "xbpm3", "pin_diode"],
              waxs=["energy", "waxs", "xbpm2", "xbpm3"])
 NAME_TAGS = [("temperature", "Tramp"), ("energy", "NEXAFS"), ("time", "kinetics"), ("spatial", "map")]
 
