@@ -167,6 +167,12 @@ that says so. The worker publishes its state and the last picture of each detect
 holder. The optional address names `xbpm2_sum`, `xbpm3_sum`, `feedback_pitch`, `feedback_roll` (0 is on), `saxs_z` and `saxs_moving`
 (the done-moving flag, 0 is moving) go into the private table.
 
+The camera on the left is the Control window's own `Camera` component with `setup` (no samples, no quick scans). The steps are a
+checklist: the ticks are shared in Redis db 2 (`setup_steps`, with who and when), the present step and what is open are per browser.
+`setup_back` is used twice: Finish (the beamstop in, the foils out) and, with `keep_foils`, Put the beamstop in (only if the worker's
+plan has that parameter). Pictures and direct beam shots taken without beam are marked `dark` by the worker: the page never predicts
+from them and never offers their centre.
+
 **Reminder after a long move of the 2M.** When `saxs_z` differs by more than `CHECK_MM` (1 mm, in `beam_setup.py`) from the Z of
 the last saved beamstop position (the worker's records, kept in Redis db 2 so that they outlive its list of ten) or of the last
 "It is fine here", every page of the Control window shows it, and it is among the questions of Add and start now. It never blocks.

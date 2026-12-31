@@ -1,6 +1,7 @@
 """The Beam setup page in a real Firefox: it is for staff only, a click on a detector picture only proposes, and the steps send the plans of the contract."""
 
 import json
+import time
 import secrets
 import socket
 import threading
@@ -17,7 +18,7 @@ from examples import fixture_app
 from test_browser import firefox, until  # noqa: F401 - pytest fixture
 from test_windows import Beamline
 
-PLANS = ("setup_energy", "setup_shot", "setup_direct_beam", "setup_move", "setup_back", "feedback_on", "feedback_off")
+PLANS = ("setup_energy", "setup_shot", "setup_direct_beam", "setup_move", "setup_back", "feedback_on", "feedback_off", "move_huber_xy")
 
 
 class Store:
@@ -52,7 +53,7 @@ def test_beam_setup_page(monkeypatch, tmp_path, firefox):  # noqa: F811
         beamstop=dict(kind="rod", state="rod", x=4.5, y=0, saved_x=3.2), waxs_beamstop=dict(x=11.2, y=0, expected_x=8.0, arc=0.0),
         centre=dict(saxs=[41.0, 29.0]), last=dict(saxs=dict(uid="u1", scan_id=9, at=1.0, exposure=1.0, attenuation=1e6, peak_rate=1.5e5, peak=[40, 30],
                                                            centroid=None, label="blank", direct=False, energy=16100.0, arc=0.0, stop_x=4.5)),
-        scan=None, saved=[dict(what="beamstop", at=10.0, z=5000.0, by="staff", undone=False)], problem=""))
+        beam=False, scan=None, saved=[dict(what="beamstop", at=10.0, z=5000.0, by="staff", undone=False)], problem=""))
     z, plain = [5000.5], beamline.beamline
     monkeypatch.setattr(acquire_service, "beamline_status", lambda store: dict(plain(store), saxs_z=z[0], saxs_moving=False))
 
@@ -60,12 +61,15 @@ def test_beam_setup_page(monkeypatch, tmp_path, firefox):  # noqa: F811
         return firefox("ExecuteScript", dict(script=code, args=args, newSandbox=True, sandbox="default"))["value"]
 
     def press(text, dialog=False):
-        find = "const b=[...document.querySelectorAll('button,summary')].find(b => b.textContent.trim().startsWith(arguments[0]) && !b.disabled && b.offsetParent);"
+        find = "const b=[...document.querySelectorAll('button,summary')].find(b => b.textContent.trim().startsWith(arguments[0]) && !b.disabled && b.offsetParent && (b.tagName === 'SUMMARY' || !b.closest('details:not([open])')));"
         until(lambda: js(find + "return !!b", text))
         js(find + "setTimeout(() => b.click())", text)
         if dialog:
             until(asked)
             firefox("AcceptAlert", {})
+
+    def open_step(title):
+        js("[...document.querySelectorAll('summary .title')].find(t => t.textContent.startsWith(arguments[0])).click()", title)
 
     def asked():
         try:
@@ -102,18 +106,56 @@ def test_beam_setup_page(monkeypatch, tmp_path, firefox):  # noqa: F811
         until(lambda: "Beam setup" in rail())
         press("Beam setup")
         until(lambda: shows("Interlocks and front end shutter"))
-        js("document.querySelectorAll('details.setup-step').forEach(d => d.open = true)")
-        until(lambda: shows("The worker does not offer setup_scan_beamstop yet"))  # greyed, with the reason, not hidden
 
+        # The checklist: a chevron on what opens, none on the lines of Phoebus, one current step, Next ticks and moves on.
+        assert js("return [document.querySelectorAll('.setup-step.phoebus .chevron').length, document.querySelectorAll('details.setup-step > summary .chevron').length]") == [0, 11]
+        current = lambda: js("return [...document.querySelectorAll('.setup-step.current')].map(e => e.dataset.step)")
+        assert current() == ["3"]
+        press("Next step")
+        until(lambda: current() == ["4"] and js("return document.querySelectorAll('.setup-tick.done').length") == 1)
+        assert js("return document.querySelector('.setup-step[data-step=\"4\"]').classList.contains('phoebus')")  # a one-line step is current too
+        press("Next step")
+        press("Next step")
+        until(lambda: current() == ["6"] and js("return document.querySelector('details.setup-step[data-step=\"6\"]').open"))
+        assert not js("return document.querySelector('details.setup-step[data-step=\"3\"]').open")  # the one before is folded
+        js("document.querySelector('.setup-tick[aria-label=\"Step 3 done\"]').click()")  # a tick can be taken away
+        until(lambda: js("return document.querySelectorAll('.setup-tick.done').length") == 2)
+        press("Start over")
+        until(lambda: js("return document.querySelectorAll('.setup-tick.done').length") == 0 and shows("0 of 15 steps done"))
+
+        # A step that needs a picture shows it: the camera for the YAG, SAXS for the pictures of SAXS.
+        selected = lambda: js("return document.querySelector('[role=tab][aria-selected=true]').textContent")
+        open_step("YAG screen into the camera centre")
+        until(lambda: selected() == "On-axis camera" and current() == ["7"])
+        top = lambda: js("const r = document.querySelector('.camera-setup .zoom-view').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]")
+        until(lambda: top()[2] > 100)
+        time.sleep(1)  # the page scrolls to the step, then it is still
+        before = top()
+        js("""const img = document.querySelector('.camera-setup img.camera'), r = img.getBoundingClientRect();
+            setTimeout(() => img.dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1, clientX: r.left + r.width * 0.4, clientY: r.top + r.height * 0.4})));""")
+        until(lambda: beamline.clicked and shows("Preview only: huber calibration must use mm"))  # the fixture only calibrates the fine stage: the answer is said above the picture
+        assert top() == before  # and a text coming above it does not move the picture
+        press("Cancel") if shows("Cancel") else None
+        until(lambda: top() == before)
+        open_step("Pictures of SAXS and WAXS")
+        until(lambda: selected() == "SAXS" and current() == ["10"])
+        open_step("Centre the SAXS beamstop")
+        until(lambda: current() == ["11"])
+        js("document.querySelector('details.setup-step[data-step=\"10\"]').open = true")
+
+        until(lambda: shows("There is no beam now. With the photon shutter closed you can try everything; such pictures are not used for anything."))
+        until(lambda: shows("Taken without beam: only a try-out."))  # the record has no `dark` key, which counts as dark
+        assert not shows("would give a peak")  # and says nothing about the next step
         sent = len(beamline.sent)
         press("SAXS picture")
         until(lambda: len(beamline.sent) > sent)
         assert (beamline.sent[-1]["name"], beamline.sent[-1]["args"]) == ("setup_shot", ["saxs", 1.0])
+        until(lambda: shows("The worker does not offer setup_scan_beamstop yet") or js("document.querySelector('details.setup-step[data-step=\"11\"]').open = true; return false"))
+        open_step("Snapshot and Olog")
         press("Save a beam position snapshot")
         until(lambda: beamline.posted and beamline.posted[-1] == "snapshot_save")
-        assert shows("Beam setup,") or js("return document.querySelector('.setup-olog').value").startswith("Beam setup,")
+        assert js("return document.querySelector('.setup-olog').value").startswith("Beam setup,")
 
-        js("document.querySelectorAll('[role=tab]')[1].click()")
         until(lambda: js("return !!document.querySelector('.detector-plot .heatmaplayer')"))
         until(lambda: shows("largest count 5000 at (40, 30)"))
         assert shows("saved direct beam (41, 29)")
@@ -127,7 +169,26 @@ def test_beam_setup_page(monkeypatch, tmp_path, firefox):  # noqa: F811
         press("Accept as the direct beam")
         until(lambda: beamline.posted[-1] == "setup_save_center")
 
-        press("Back to measuring")
-        until(lambda: beamline.sent[-1]["name"] == "setup_back")
+        # The beamstop is out: Put the beamstop in keeps the attenuation, if the worker can; the top button is not "Back to measuring".
+        published = json.loads(store.data[PUBLISHED])
+        published.update(beam=True, beamstop=dict(kind="rod", state="rod_removed", x=4.5, y=0, saved_x=3.2), unreachable=["attenuator foil 1-2"])
+        store.data[PUBLISHED] = json.dumps(published)
+        until(lambda: shows("The queue server has no connection to: attenuator foil 1-2. Reload the worker (Queue page, staff)."))
+        until(lambda: shows("Put the beamstop in, attenuators out") and shows("it needs the new profile"))  # this worker has no keep_foils
+        assert not shows("Back to measuring")
+        beamline.allowed["plans/allowed"]["plans_allowed"]["setup_back"] = {"name": "setup_back", "parameters": [{"name": "keep_foils"}]}
+        beamline.service.pictures.parameters = {}
+        until(lambda: js("return [...document.querySelectorAll('.setup-back button')].map(b => b.textContent)") == ["Put the beamstop in"])
+        sent = len(beamline.sent)
+        press("Put the beamstop in")
+        until(lambda: len(beamline.sent) > sent)
+        assert (beamline.sent[-1]["name"], beamline.sent[-1]["kwargs"]) == ("setup_back", dict(keep_foils=True))
+        published["beamstop"]["state"] = "rod"
+        store.data[PUBLISHED] = json.dumps(published)
+        until(lambda: js("return [...document.querySelectorAll('.setup-back button')].map(b => b.textContent)") == ["Finish: beamstop in, attenuators out"])
+        assert shows("takes the attenuators out")  # what it does is said beside it
+        beamline.sent[-1]["result"]["exit_status"] = "completed"
+        press("Finish: beamstop in, attenuators out", dialog=True)
+        until(lambda: beamline.sent[-1]["name"] == "setup_back" and beamline.sent[-1].get("kwargs") is None)
         press("Hide staff tools", dialog=False)
         until(lambda: "Beam setup" not in rail())

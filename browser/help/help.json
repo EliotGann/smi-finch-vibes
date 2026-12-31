@@ -720,7 +720,7 @@
         "2M",
         "distance"
       ],
-      "intro": "Only for beamline staff: the first day of beam, step by step. The steps follow the usual order, but you can use any of them at any time and fold the ones you do not need. Switch Staff tools on; Beam setup appears in the list of pages. Back to measuring is always at the top right: it puts the beamstop in, checks it, and takes the foils out.",
+      "intro": "Only for beamline staff: the first day of beam, as a checklist. The steps follow the usual order, but you can use any of them at any time. A step with an arrow opens; the grey lines are done in Phoebus or in the hall. The yellow step is the present one; Next step ticks it as done (for everybody, with who and when), folds it and opens the next, and shows the picture it needs. Start over takes the ticks away. Finish: beamstop in, attenuators out at the top right ends the setup: it puts the beamstop in, checks it and takes the attenuators out, after asking. If the beamstop is out, the button says Put the beamstop in instead, and the attenuation stays.",
       "steps": [
         {
           "text": "Steps 1, 2, 4 and 5 are done in Phoebus or in the hall: the page only says so. The strip at the top shows what you need to look at: ring, energy, beam monitors 2 and 3, feedback, shutters, attenuation, beamstop and the WAXS arc."
@@ -745,6 +745,12 @@
         },
         {
           "text": "After the 2M moved in Z by more than 1 mm from where the beamstop was last set, every page of the Control window says so, and Add and start now asks about it. It never blocks. With Staff tools, Check the beamstop leads to step 11, and It is fine here ends the reminder for this distance (the record keeps who and when). Saving the beamstop at the new distance ends it too."
+        },
+        {
+          "text": "With no beam, and the photon shutter closed, you can try every picture and the direct beam shot at any attenuation. They say Taken without beam: only a try-out, and are not used for anything: no prediction, no centre offered. The first real picture after that starts at 1e6 again."
+        },
+        {
+          "text": "The camera on the left is the Camera of the Control window: scroll to zoom, click to move, the small picture swaps the two cameras. Texts above the picture never move it."
         }
       ]
     }
