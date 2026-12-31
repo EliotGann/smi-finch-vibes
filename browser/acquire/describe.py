@@ -28,9 +28,8 @@ def axis_words(axis):
         return "", 1
     known = {"energy": ("energy", "eV"), "temperature": ("temperature", "°C"), "incidence": ("angle", "°"),
              "potential": ("potential", "V"), "rh": ("humidity", "%")}
-    if kind == "energy_path":
-        return f"energy {span(values, 'eV')}, each at a new spot", len(values)
-    name, unit = known.get(kind) or (("WAXS arc", "°") if axis.get("device") in ("waxs", "waxs.arc") else (axis.get("name") or kind, ""))
+    devices = {"waxs": ("WAXS arc", "°"), "waxs.arc": ("WAXS arc", "°"), "stage.phi": ("rotation", "°")}
+    name, unit = known.get(kind) or devices.get(axis.get("device")) or (axis.get("name") or kind, "")
     return f"{name} {span(values, unit)}".strip(), len(values)
 
 
@@ -55,12 +54,14 @@ def words(item):
         waits, visits = 0, 1  # what the plan waits after each move, from the outermost axis inwards
         for axis, (_, n) in zip(spec.get("axes") or [], found):
             visits *= n
-            waits += visits * float(axis.get("settle") or axis.get("soak") or 0)
-        text = ", ".join(w for w, _ in found if w)
+            waits += visits * float(axis.get("settle") or axis.get("soak") or axis.get("period") or 0)
+        text = ", ".join(w for w, _ in found if w) + (", each image at a new spot" if spec.get("spots") else "")
         return dict(sample=spec.get("name"), sample_id=(spec.get("md") or {}).get("sample_id"), data=True, points=points,
                     what=f"{detectors(spec.get('detectors') or [])} · {text or 'one image'}", seconds=points * float(spec.get("exposure_s") or 0) + waits, **({"again": True} if spec.get("scan_name") == "energy_scan_back" else {}))
     if name == "load_sample":
         return dict(sample_id=args[1], what="Go to the sample", goes=True)
+    if name == "align_sample":
+        return dict(sample_id=args[1], what=f"Align the surface at {args[5]:g}°", goes=True)
     if name == "move_stages":
         return dict(goes=True, what="Move to " + ", ".join(f"{k.replace('piezo_', '').replace('stage_', 'coarse ').upper() if k.startswith('piezo') else k.replace('stage_', 'coarse stage ')} {v:.6g}" for k, v in args[0].items()))
     if name in ("mv", "mvr"):

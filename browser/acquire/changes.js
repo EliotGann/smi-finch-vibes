@@ -1,0 +1,90 @@
+import { EDGES, energyCount, regionsAt } from './edges';
+
+// What people type: "0, 20", "30 to 200 by 5, 195 to 30 by 5", or both mixed. NaN where it cannot be read.
+export function numbers(text) {
+  return String(text).trim().split(/[,;]+/).flatMap((part) => {
+    const range = part.trim().match(/^(-?[\d.]+)\s*(?:to|\.\.|–)\s*(-?[\d.]+)\s*(?:by|every|step|in steps of)\s*([\d.]+)$/i);
+    if (!range) return part.trim().split(/\s+/).filter(Boolean).map(Number);
+    const [from, to, step] = range.slice(1).map(Number);
+    if (!(step > 0) || ![from, to].every(Number.isFinite) || Math.abs(to - from) / step > 5000) return [NaN];
+    return Array.from({ length: Math.floor(Math.abs(to - from) / step + 1e-6) + 1 }, (_, i) => +(from + i * step * Math.sign(to - from)).toFixed(6));
+  });
+}
+
+// Everything that can change during a measurement, slowest first: the order in which the scan nests them.
+export const CHANGES = {
+  temperature: 'Temperature', arc: 'WAXS angle', phi: 'Rotation of the sample', energy: 'X-ray energy', incidence: 'Incidence angle (films, grazing)',
+  positions: 'Position on the sample (line or map)', time: 'Time (the same image again and again)' };
+
+// Where to start for the usual experiments. Anything can be added to them.
+export const STARTS = {
+  image: ['One image', []], arc: ['Images at several WAXS angles', ['arc']], incidence: ['Thin films at grazing incidence', ['arc', 'incidence']],
+  positions: ['Several positions, a line or a map', ['positions']], energy: ['Energy scan across an absorption edge', ['energy']],
+  temperature: ['Images at several temperatures', ['temperature']], phi: ['Rotation series (gratings, CD-SAXS, tomography)', ['phi']],
+  time: ['Images again and again over time', ['time']] };
+
+export const FIRST = { on: [], q: 'both', exposure: '1', arc: '0, 20', arcLast: false, temps: '30, 60, 90', soak: '120', edge: 'Fe K', regions: regionsAt(EDGES['Fe K']), shift: '0', count: 80,
+  back: true, order: 'alternate', repeat: false, incidence: '0.1, 0.2', align: 'once', routine: 'alignment_gisaxs', alignAngle: '0.15', goOn: true, phiFrom: '-60', phiTo: '60', phiStep: '1',
+  phiRef: true, phiZero: '0', mapX: '200', mapNx: '3', mapY: '0', mapNy: '1', times: '20', every: '10', spots: false, spotsX: '200', spotsY: '200',
+  beside: false, besideX: '0', besideY: '1000', suffix: '', open: true, close: true };
+
+const OLD = { arc: ['arc'], energy: ['energy'], temperature: ['temperature'] };
+// Settings kept by an earlier version had one kind instead of a list of changes.
+export const upgraded = ({ kind, ...settings }) => ({ ...FIRST, ...(kind ? { on: OLD[kind] || [] } : {}), ...settings });
+
+export const startOf = (on) => Object.keys(STARTS).find((k) => [...STARTS[k][1]].sort().join() === [...on].sort().join()) || '';
+
+export const boundaries = ({ regions, shift }) => [regions.from, ...regions.rows.map((r) => r.to)].map((v) => Number(v) + (Number(shift) || 0));
+
+// The part of the request that says what changes. The server builds the scan from it.
+export function wire(s) {
+  const has = (k) => s.on.includes(k), spread = s.spots && !has('positions');
+  return {
+    arc: has('arc') && s.q !== 'saxs' ? numbers(s.arc) : [], arc_last: s.arcLast, suffix: s.suffix.trim(),
+    ...(has('temperature') ? { temperatures: numbers(s.temps), soak: Number(s.soak) } : {}),
+    ...(has('phi') ? { rotation: { start: +s.phiFrom, stop: +s.phiTo, step: +s.phiStep, reference: s.phiRef ? +s.phiZero : null } } : {}),
+    ...(has('energy') ? { energy: { boundaries: boundaries(s), steps: s.regions.rows.map((r) => +r.step) }, energy_back: s.back, energy_order: s.order, energy_repeat: s.repeat } : {}),
+    ...(has('incidence') ? { incidence: numbers(s.incidence), align: s.align === 'no' ? null : { routine: s.routine, angle: +s.alignAngle, when: s.align, go_on: s.goOn } } : {}),
+    ...(has('positions') ? { pattern: { width: +s.mapX, height: +s.mapY, nx: +s.mapNx, ny: +s.mapNy } } : {}),
+    ...(has('time') ? { series: { count: +s.times, every: +s.every } } : {}),
+    spots: spread && s.on.length ? [+s.spotsX, +s.spotsY] : null,
+    background: s.beside ? [+s.besideX, +s.besideY] : null };
+}
+
+const all = (text, test = () => true) => { const v = numbers(text); return v.length > 0 && v.every((n) => Number.isFinite(n) && test(n)); };
+
+// The first thing that is missing or cannot be right, in the user's words.
+export function problemOf(s) {
+  const has = (k) => s.on.includes(k), bounds = boundaries(s);
+  if (!(+s.exposure > 0)) return 'Enter an exposure time above 0 s.';
+  if (has('temperature') && !all(s.temps)) return 'Enter the temperatures in °C, such as 30, 60, 90 or 30 to 90 by 10.';
+  if (has('temperature') && !(+s.soak >= 0)) return 'Enter the waiting time in seconds, or 0.';
+  if (has('arc') && s.q === 'saxs') return 'WAXS angles need the WAXS detector. Choose SAXS and WAXS, or untick WAXS angle.';
+  if (has('arc') && !all(s.arc)) return 'Enter the WAXS angles in degrees, such as 0, 20.';
+  if (has('phi') && ![s.phiFrom, s.phiTo, ...(s.phiRef ? [s.phiZero] : [])].every((v) => String(v).trim() && Number.isFinite(+v))) return 'Enter the rotation angles in degrees.';
+  if (has('phi') && !(+s.phiStep > 0)) return 'Enter a rotation step above 0°.';
+  if (has('energy') && bounds.some((b, i) => i && !(b > bounds[i - 1]))) return 'Each energy region must end above the one before.';
+  if (has('energy') && s.regions.rows.some((r) => !(+r.step > 0))) return 'Enter an energy step above 0 eV.';
+  if (has('incidence') && !all(s.incidence)) return 'Enter the incidence angles in degrees, such as 0.1, 0.2.';
+  if (has('incidence') && s.align !== 'no' && !(+s.alignAngle >= 0.02 && +s.alignAngle <= 2)) return 'Enter an angle between 0.02° and 2° for the alignment.';
+  if (has('positions') && !((+s.mapNx > 1 && +s.mapX > 0) || (+s.mapNy > 1 && +s.mapY > 0))) return 'Enter at least 2 positions and a size above 0 µm.';
+  if (has('time') && !(+s.times >= 2 && Number.isInteger(+s.times))) return 'Enter how many images to take over time, at least 2.';
+  if (s.spots && s.on.length && !has('positions') && !(+s.spotsX >= 0 && +s.spotsY >= 0 && Math.max(+s.spotsX, +s.spotsY) > 0)) return 'Enter the area for the new spots.';
+  if (s.beside && !(+s.besideX || +s.besideY)) return 'Enter how far beside the sample the background is.';
+  if (!/^[A-Za-z0-9_.+-]*$/.test(s.suffix.trim())) return 'Use letters, digits, - _ + and . in the text added to the names.';
+  return '';
+}
+
+// How many images one sample gets, or null while something is not filled in.
+export function imagesOf(s) {
+  if (problemOf(s)) return null;
+  const has = (k) => s.on.includes(k), n = [];
+  if (has('temperature')) n.push(numbers(s.temps).length);
+  if (has('arc')) n.push(numbers(s.arc).length);
+  if (has('phi')) n.push(Math.floor(Math.abs(s.phiTo - s.phiFrom) / s.phiStep + 1e-6) + 1 + (s.phiRef ? 2 : 0));
+  if (has('energy')) n.push(energyCount(s.regions) * (s.repeat ? 2 : 1));
+  if (has('incidence')) n.push(numbers(s.incidence).length);
+  if (has('positions')) n.push((+s.mapX > 0 ? +s.mapNx : 1) * (+s.mapY > 0 ? +s.mapNy : 1));
+  if (has('time')) n.push(+s.times);
+  return n;
+}

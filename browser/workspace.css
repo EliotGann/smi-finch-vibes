@@ -1280,3 +1280,25 @@ html { scrollbar-gutter: stable; }
 .scan-heading .selected-scans { flex: 0 1 auto; min-width: 0; }
 .scan-heading .selected-scans > span { order: -1; }
 .image-toolbar b { white-space: nowrap; }
+
+/* What changes during a measurement: a tick, and its settings below it. */
+.measure .changes { display: grid; gap: .15rem; width: 100%; }
+.measure .change.on { border-left: 3px solid #105c78; padding: .1rem 0 .35rem .6rem; margin: .2rem 0; background: white; }
+.measure .change .editor { display: grid; gap: .35rem; padding: .2rem 0 .1rem 1.4rem; }
+.measure .change .editor.sizes { display: flex; }
+.acquisition .measure .change .editor label, .acquisition .measure .more label { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.measure details.more > *, .measure .editor details > * { margin-block: .3rem; }
+
+.acquisition .measure .change .editor label.choice { flex-wrap: nowrap; align-items: start; }
+.acquisition .measure .change .editor label.choice:has(input[type=number]) { flex-wrap: wrap; }
+.measure .change .editor small { max-width: 34rem; }
+.measure .outcome { display: grid; gap: .6rem; align-content: start; }
+.measure .outcome > .actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+/* Samples, settings and what comes of them side by side; the last stays in view while the settings are changed. */
+@container (min-width: 62rem) {
+  .measure { grid-template-columns: minmax(15rem, 1fr) minmax(22rem, 1.5fr) minmax(18rem, 1.3fr); }
+  .measure .outcome { position: sticky; top: 1rem; }
+  .measure-plan ol { max-height: 40vh; }
+}
+.measure-room { container-type: inline-size; }
+.measure-plan .notes { margin: .5rem 0 0; padding-left: 1.2rem; font-size: .9em; }

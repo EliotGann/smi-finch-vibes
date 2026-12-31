@@ -35,6 +35,6 @@ def test_scans_of_angles_and_slits_have_their_own_units():
 
 def test_the_time_of_an_energy_scan_includes_what_it_waits():
     spec = dict(name="a", detectors=["pil2M"], exposure_s=1, scan_name="energy_scan_back",
-                axes=[dict(type="temperature", values=[30], soak=100), dict(type="energy_path", values=[1, 2, 3], settle=2)])
+                axes=[dict(type="temperature", values=[30], soak=100), dict(type="energy", values=[1, 2, 3], settle=2)], spots=dict(x=[0, 1, 2]))
     said = describe(dict(name="acquire_from_spec", args=[spec]))
     assert said["seconds"] == 3 + 6 + 100 and said["again"] is True

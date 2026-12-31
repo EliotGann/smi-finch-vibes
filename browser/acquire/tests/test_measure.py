@@ -328,13 +328,33 @@ def test_the_area_of_new_spots_is_bounded():
 
 def test_a_measurement_is_repeated_where_its_sample_is_now():
     acquire = switching(s0="pass-1")
-    spec = dict(name="Film 0", md=dict(sample_id="s0"), axes=[dict(type="energy_path", values=[1, 2], x=[0, 1], y=[0, 0], center=[0, 0])])
+    spec = dict(name="Film 0", md=dict(sample_id="s0"), axes=[dict(type="spatial", x=[10, 20], center=[15, 0])], spots=dict(x=[0, 1], y=[0, 0], center=[0, 0]))
     acquire.backend.get = AsyncMock(return_value=dict(items=[dict(item_uid="old", item_type="plan", name="acquire_from_spec", args=[spec], result={}), dict(item_uid="c", name="count", args=[["pil2M"]])]))
     acquire.bookmarks.whereabouts = lambda i: dict(holder_id="h", updated=9.0, at=[50.0, 60.0])
     asyncio.run(acquire.post("queue-repeat", dict(uid="old")))
     go, scan = acquire.add_batch.await_args.args[0]["items"]
-    assert go["args"][:3] == ["h", "s0", 9.0] and scan["args"][0]["axes"][0]["center"] == [50.0, 60.0] and "result" not in scan
+    assert go["args"][:3] == ["h", "s0", 9.0] and scan["args"][0]["spots"]["center"] == [50.0, 60.0] and scan["args"][0]["axes"][0]["x"] == [45.0, 55.0] and "result" not in scan
     acquire.bookmarks.whereabouts = lambda i: None
     for uid in ("old", "c", "gone"):
         with pytest.raises(Refused):
             asyncio.run(acquire.post("queue-repeat", dict(uid=uid)))
+
+
+def test_an_alignment_counts_until_the_sample_is_placed_again():
+    import json
+    from acquire.samples import PREFIX
+    client = MemoryRedis()
+    book = SampleBook(client)
+    client.set(PREFIX + "schema_version", "1")
+    pose = dict(piezo_x=1.0, piezo_y=2.0, piezo_z=3.0)
+    book.edit(dict(op="add", name="film", new_holder="bar", pose=pose, mount=True), "pass-1")
+    s = book.catalogue["samples"][0]
+    place = {k: v for k, v in (s["refined"] or s["nominal"]).items() if isinstance(v, (int, float))}
+    client.set(PREFIX + "aligned:" + s["id"], json.dumps(dict(place=place, ok=True, at=1.0, axes=dict(piezo_th=0.2), angle=0.1)))
+    assert book.aligned() == {s["id"]} and book.catalogue["samples"][0]["aligned"]["axes"] == dict(piezo_th=0.2)
+    s = book.catalogue["samples"][0]
+    book.edit(dict(op="edit", sample_id=s["id"], updated=s["updated"], name="film b"), "pass-1")
+    assert book.aligned() == {s["id"]}
+    s = book.catalogue["samples"][0]
+    book.edit(dict(op="place", sample_id=s["id"], updated=s["updated"], pose=dict(pose, piezo_x=9.0)), "pass-1")
+    assert book.aligned() == set()

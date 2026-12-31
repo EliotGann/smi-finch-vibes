@@ -528,7 +528,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             press("Experiment")
             press("Choose all 1 placed on Bar 1")
             js("const s=document.querySelector('[aria-label=\"At each sample\"]'); s.value='arc'; s.dispatchEvent(new Event('change',{bubbles:true}))")
-            until(lambda: js("return !!document.querySelector('[aria-label=\"Arc angles (°)\"]')"))
+            until(lambda: js("return !!document.querySelector('[aria-label=\"WAXS angles (°)\"]')"))
             press("Check the plan")
             until(lambda: shows("1 scan, 2 images"))
             shot("measure")

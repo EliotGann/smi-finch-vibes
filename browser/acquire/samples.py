@@ -220,6 +220,7 @@ def summary(record):
     return dict(
         id=record["id"], name=record.get("name"), updated=record.get("updated"), holder_id=record.get("holder_id"),
         nominal=record.get("nominal"), refined=record.get("refined"),
+        aligned=record.get("aligned"),
         scans=len(record.get("history") or []) + len(record.get("alignments") or []),
         md={k: md[k] for k in ("notes", "priority", "project_name", "proposal", "columns", "capture_piezo_chi",
                                "past_positions", "to_confirm") if k in md})
@@ -252,6 +253,12 @@ class SampleBook:
         holders = self.values(["holder:" + h for h in (records.get("magazine") or {}).get("holder_ids", [])])
         ids = [s for h in holders.values() for s in h.get("sample_ids", [])] + records.get(LOOSE, [])
         samples = self.values(["sample:" + s for s in dict.fromkeys(ids)])
+        # The worker keeps the result of an alignment beside the sample. A new position makes it void.
+        for key, found in self.values(["aligned:" + s.removeprefix("sample:") for s in samples]).items():
+            sample = samples["sample:" + key.removeprefix("aligned:")]
+            if found.get("place") == {k: v for k, v in (sample.get("refined") or sample.get("nominal") or {}).items()
+                                      if isinstance(v, (int, float)) and not isinstance(v, bool)}:
+                sample["aligned"] = {k: found.get(k) for k in ("ok", "at", "axes", "problem", "angle")}
         self.records = {**records, **holders, **{k: summary(v) for k, v in samples.items()}}
         self.read_at = time.monotonic()
         self.read_time = self.read_at - started
@@ -342,6 +349,12 @@ class SampleBook:
         if not s or s.get("holder_id") != mounted or pose.get("frame") != "lab" or not isinstance(pose.get("piezo_x"), (int, float)):
             return None
         return dict(holder_id=mounted, updated=s["updated"], at=[pose["piezo_x"], pose["piezo_y"]])
+
+    def aligned(self):
+        """The samples whose surface was aligned at their present position."""
+        with self.lock:
+            self.load()
+            return {s["id"] for k, s in self.records.items() if k.startswith("sample:") and (s.get("aligned") or {}).get("ok")}
 
     def saved_with(self, ids):
         """Name, coarse stage position and whether the position was only worked out, for each of these samples."""

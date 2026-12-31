@@ -170,8 +170,8 @@ class Commissioning:
             # Whether going to a sample can also make its proposal the active one.
             switches=any(p.get("name") == "proposal"
                          for p in (plans["plans_allowed"].get("load_sample") or {}).get("parameters", [])),
-            # Its description names the axis that gives every energy a new spot.
-            fresh_spots="energy_path" in ((plans["plans_allowed"].get("acquire_from_spec") or {}).get("description") or ""),
+            # Its description names what it can do besides the plain axes.
+            fresh_spots="``spots``" in ((plans["plans_allowed"].get("acquire_from_spec") or {}).get("description") or ""),
             devices=sorted(names),
             movables=sorted(k for k, movable in names.items() if movable),
             movable=[k for k in (*self.jogs, self.exposure, TOP_EXPOSURE, *SETPOINTS) if names.get(k)],

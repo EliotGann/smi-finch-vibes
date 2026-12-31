@@ -555,15 +555,22 @@ class Acquisition:
         if draft.energy:
             for value in (min(draft.energy.boundaries), max(draft.energy.boundaries)):
                 check_setpoint("energy", value, energy)
-        home = None
-        if draft.energy and draft.spots:
-            if not caps["fresh_spots"]:
-                raise Refused("A new spot for each energy needs a newer smi-plans in the worker. Ask beamline staff")
-            if not draft.samples:
-                home = await asyncio.to_thread(self.get_camera().read_xy)
+        home, phi = None, None
+        if not caps["fresh_spots"] and (draft.spots or (draft.energy and (draft.arc or draft.rotation))):
+            raise Refused("New spots and combined energy scans need a newer smi-plans in the worker. Ask beamline staff")
+        if not draft.samples and (draft.spots or draft.pattern):
+            home = await asyncio.to_thread(self.get_camera().read_xy)
+        if draft.rotation:
+            phi = (await self.current_pose()).get("stage_phi")
+            low, high = (await asyncio.to_thread(read_limits, self.get_camera())).get("stage_phi", (-math.inf, math.inf))
+            if not all(low <= a <= high for a in draft.rotation.angles()):
+                raise Refused(f"The stage can only rotate from {low:g} to {high:g}°")
+        aligned = await asyncio.to_thread(self.samples().aligned) if draft.incidence and draft.samples else set()
+        if draft.incidence and not draft.align:
+            asks_angle = [s.name for s in draft.samples if s.id not in aligned]
         if draft.temperatures and not isinstance((now.get("linkam") or {}).get("temperature"), (int, float)):
             raise Refused("The heating stage (Linkam) reports no temperature, so it is not connected")
-        plan = await asyncio.to_thread(planner.measure, draft, cap, proposals, active, energy, home)
+        plan = await asyncio.to_thread(planner.measure, draft, cap, proposals, active, energy, home, aligned, phi)
         missing = {i["name"] for i in plan["items"]} - set(caps["plans"])
         if missing:
             raise Refused(f"The worker does not offer {', '.join(sorted(missing))}")
@@ -574,6 +581,9 @@ class Acquisition:
         if now.get("ring_current") is not None and now["ring_current"] < 1:
             plan["warnings"].insert(0, "There is no beam in the ring now.")
         plan["ask"] = await self.doubts([s.id for s in draft.samples])
+        if draft.incidence and not draft.align and asks_angle:
+            plan["ask"].append(f"{', '.join(asks_angle[:4])}{f' and {len(asks_angle) - 4} more' if len(asks_angle) > 4 else ''} "
+                               f"{'was' if len(asks_angle) == 1 else 'were'} never aligned, so the incidence angles may be wrong")
         plan["warnings"][:0] = [f"{a}." for a in plan["ask"]]
         ends = None if draft.energy else await self.leftover_energy(energy)
         if ends:
@@ -666,9 +676,12 @@ class Acquisition:
             asks = await self.doubts([sample])
             if asks and body.get("confirmed") is not True:
                 return dict(ask=asks)
-            for axis in spec.get("axes") or []:
-                if axis.get("type") == "energy_path":
-                    axis["center"] = found["at"]
+            for part in [*(spec.get("axes") or []), spec.get("spots") or {}]:
+                if "center" in part:  # a pattern lists places on the stage, new spots only their distance from the centre
+                    if part.get("type") == "spatial":
+                        for k, axis in enumerate("xy"):
+                            part.update({axis: [v - part["center"][k] + found["at"][k] for v in part[axis]]} if axis in part else {})
+                    part["center"] = found["at"]
             own = proposals.get(sample)
             added.insert(0, dict(item_type="plan", name="load_sample", args=[found["holder_id"], sample, found["updated"], cap, *([own] if own else [])]))
         status = await self.backend.read("status")

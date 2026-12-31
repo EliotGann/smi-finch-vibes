@@ -104,6 +104,7 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
           title={s.md.to_confirm ? 'The position is worked out, not seen: check it on the camera, then confirm it' : placed ? 'Has a position' : 'Needs a position: choose it, then Shift+click it on the image'}>
           <span className={`placed ${placed ? (s.md.to_confirm ? 'maybe' : 'yes') : ''}`} aria-hidden="true">{placed ? (s.md.to_confirm ? '◐' : '●') : '○'}</span>
           <b>{s.name}</b>{s.id === active && ' · active'}
+          {s.aligned && !s.aligned.ok && <small className="other-proposal">not aligned</small>}{s.aligned?.ok && <small title="Its surface was aligned to the beam">aligned</small>}
           {s.id === target?.id && <small>Shift+click it on the image</small>}
         </button>
       </li>;
@@ -113,6 +114,8 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
       <small>{selected.holder || 'On no holder'}{selected.md.notes && ` · ${selected.md.notes}`}</small>
       {hasPosition(selected) && <small title="A saved position is both stages, X, Y and Z">Fine {['x', 'y', 'z'].map((a) => Number(poseOf(selected)[`piezo_${a}`]).toFixed(0)).join(', ')} µm · {Number.isFinite(poseOf(selected).stage_x)
         ? `coarse ${['x', 'y', 'z'].map((a) => Number(poseOf(selected)[`stage_${a}`]).toFixed(3)).join(', ')} mm` : 'coarse stage not saved: place it again'}</small>}
+      {selected.aligned?.ok && <small title="Found by the alignment. Going to the sample and every measurement use it">Aligned {new Date(selected.aligned.at * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}: angle {Number(selected.aligned.axes?.piezo_th ?? 0).toFixed(3)}°, height {Number(selected.aligned.axes?.piezo_y ?? 0).toFixed(0)} µm</small>}
+      {selected.aligned && !selected.aligned.ok && <small className="other-proposal">The alignment failed ({selected.aligned.problem}). Look at it on the camera, place it again, and align it once more.</small>}
       {selected.md.to_confirm && <small className="other-proposal">The position is worked out, not seen. Move there and look, then
         <button disabled={!enabled} onClick={() => act(() => bookmarks.edit({ op: 'confirm', samples: [version(selected)] }), 'Position confirmed.')}>It is right</button></small>}
       {elsewhere(selected, proposal) && <small className="other-proposal">Belongs to {selected.md.proposal}, not the active proposal</small>}

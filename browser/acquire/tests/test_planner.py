@@ -97,11 +97,11 @@ def test_every_energy_gets_its_own_spot():
     from acquire.planner import spread
 
     plan, scans = energy_plan(spots=(40, 0), energy_repeat=True)
-    axis, back = scans[2]['axes'][0], scans[3]['axes'][0]
-    assert axis['type'] == 'energy_path' and axis['x'] == [-20, -10, 0, 10, 20] and axis['y'] == [0] * 5 and axis['center'] == [100, 7]
+    axis, back = scans[2]['spots'], scans[3]['spots']
+    assert axis['x'] == [-20, -10, 0, 10, 20] and axis['y'] == [0] * 5 and axis['center'] == [100, 7]
     assert back['x'] == axis['x'][::-1] and scans[2]['context'] == dict(piezo_x='piezo.x', piezo_y='piezo.y')
     plan, scans = energy_plan(spots=(40, 40), samples=[], here='x')
-    assert scans[0]['axes'][0]['center'] == [3, 4]
+    assert scans[0]['spots']['center'] == [3, 4]
     assert plan['items'][-1]['args'] == [dict(piezo_x=3, piezo_y=4)]
     for count in (1, 2, 7, 80):
         if count > 1:
@@ -111,3 +111,63 @@ def test_every_energy_gets_its_own_spot():
             assert near == pytest.approx(apart, abs=0.02)
     with pytest.raises(ValueError):
         energy_plan(spots=(0, 0))
+
+
+def films(count=2, **more):
+    from acquire.planner import Measurement, measure
+
+    places = [dict(id=f's{i}', holder_id='h', updated=1.0, name=f'film{i}', at=(1000 * i, 7)) for i in range(count)]
+    known = {k: more.pop(k) for k in ('aligned', 'phi_now', 'home') if k in more}
+    plan = measure(Measurement(**dict(dict(samples=places, exposure=1), **more)), 1e4, energy_now=16100, **known)
+    return plan, [i['args'][0] for i in plan['items'] if i['name'] == 'acquire_from_spec']
+
+
+def test_grazing_films_are_aligned_and_every_image_gets_a_spot():
+    plan, scans = films(3, arc=[0, 20], incidence=[0.1, 0.2, 0.3], align=dict(when='missing', angle=0.12), spots=(1000, 0), aligned={'s1'})
+    assert [i['name'] for i in plan['items']] == ['align_sample', 'acquire_from_spec', 'load_sample', 'acquire_from_spec', 'align_sample', 'acquire_from_spec']
+    assert plan['items'][0]['args'] == ['h', 's0', 1.0, 1e4, 'alignment_gisaxs', 0.12, '', True]
+    assert scans[0]['geometry'] == 'reflection' and [a['type'] for a in scans[0]['axes']] == ['motor', 'incidence']
+    assert scans[2]['spots'] == dict(x=[-500, -300, -100, 100, 300, 500], y=[0] * 6, center=[2000, 7])
+    assert plan['images'] == 18 and plan['seconds'] == 18 + 2 * 90
+    hexa, scans = films(1, incidence=[0.1], align=dict(routine='alignement_gisaxs_hex'))
+    assert scans[0]['context'] == dict(th_axis='stage.th')
+
+
+def test_all_samples_at_one_arc_angle_and_temperature_before_the_next():
+    plan, scans = films(2, arc=[0, 20], arc_last=True, temperatures=[30, 60, 30], incidence=[0.2], align=dict(when='temperature'))
+    seen = [(s['axes'][0]['values'][0], s['axes'][1]['values'][0], s['name']) for s in scans]
+    assert seen[:5] == [(30, 0, 'film0'), (30, 0, 'film1'), (30, 20, 'film1'), (30, 20, 'film0'), (60, 20, 'film0')] and len(seen) == 12
+    assert [i['name'] for i in plan['items']].count('align_sample') == 6
+    assert [s['axes'][0]['soak'] for s in scans] == [60, 0, 0, 0] * 3
+
+
+def test_a_rotation_series_with_references_and_background():
+    plan, scans = films(1, rotation=dict(start=-60, stop=60, step=1, reference=0), background=(0, 1000), phi_now=1.5, suffix='_run2')
+    assert [s['name'] for s in scans] == ['film0_run2', 'film0_run2_bkg']
+    phi = scans[0]['axes'][0]
+    assert phi['device'] == 'stage.phi' and len(phi['values']) == 123 and phi['values'][:3] == [0, -60, -59] and phi['values'][-2:] == [60, 0]
+    beside = scans[1]['axes'][1]
+    assert (beside['x'], beside['y'], beside['center']) == ([0], [1007], [0, 7]) and scans[1]['md']['background'] is True
+    assert plan['items'][-1] == dict(item_type='plan', name='move_stages', args=[dict(stage_phi=1.5)])
+
+
+def test_maps_and_series_in_time():
+    _, scans = films(2, pattern=dict(width=200, height=100, nx=3, ny=2), series=dict(count=10, every=5))
+    grid, time = scans[1]['axes']
+    assert (grid['x'], grid['y'], grid['center']) == ([900, 1000, 1100], [-43, 57], [1000, 7]) and time == dict(type='time', n_frames=10, period=4)
+
+
+def test_energies_inside_other_changes_run_back_every_other_time():
+    _, scans = films(2, arc=[0, 20], energy=dict(boundaries=[7100, 7102], steps=[1]), energy_back=False)
+    assert scans[0]['axes'][1]['snake'] is True
+    _, scans = films(1, energy=dict(boundaries=[7100, 7102], steps=[1]), energy_back=False)
+    assert 'snake' not in scans[0]['axes'][0]
+
+
+@pytest.mark.parametrize('more', [
+    dict(samples=[], here='x', incidence=[0.1]), dict(pattern=dict(width=9, nx=3), spots=(9, 9)), dict(pattern=dict()),
+    dict(rotation=dict(start=0, stop=90, step=1)), dict(rotation=dict(start=0, stop=180, step=0.01), phi_now=0),
+    dict(series=dict(count=20000), pattern=dict(width=9, nx=3)), dict(suffix='a b'), dict(temperatures=[30, 30])])
+def test_combinations_that_make_no_sense_are_refused(more):
+    with pytest.raises(ValueError):
+        films(**more)

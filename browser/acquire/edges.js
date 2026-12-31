@@ -13,10 +13,12 @@ export const edgeName = (edge) => `${edge} ${EDGES[edge]} eV (${NAMES[edge.split
 const LOWEST = 2050, HIGHEST = 24000, MIRRORS = 4000; // a scan cannot cross the last, where the mirrors change
 const tidy = (step) => (step >= 1 ? +step.toFixed(1) : +step.toFixed(2)) || 0.01;
 
-// From 3 % below the edge to 10 % above, finest within 1 % of it: steps of 5 : 1 : 3, about `count` energies in all.
+// From 3 % below the edge to 10 % above, finest within 1 % of it (tender edges: -30 to +50 eV): steps of 5 : 1 : 3, about `count` energies in all.
 export function regionsAt(edge, count = 80) {
   const [low, high] = edge < MIRRORS ? [LOWEST, MIRRORS] : [MIRRORS, HIGHEST];
-  const ends = [0.97, 0.99, 1.01, 1.1].map((f) => Math.round(Math.min(high, Math.max(low, edge * f))));
+  // Below the mirror change the features lie within some 10 eV, and the range people use is much shorter.
+  const around = edge < MIRRORS ? [-30, -4, 10, 50].map((d) => edge + d) : [0.97, 0.99, 1.01, 1.1].map((f) => edge * f);
+  const ends = around.map((e) => Math.round(Math.min(high, Math.max(low, e))));
   const parts = [5, 1, 3].map((ratio, i) => ({ from: ends[i], to: ends[i + 1], ratio })).filter((p) => p.to > p.from);
   const fine = parts.reduce((sum, p) => sum + (p.to - p.from) / p.ratio, 0) / (count - 1);
   return { from: String(parts[0].from), rows: parts.map((p) => ({ to: String(p.to), step: String(tidy(fine * p.ratio)) })) };
