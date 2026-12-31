@@ -12,7 +12,7 @@ SCAN = dict(manager_state="executing_queue", re_state="running", worker_environm
             worker_environment_exists=True, running_item_uid="scan")
 IDLE = dict(manager_state="idle", re_state="idle", worker_environment_state="idle",
             worker_environment_exists=True, running_item_uid=None)
-PLANS = ("start_pump", "start_vent", "linkam_set", "linkam_off", "lakeshore_set", "lakeshore_off", "camera_snapshot")
+PLANS = ("startWAXS", "start_pump", "start_vent", "linkam_set", "linkam_off", "lakeshore_set", "lakeshore_off", "camera_snapshot")
 
 
 class Worker:
@@ -136,6 +136,16 @@ def test_chamber_now_and_in_the_queue(action):
     run(ui.chamber({"action": action, "queue": True}))
     assert worker.batches == [{"pos": "back", "items": [
         {"item_type": "plan", "name": f"start_{action}"}, {"item_type": "instruction", "name": "queue_stop"}]}]
+
+
+def test_the_waxs_detector_is_started_again_but_not_during_a_scan():
+    worker = Worker()
+    run(rig(worker).chamber({"action": "start_waxs"}))
+    assert worker.log == [("startWAXS", [])]
+    worker = Worker(SCAN)
+    with pytest.raises(Refused):
+        run(rig(worker).chamber({"action": "start_waxs"}))
+    assert not worker.log
 
 
 def test_no_vent_now_during_a_scan():

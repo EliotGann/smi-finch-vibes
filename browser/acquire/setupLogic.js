@@ -59,6 +59,26 @@ export function when(at, now = Date.now()) {
 }
 
 export const mm = (v, digits = 3) => (Number.isFinite(v) ? `${v.toFixed(digits)} mm` : '—');
+// Two finite numbers, or null. An older worker publishes the stored lists as text, "[741.2, 1102.5]".
+export function pair(value) {
+  let p = value;
+  if (typeof p === 'string') try { p = JSON.parse(p); } catch { return null; }
+  return Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) ? p : null;
+}
+
+// What the worker published, with every place in the pictures checked once, here.
+export function readSetup(published) {
+  if (!published) return published;
+  const each = (group, change) => Object.fromEntries(Object.entries(group || {}).filter(([, v]) => v).map(([det, v]) => [det, change(v)]));
+  return { ...published, beamstop: beamstopNow(published.beamstop), centre: each(published.centre, pair),
+    md: each(published.md, (md) => ({ ...md, beam_centre: pair(md.beam_centre) })),
+    last: each(published.last, (last) => ({ ...last, peak: pair(last.peak), centroid: pair(last.centroid) })) };
+}
+
+// The last save cannot be taken back when an older worker recorded the values before it as text.
+export const undoWhy = (setup) => (typeof [...(setup?.saved || [])].reverse().find((r) => !r.undone)?.old_md === 'string'
+  ? 'The last save cannot be undone: the values before it were recorded as text. Save the direct beam again instead.' : '');
+
 export const pixels = (p) => (p ? `(${p.map((v) => Number(v.toFixed(1))).join(', ')})` : '—');
 
 // The change of beamstop X that moves its shadow right by this many pixels, or one step to the left (-1) or right (1) in mm.

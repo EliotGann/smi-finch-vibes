@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Shutter } from './panels';
-import { DANGER, LADDER, isDark, SHOT_LIMIT, WARN, factorName, feedbackWords, level, measuredCentre, mm, ologText, pixels, predict, rate, same, shadowStep, stepLess, when } from './setupLogic';
+import { Shutter, StartWaxs } from './panels';
+import { DANGER, LADDER, isDark, SHOT_LIMIT, WARN, factorName, feedbackWords, level, measuredCentre, mm, ologText, pixels, predict, rate, same, shadowStep, stepLess, undoWhy, when } from './setupLogic';
 
 const STANDARD = ['YAG', 'AgB', 'blank', 'direct beam'];
 const Words = ({ children }) => <p className="setup-line">{children}</p>;
@@ -101,9 +101,9 @@ const Phoebus = ({ c, n, children }) => <div className={`setup-step phoebus ${c.
   <Mark c={c} n={n} /><span>{children}</span>{c.current === n && <Next c={c} n={n} />}</div>;
 
 function Step({ c, n, title, summary, children }) {
-  return <details className={`setup-step ${c.current === n ? 'current' : ''}`} data-step={n} open={c.isOpen(n)} onToggle={(e) => c.toggle(n, e.currentTarget.open)}>
-    <summary><i className="chevron" aria-hidden="true" /><Mark c={c} n={n} /><span className="title">{title}</span><small>{summary[n]}</small></summary>
-    <div className="setup-body">{children}{c.busyWhy && <p className="setup-why">{c.busyWhy}</p>}<div className="setup-row"><Next c={c} n={n} /></div></div></details>;
+  return <details className={`setup-step ${c.current === n ? 'current' : ''}`} data-step={n} open={c.isOpen(n)}>
+    <summary onClick={(e) => { e.preventDefault(); c.select(n); }}><i className="chevron" aria-hidden="true" /><Mark c={c} n={n} /><span className="title">{title}</span><small>{summary[n]}</small></summary>
+    <div className="setup-body">{children}<div className="setup-row"><Next c={c} n={n} /></div></div></details>;
 }
 
 export function Steps({ c }) {
@@ -121,6 +121,7 @@ export function Steps({ c }) {
   const bsOut = Boolean(bs && bs.state !== 'in'), shotWhy = bsOut ? 'The beamstop is out.' : '';
   const shoot = (which, extra = {}) => c.act('shot', { action: 'shot', det: which, exposure: Number(c.exposure), ...extra });
   const exposureOk = Number(c.exposure) > 0;
+  const waxsOff = ['vented', 'venting', 'pumping', 'between', 'failed', 'cancelled'].includes(status?.chamber?.state) ? 'The WAXS detector is off, because the chamber is not pumped: only SAXS works now.' : '';
   const savedWhy = bs && Math.abs(bs.x - bs.saved_x) > 0.3 ? 'The beamstop is not at its saved place (more than 0.3 mm off). Save its position first, or move it back.' : '';
   const foils = (value) => c.act('attenuation', { device: 'attenuation', value }, 'setpoint');
   const canFoils = c.ready && c.offersMove('attenuation');
@@ -137,6 +138,7 @@ export function Steps({ c }) {
     <div className="setup-head">
     {setup?.beam === false && <p className="setup-calm" role="status">There is no beam now. With the photon shutter closed you can try everything; such pictures are not used for anything.</p>}
     <p className="setup-progress">{Object.keys(c.done).length} of 15 steps done. <button onClick={c.startOver} disabled={!Object.keys(c.done).length} title="Takes all ticks away, for everybody">Start over</button></p>
+    <p className="setup-why setup-busy" role="status">{c.busyWhy}</p>
     </div>
     <Phoebus c={c} n={1}>Interlocks and front end shutter: by hand, in the hall.</Phoebus>
     <Phoebus c={c} n={2}>Beam monitor 2 (XBPM2) reads {rate(status?.xbpm2)}; the fluorescent screen (FS): Phoebus.</Phoebus>
@@ -182,15 +184,17 @@ export function Steps({ c }) {
     <Step c={c} summary={summary} n={10} title="Pictures of SAXS and WAXS" open>
       <Words>Until the tails of the beam show beside the beamstop. SAXS first, then WAXS.</Words>
       <div className="setup-row"><Exposure c={c} />
-        {['saxs', 'waxs', 'both'].map((which) => <button key={which} disabled={!c.ready || !c.offers('setup_shot') || !exposureOk || Boolean(shotWhy)} onClick={() => shoot(which)}>{which === 'both' ? 'Both pictures' : `${which.toUpperCase()} picture`}</button>)}
+        {['saxs', 'waxs', 'both'].map((which) => <button key={which} disabled={!c.ready || !c.offers('setup_shot') || !exposureOk || Boolean(shotWhy) || Boolean(which !== 'saxs' && waxsOff)} onClick={() => shoot(which)}>{which === 'both' ? 'Both pictures' : `${which.toUpperCase()} picture`}</button>)}
         <button disabled={!c.ready || !c.offers('setup_shot') || !exposureOk || Boolean(shotWhy) || !lessOk} title="Set the next lower attenuation and take the picture in one go: the worker checks the predicted peak first"
           onClick={() => shoot(det, { attenuation: next })}>One step less, then a {det.toUpperCase()} picture</button></div>
+      {waxsOff && <p className="setup-why">{waxsOff}</p>}
       {bsOut && <p className="setup-why">The beamstop is out. {c.keepFoils ? <>The attenuation stays. <button disabled={!c.can('setup_back')} onClick={() => c.act('bsin', { action: 'beamstop_in' })}>Put the beamstop in</button></>
         : 'The worker cannot put it in and keep the attenuation yet: it needs the new profile.'}</p>}
       <Note c={c} step="bsin" />
       {!shotWhy && next == null && att != null && <p className="setup-why">There is no attenuation to take away: One step less is off.</p>}
       {!shotWhy && next != null && !shut && next < 1e6 && (blind || expected == null) && <p className="setup-why">{blind ? 'There is no beam now and the photon shutter is open, so a picture needs an attenuation of 1e6 or more.'
         : last && lastDark ? 'The last picture was taken without beam, so the next real one starts at 1e6 again.' : 'No earlier picture at this energy and beamstop place: take one at 1e6 or more first.'}</p>}
+      <StartWaxs status={status} state={c.state} post={(path, body) => c.act('shot', body, path)} />
       <Result det="saxs" last={setup?.last?.saxs} /><Result det="waxs" last={setup?.last?.waxs} />
       <Missing plans={c.lacking('setup_shot')} /><Note c={c} step="shot" />
     </Step>
@@ -205,7 +209,8 @@ export function Steps({ c }) {
         ? <>Scan: the beam is centred at {mm(middle, 2)}. <button disabled={!c.ready || !c.offers('setup_move') || Boolean(moveWhy)} onClick={() => c.act('beamstop', { action: 'move', axis, value: middle })}>Move there</button> Nothing is saved.</>
         : `Scan: ${proposal.text || 'no clear result'}.`}</p>}
       <div className="setup-row"><button className="primary" disabled={!c.offers('setup_move') || bs?.state !== 'in'} onClick={() => c.act('beamstop', { action: 'save_beamstop' })}>Save this position</button>
-        <button disabled={!c.offers('setup_move')} title="Takes back the last save of a beamstop position, a direct beam or a WAXS offset, once" onClick={() => c.act('beamstop', { action: 'undo' })}>Undo the last save</button></div>
+        <button disabled={!c.offers('setup_move') || Boolean(undoWhy(setup))} title="Takes back the last save of a beamstop position, a direct beam or a WAXS offset, once" onClick={() => c.act('beamstop', { action: 'undo' })}>Undo the last save</button></div>
+      {undoWhy(setup) && <p className="setup-why">{undoWhy(setup)}</p>}
       {bs && bs.state !== 'in' && <p className="setup-why">Saving needs the beamstop in: it is {bs.state}.</p>}
       {bs && !(step > 0) && <p className="setup-why">Enter a step above 0 mm: Left and Right are off.</p>}
       <Missing plans={c.lacking('setup_move', 'setup_scan_beamstop')} /><Note c={c} step="beamstop" />
@@ -220,10 +225,11 @@ export function Steps({ c }) {
       <Missing plans={c.lacking('setup_direct_beam', 'setup_move')} /><Note c={c} step="direct" /><Note c={c} step="center" />
     </Step>
     <Step c={c} summary={summary} n={13} title="WAXS: the same again, beamstop offset">
+      {waxsOff && <p className="setup-why">{waxsOff}</p>}
       <Words>The WAXS beamstop X follows the arc by a formula. If it is off, the motor offset changes so that it is right at every angle. Look at a few angles.</Words>
       <div className="setup-row"><label>Arc (°) <input type="number" step="any" value={arcText} aria-label="WAXS arc (°)" onChange={(e) => setArcText(e.target.value)} /></label>
         <button disabled={!c.ready || !c.offersMove('waxs')} onClick={() => c.act('arc', { device: 'waxs', value: Number(arcText) }, 'setpoint')}>Move the arc</button>
-        <button disabled={!c.ready || !c.offers('setup_direct_beam') || !exposureOk || Boolean(savedWhy)} onClick={() => c.act('waxs', { action: 'direct_beam', det: 'waxs', exposure: Number(c.exposure) })}>WAXS direct beam shot</button></div>
+        <button disabled={!c.ready || !c.offers('setup_direct_beam') || !exposureOk || Boolean(savedWhy) || Boolean(waxsOff)} onClick={() => c.act('waxs', { action: 'direct_beam', det: 'waxs', exposure: Number(c.exposure) })}>WAXS direct beam shot</button></div>
       {!c.offersMove('waxs') && <p className="setup-why">The worker does not offer moving the WAXS arc from here yet.</p>}
       {!w && <p className="setup-why">The WAXS beamstop position is not published yet: The beamstop is right here is off.</p>}
       {w && <Words>Arc {w.arc}°: the beamstop X reads {mm(w.x)}, the formula says {mm(w.expected_x)}.</Words>}
@@ -236,7 +242,8 @@ export function Steps({ c }) {
     </Step>
     <Step c={c} summary={summary} n={14} title="AgB with SAXS and WAXS">
       <p className="setup-line"><GoTo c={c} /></p>
-      <div className="setup-row"><Exposure c={c} /><button disabled={!c.ready || !c.offers('setup_shot') || !exposureOk || Boolean(shotWhy)} onClick={() => shoot('both', { label: 'AgB' })}>Shot of both, labelled AgB</button></div>
+      <div className="setup-row"><Exposure c={c} /><button disabled={!c.ready || !c.offers('setup_shot') || !exposureOk || Boolean(shotWhy) || Boolean(waxsOff)} onClick={() => shoot('both', { label: 'AgB' })}>Shot of both, labelled AgB</button></div>
+      {waxsOff && <p className="setup-why">{waxsOff}</p>}
       <Missing plans={c.lacking('setup_shot')} /><Note c={c} step="shot" />
     </Step>
     <Step c={c} summary={summary} n={15} title="Snapshot and Olog">

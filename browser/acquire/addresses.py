@@ -19,7 +19,8 @@ SETUP = ("xbpm2_sum", "xbpm3_sum", "feedback_pitch", "feedback_roll",
 EXCHANGER = ("exchanger_state", "exchanger_step", "exchanger_progress", "exchanger_slot", "exchanger_gripper",
              *(f"exchanger_slot_{n}" for n in range(1, 9)), "exchanger_safe", "exchanger_ready", "exchanger_why_not",
              "exchanger_control", "exchanger_result", "exchanger_homed")
-OPTIONAL = (*(f"lakeshore_{name}" for name in LAKESHORE), *SETUP, *EXCHANGER)  # a table without them stays valid
+PICTURES = ("saxs_picture", "waxs_picture")  # pva://… for an NTNDArray, else a waveform
+OPTIONAL = (*PICTURES, *(f"lakeshore_{name}" for name in LAKESHORE), *SETUP, *EXCHANGER)  # a table without them stays valid
 NAMES = (*STATUS, *(f"linkam_{name}" for name in LINKAM), *OTHERS)
 
 

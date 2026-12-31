@@ -40,3 +40,8 @@ bluesky.utils.FailedStatus: DeviceStatus(device=attenuation, done=True, success=
 """
     assert reason(dict(msg=text, traceback=trace)) == "attenuators1_f2: attenuator did not reach 'Not Open' (last status=None)"
     assert reason(dict(msg=text)) == text and reason(dict(msg="no beam", traceback=trace)) == "no beam" and reason({}) == ""
+
+
+def test_a_detector_that_is_off_is_told_in_words():
+    trace = "RuntimeError: FAILED SOME:DET{X}cam1:Acquire: 7: 2\n\nbluesky.utils.FailedStatus: ADTriggerStatus(device=pil900KW, done=True, success=False)"
+    assert reason(dict(msg="Plan failed: ADTriggerStatus(device=pil900KW, done=True, success=False)", traceback=trace)).startswith("The detector did not start its exposure. Is it switched on?")
