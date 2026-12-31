@@ -110,3 +110,6 @@ body { margin: 0; }
 .quiet-link { padding: .1rem .4rem; border: 1px solid transparent; color: #105c78; text-decoration: underline; }
 .queue-table .quiet { color: #4a5a63; border: 1px solid #c0c0c0; padding: .1rem .5rem; }
 .queue-table .quiet:hover, .queue-table .quiet:focus-visible { color: white; background: #b83c2e; }
+
+/* Users have the same in words, in the two tables. */
+.queue-layout.simple > :not(.flex-grow) { display: none; }

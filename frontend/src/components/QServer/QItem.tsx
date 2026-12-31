@@ -12,7 +12,7 @@ function sampleOf(item: BaseQueueItem | QueueItem | HistoryItem | RunningQueueIt
 
 // Plan names in the words of someone measuring; others stay as they are.
 const WORDS: Record<string, string> = {
-    acquire_from_spec: 'Measure', load_sample: 'Go to sample', move_stages: 'Move', shopen: 'Open shutter', shclose: 'Close shutter',
+    acquire_from_spec: 'Measure', load_sample: 'Go to sample', align_sample: 'Align', exchange_holder: 'Change the bar', queue_stop: 'Stop', move_stages: 'Move', shopen: 'Open shutter', shclose: 'Close shutter',
     count: 'Image', scan: 'Line scan', rel_scan: 'Line scan', grid_scan: 'Grid', rel_grid_scan: 'Grid', mv: 'Set', mvr: 'Move',
     det_exposure_time: 'Exposure', linkam_set: 'Heat', linkam_off: 'Heater off', start_pump: 'Pump', start_vent: 'Vent', camera_snapshot: 'Camera pictures',
 };

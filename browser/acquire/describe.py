@@ -14,7 +14,9 @@ SIMPLE = {"shopen": "Open the shutter", "shclose": "Close the shutter", "start_p
 
 
 def span(values, unit):
-    return f"{min(values):g} to {max(values):g} {unit}" if len(values) > 1 else f"{values[0]:g} {unit}"
+    if len(values) < 5:
+        return f"{', '.join(f'{v:g}' for v in values)} {unit}"
+    return f"{min(values):g} to {max(values):g} {unit}"
 
 
 def axis_words(axis):
@@ -26,7 +28,7 @@ def axis_words(axis):
         return f"{axis['n_frames']} times", axis["n_frames"]
     if not values:
         return "", 1
-    known = {"energy": ("energy", "eV"), "temperature": ("temperature", "°C"), "incidence": ("angle", "°"),
+    known = {"energy": ("energy", "eV"), "temperature": ("temperature", "°C"), "incidence": ("incidence", "°"),
              "potential": ("potential", "V"), "rh": ("humidity", "%")}
     devices = {"waxs": ("WAXS arc", "°"), "waxs.arc": ("WAXS arc", "°"), "stage.phi": ("rotation", "°")}
     name, unit = known.get(kind) or devices.get(axis.get("device")) or (axis.get("name") or kind, "")

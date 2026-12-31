@@ -200,7 +200,7 @@ function Controls() {
       </div></>}
       {notice && <p role="status">{notice}</p>}
     </header>
-    <QueueServer className="queue-layout" autoOpenEnvironment={false}
+    <QueueServer className={staff ? 'queue-layout' : 'queue-layout simple'} autoOpenEnvironment={false}
       hiddenPanels={staff ? ['Queue', 'History'] : ['Add Item', 'Queue', 'History', 'Settings']}
       onOpenRun={window.parent === window ? undefined
         : uid => window.parent.postMessage({ type: 'finch:open-run', uid }, window.location.origin)}

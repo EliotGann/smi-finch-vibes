@@ -57,7 +57,9 @@ function NextStep({ bookmarks, holders, measure, camera, act }) {
   if (!list.length) return <p className="next-step"><b>Next:</b> {bar.name} is on the stage and has no samples yet. Choose samples below and put them on it.</p>;
   if (placed.length < list.length) return <p className="next-step"><b>Next:</b> {list.length - placed.length} of {list.length} on {bar.name} have no position.<button className="primary" onClick={() => camera('place')}>Place them on the camera</button></p>;
   if (unsure.length) return <p className="next-step"><b>Next:</b> nobody has seen {unsure.length === 1 ? 'one position' : `${unsure.length} positions`} on {bar.name} yet.<button className="primary" onClick={() => camera('check')}>Check on the camera</button><button onClick={() => measure(placed)}>Measure without looking…</button></p>;
-  return <p className="next-step"><b>Next:</b> all {list.length} on {bar.name} are placed.<button className="primary" onClick={() => measure(placed)}>Measure them…</button></p>;
+  const left = placed.filter((s) => !bookmarks.fates?.[s.id]);
+  if (!left.length) return null;
+  return <p className="next-step"><b>Next:</b> {left.length === list.length ? `all ${list.length}` : `${left.length} more`} on {bar.name} are placed.<button className="primary" onClick={() => measure(left)}>Measure them…</button></p>;
 }
 
 export default function Samples({ bookmarks, request, enabled, measure, camera }) {
