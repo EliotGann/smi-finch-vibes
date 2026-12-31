@@ -505,45 +505,66 @@
       "group": "More kinds of measurement",
       "title": "The sample exchanger: changing the bar",
       "also": [
-        "exchanger",
+        "banner",
+        "bar",
+        "cut off",
+        "empty place",
         "exchange",
+        "exchanger",
+        "fault",
         "garage",
+        "go on with the night",
+        "grip lost",
+        "gripper",
+        "hold",
+        "home",
+        "homing",
+        "load",
+        "on call",
+        "pause",
         "place",
         "places",
-        "load",
-        "bar",
-        "homing",
+        "recover",
+        "safe to run",
         "smaract",
         "smaracts",
-        "home",
-        "banner",
-        "safe to run",
-        "hold",
         "stop",
-        "recover"
+        "stop now",
+        "stopped",
+        "unknown",
+        "vacuum lost"
       ],
       "intro": "The exchanger brings a whole bar from its place in the garage to the stage and back, in about 3 minutes. Everything about it is on one page, Sample exchanger. The page appears when the exchanger is connected to Finch; without it, the bar on the stage is changed by hand.",
       "steps": [
         {
-          "text": "The top line of the page says Safe to run: Bar 3 is on the stage, or the first reason why not. The 8 places are shown in 4 rows of 2. Each has the bar kept there, how many of its samples are placed, aligned and measured, and whether the place is full, empty or not known. Which bar is kept in a place is chosen under its name; the choice is kept for everybody."
+          "text": "The top line of the page says Safe to run: Bar 3 is on the stage, or the first reason why not. It is green only when everything is known and good: the bar on the stage, the gripper empty, the arm folded away, the chamber pumped and no question about homing open. With nothing on the stage it says that the exchanger is ready but no bar is there. The 8 places are shown in 4 rows of 2. Each has the bar kept there, how many of its samples are placed, aligned and measured, and whether the place is full, empty or not known. Which bar is kept in a place is chosen under its name; the choice is kept for everybody."
         },
         {
-          "text": "Load brings that bar to the stage. A bar that is on the stage goes back to its own place first, and the page says so before it starts. Return the bar leaves the stage empty. Load is grey, with the reason beside it, when the chamber is not pumped, a scan or the queue runs, or the photon shutter is open."
+          "text": "What is on the stage is said once, the same on every page: what the exchanger measured beats what somebody clicked. If you say on Samples that another bar is on the stage, Finch goes by the exchanger and tells you both statements. If you put a bar there by hand, tell staff: the exchanger cannot see it."
         },
         {
-          "text": "While the exchanger works, a banner on every page of the Control window says which bar goes back and which comes, what it does now, how far it is and how long it takes. The stages and the WAXS arc are the exchanger's until it is done: moving them, the camera clicks, exposures and Start wait, and the reason is written beside them. Hold stops the arm where it is and Resume goes on. Stop ends it; then nothing moves until staff have looked at the arm."
+          "text": "Load brings that bar to the stage. A bar that is on the stage goes back to its own place first, and the page says so before it starts. Return the bar leaves the stage empty. Load is grey, with the reason beside it, when the chamber is not pumped, a scan or the queue runs, the exchanger is not ready, or the place looks empty to the exchanger. If only the photon shutter is open, the button says Close the shutter and load: one question does both."
         },
         {
-          "text": "After an exchange the banner says Bar 5 is on the stage. Safe to run. After a fault it says what happened and what is known about where the bar is. Ask staff: Recover brings the arm home and needs Staff tools."
+          "text": "While the exchanger works, a banner on every page of the Control window says which bar goes back and which comes, what it does now, how far it is and how long it takes. The stages and the WAXS arc are the exchanger's until it is done: moving them, the camera clicks, exposures and Start wait, and the reason is written beside them. Hold the exchanger stops the arm where it is and Resume goes on; the banner gets louder after 2 minutes, because the stage is parked half way. Stop the exchanger ends it. The Pause and Stop now of the queue below do not act on the arm."
         },
         {
-          "text": "After every venting of the chamber you are asked to confirm that no special stage (for example a heating stage) is on the sample stage and that the nanopositioner is in place. The answer is kept with your name and the time. Nothing is loaded without it."
+          "text": "After an exchange the banner says Bar 5 is on the stage. Safe to run. After a fault the banner says, in this order: what happened, where the bar is (or that it is not known and staff must look), whether vacuum, detectors and shutter are safe, and what the queue does. Do not press Start. Staff bring the arm home with Recover. Recovering leaves the gripper unknown unless staff have looked, and then nothing is green."
+        },
+        {
+          "text": "A fault in the middle of a night: the exchange that was cut off is kept. After the recovery a button says Go on with the night: load Bar 1, then the 12 waiting scans. It puts the exchange in front of the waiting scans and starts the queue, and refuses when the waiting scans are on another bar, so that nothing is measured under the wrong bar. Not any more forgets it. If Stop now cut a film, the queue bar says so by name and offers Put it back in front."
+        },
+        {
+          "text": "After every venting of the chamber you are asked to confirm that no special stage (for example a heating stage) is on the sample stage and that the nanopositioner is in place. The answer is kept with your name and the time, and can be given once the chamber is closed and pumping, not while it is vented. Nothing is loaded without it."
+        },
+        {
+          "text": "A place that stays Full after the bar was taken, or looks empty although a bar is kept there, can only be corrected by staff. They press Look again at the places if the exchanger offers it, otherwise in the exchanger's own screen."
         },
         {
           "text": "A plan with several bars (Experiment, Several bars in one night) has the exchange between the bars in the queue, with the bar's name and 3 minutes. A bar that is kept in no place of the exchanger is refused when the plan is made."
         },
         {
-          "text": "If you put another bar on the stage by hand (Samples, This is on the stage), Finch asks whether the SmarActs were homed afterwards. They can lose their position when a bar is loaded by hand, and then all saved positions and alignments are off. Not yet leaves a reminder on Samples and Camera, and among the questions of Add and start now, until somebody says it was done. Finch cannot home them; the exchanger homes them in every exchange."
+          "text": "If you put another bar on the stage by hand (Samples, This is on the stage) while the exchanger does not know a bar there, Finch asks whether the SmarActs were homed afterwards. They can lose their position when a bar is loaded by hand, and then all saved positions and alignments are off. Not yet leaves a reminder on Samples and Camera, and among the questions of Add and start now, until somebody says it was done. Finch cannot home them; the exchanger homes them in every exchange."
         }
       ]
     },

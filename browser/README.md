@@ -203,7 +203,18 @@ exist and to staff always (with a note that the exchanger is not set up). What t
   and start now, and cleared by an exchange, which homes them. Nothing here homes anything.
 - **Queue**: `planner.measure_bars(places=...)` refuses a bar in no place; its `exchange_holder` items are named after the bar and counted as
   `EXCHANGE_SECONDS` (180 s).
-- **Try it** without hardware: `ui-deep-clean/practice-exchanger` (`exbars`, `exqueue`, `fault grip|stage|vacuum`, `restart`, `setslot N`).
+- **One truth about the stage.** The monitor (`exchange_view`) makes the sample list say what the exchanger measured (`exchanger.reconcile`,
+  state in the notes `truth`): the bar of the place in `exchanger_slot` is mounted, a slot 0 unmounts a bar that the exchanger returned but leaves one that
+  somebody put there by hand since, an unknown slot decides nothing. When a click was overruled, `told` holds both statements for 30 minutes. Everything
+  else (Samples, Next, the plan, the status) reads `mounted` and so agrees; `on_stage` in `beamline-status.exchange` and `StageNote` say it where it matters.
+- **Safe to run** (`exchanger.safe_sentence`, `level` ok / info / bad) is green only with a known bar, an empty known gripper, `exchanger_safe`, a pumped
+  chamber and no open homing question. After a fault the banner reports what happened, where the bar is, vacuum/detectors/shutter, and the queue
+  (`fault_report`). A cut-off load is kept in the notes (`interrupted`); `go_on` puts `exchange_holder` in front of the waiting scans (never when they
+  are on another bar), starts the queue, and the page offers it after the recovery. `Stop now` that cut a film is offered back in front by `QueueBar`
+  (`queue-repeat` with `front`). The queue's Pause and Stop are refused while the arm moves, and Start while the exchanger holds the stages.
+- **Refusals before anything is sent** (`exchanger.preflight`): chamber, confirmation (not while vented), queue, shutters (with `close_shutter`, one
+  confirmation), a controller that is not ready, an unknown gripper, a place the exchanger calls empty. A load of the bar that is on the stage is not an error.
+- **Try it** without hardware: `ui-deep-clean/practice-exchanger` (`exbars`, `exqueue`, `fault grip|stage|vacuum`, `stagebad`, `restart`, `setslot N`, `take N` / `put N` for what is really in a place, `gripper 0|N|unknown`). A pick from a really empty place is a fault there.
 
 ## Help page and the SMI calendar
 

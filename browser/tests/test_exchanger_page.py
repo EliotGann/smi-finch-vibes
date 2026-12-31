@@ -3,6 +3,7 @@
 import secrets
 import socket
 import threading
+import time
 
 import uvicorn
 
@@ -84,10 +85,12 @@ def test_exchanger_banner_page_and_homing_question(monkeypatch, tmp_path, firefo
 
         # A fault: what happened, where the bar is, and who to ask.
         seen.update(state="fault", step="", progress=60, slot=None, gripper=1, control=True, safe=False, result=dict(count="2", ok=False, reason="grip lost"))
-        until(lambda: shows("The sample exchanger stopped while") and shows("Something went wrong: grip lost") and shows("Ask staff"))
+        until(lambda: shows("The sample exchanger stopped while") and shows("What happened") and shows("Grip lost.") and shows("Ask beamline staff"))
+        assert shows("Where the bar is") and shows("Vacuum, detectors, shutter") and shows("The queue")  # in this order
         press("Show the exchanger")
         until(lambda: shows("Not safe to run: the sample exchanger stopped. Ask staff."))
         assert not shows("Recover: bring the arm home")  # staff only
+        assert shows("Hold the exchanger") is False  # nothing moves, so nothing to hold
 
         # Loading by hand: the question, and a reminder that stays until it is answered.
         seen.update(state="idle", slot=0, gripper=0, control=False, safe=True)
@@ -106,3 +109,98 @@ def test_exchanger_banner_page_and_homing_question(monkeypatch, tmp_path, firefo
         press("Yes, they were homed")
         until(lambda: not shows("were not homed after a bar was loaded by hand"))
         assert not book.read()["homing"]["pending"]
+
+
+def test_the_banner_offers_hold_and_the_night_goes_on_after_a_recovery(monkeypatch, tmp_path, firefox):  # noqa: F811
+    monkeypatch.setenv("SMI_BROWSER_CACHE_DIR", str(tmp_path / "data"))
+    app, _ = fixture_app(monkeypatch, secrets.token_hex(16), application)
+    beamline = Beamline(monkeypatch)
+    beamline.service.bookmarks = book = SampleBook(MemoryRedis())
+    app.state.acquisition = beamline.service
+    beamline.allowed["plans/allowed"]["plans_allowed"].update({p: {"name": p} for p in ("exchange_holder", "return_holder")})
+    beamline.service.exchange_notes_book = notes = exchanger.Notes(MemoryRedis())
+    ids = [book.edit(dict(op="holder", name=f"Bar {n}"))["holder_id"] for n in (1, 2)]
+    for n, hid in enumerate(ids, 1):
+        book.edit(dict(op="bar_place", holder_id=hid, place=n))
+        book.edit(dict(op="add", name=f"Film {n}", holder_id=hid), "pass-123")
+    book.edit(dict(op="mount", holder_id=ids[1], previous=None))
+    seen = dict(state="idle", step="", progress=None, slot=2, gripper=0, slots={n: "full" if n < 3 else "empty" for n in range(1, 9)}, safe=True, ready=True,
+                why_not="", control=False, homed=True, result=None)
+    monkeypatch.setattr(exchanger, "read", lambda: dict(seen))
+    notes.edit(lambda n: n.update(stage=dict(by="Ann", at=1.0)))
+
+    def js(code, *args):
+        return firefox("ExecuteScript", dict(script=code, args=args, newSandbox=True, sandbox="default"))["value"]
+
+    def shows(text):
+        return js("return document.body.innerText.includes(arguments[0])", text)
+
+    def press(text):
+        find = "const b=[...document.querySelectorAll('button')].find(b => b.textContent.trim() === arguments[0] && b.offsetParent);"
+        until(lambda: js(find + "return !!b", text))
+        js(find + "setTimeout(() => b.click())", text)
+
+    def fresh():
+        beamline.service.exchange_time = -float("inf")
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        home = f"http://127.0.0.1:{sock.getsockname()[1]}/browser"
+        server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+        threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True).start()
+        until(lambda: server.started)
+        firefox("SetWindowRect", dict(width=1440, height=900))
+        firefox("Navigate", {"url": f"{home}?window=control"})
+        until(lambda: js("return [...document.querySelectorAll('.page-rail button')].some(b => b.textContent === 'Sample exchanger')"))
+        press("Sample exchanger")
+        until(lambda: shows("Safe to run: Bar 2 is on the stage."))
+
+        # What was measured beats what somebody said: the list is made to agree, and both are said on the pages that matter.
+        book.edit(dict(op="mount", holder_id=ids[0], previous=ids[1]))
+        until(lambda: book.read()["mounted"] == ids[1])
+        press("Samples")
+        until(lambda: shows("It was said that Bar 1 is on the stage, but the exchanger measured Bar 2 (place 2)"))
+
+        # Moving: the banner has the buttons for the arm, and says that the queue's Pause is not one of them.
+        seen.update(state="loading", step="Pickup the Sample", progress=20, control=True, safe=False)
+        until(lambda: shows("The sample exchanger is changing the bar: Bar 2 goes back"))
+        assert shows("Hold the exchanger") and shows("Stop the exchanger…") and shows("do not act on the arm")
+        seen["state"] = "held"
+        until(lambda: shows("Resume the exchanger") and shows("The arm is parked half way"))
+        assert not js("return !!document.querySelector('.exchange-banner.loud')")  # louder only after some minutes
+
+        # A fault with the gripper unknown, then the recovery: never green, and the night can go on only when it is known.
+        seen.update(state="fault", slot=0, gripper=None, progress=40, result=dict(count="2", ok=False, reason="grip lost"))
+        notes.edit(lambda n: n.update(interrupted=dict(to=ids[0], back=None, at=1.0, reason="grip lost")))
+        until(lambda: shows("Nobody knows whether the gripper holds a bar"))
+        seen.update(state="idle", control=False, safe=True, progress=None)
+        until(lambda: shows("The exchange to Bar 1 was cut off") and shows("nobody knows whether the gripper holds a bar"))
+        assert js("return [...document.querySelectorAll('.exchange-banner button')].find(b => b.textContent.startsWith('Load Bar 1 again')).disabled")
+        assert not js("return document.body.innerText.includes('Safe to run:')")
+        seen["gripper"] = 0
+        until(lambda: not js("return [...document.querySelectorAll('.exchange-banner button')].find(b => b.textContent.startsWith('Load Bar 1 again'))?.disabled ?? true"))
+        assert shows("The exchanger is ready, but no bar is on the stage. Load one.")  # right, but not "safe to run"
+
+        # The page: a place that looks empty cannot be loaded, the shutter is closed with the load, and the confirmation says why it waits.
+        seen["slots"][1] = "empty"
+        press("Sample exchanger")
+        until(lambda: shows("The exchanger says this place is empty: there is nothing to pick up."))
+        assert js("return [...document.querySelectorAll('.exchange-place')][0].querySelector('button.primary').disabled")
+        seen["slots"][1] = "full"
+        beamline.shutter = "open"
+        until(lambda: shows("Close the shutter and load"))
+        beamline.shutter = "closed"
+        beamline.chamber = "vented"
+        notes.edit(lambda n: n.pop("stage", None))
+        until(lambda: shows("Not while the chamber is vented"))
+        assert js("return [...document.querySelectorAll('button')].find(b => b.textContent === 'Yes, that is so').disabled")
+
+        # Every state is drawn whole, whatever the exchanger and the notes say.
+        beamline.chamber = "pumped"
+        for state, slot, gripper in (("aborted", None, None), ("fault", 3, 1), ("held", 0, 2), ("idle", None, 0), ("idle", 5, 0), ("idle", 1, None), ("stowed", 2, 2)):
+            seen.update(state=state, slot=slot, gripper=gripper)
+            fresh()
+            until(lambda: shows("Place 8"))
+            time.sleep(1.2)
+            assert not shows("This page has a problem"), (state, slot, gripper)
+            assert shows("Place 1") and js("return document.querySelectorAll('.exchange-place').length") == 8
