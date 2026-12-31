@@ -36,6 +36,8 @@ BACKGROUND_TASKS = "Worker has background tasks"
 def reason(result):
     """Why a plan failed. Bluesky names only the device whose status failed; what went wrong is further up in its traceback."""
     message = result.get("msg") or ""
+    if re.search(r"FAILED \S+:Acquire\b", message + (result.get("traceback") or "")):
+        return "The detector did not start its exposure. Is it switched on? The WAXS detector is off while the chamber is not pumped, and has to be started afterwards"
     if "Status(" in message:
         causes = re.findall(r"^(?:[\w.]*\.)?(?!FailedStatus)\w*(?:Error|Exception|Timeout|Refused|Aborted): (.+)$", result.get("traceback") or "", re.M)
         message = causes[-1] if causes else message

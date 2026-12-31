@@ -121,6 +121,7 @@ export function Steps({ c }) {
   const bsOut = Boolean(bs && bs.state !== 'in'), shotWhy = bsOut ? 'The beamstop is out.' : '';
   const shoot = (which, extra = {}) => c.act('shot', { action: 'shot', det: which, exposure: Number(c.exposure), ...extra });
   const exposureOk = Number(c.exposure) > 0;
+  const waxsOff = ['vented', 'venting', 'pumping', 'between', 'failed', 'cancelled'].includes(status?.chamber?.state) ? 'The WAXS detector is off, because the chamber is not pumped: only SAXS works now.' : '';
   const savedWhy = bs && Math.abs(bs.x - bs.saved_x) > 0.3 ? 'The beamstop is not at its saved place (more than 0.3 mm off). Save its position first, or move it back.' : '';
   const foils = (value) => c.act('attenuation', { device: 'attenuation', value }, 'setpoint');
   const canFoils = c.ready && c.offersMove('attenuation');
@@ -183,9 +184,10 @@ export function Steps({ c }) {
     <Step c={c} summary={summary} n={10} title="Pictures of SAXS and WAXS" open>
       <Words>Until the tails of the beam show beside the beamstop. SAXS first, then WAXS.</Words>
       <div className="setup-row"><Exposure c={c} />
-        {['saxs', 'waxs', 'both'].map((which) => <button key={which} disabled={!c.ready || !c.offers('setup_shot') || !exposureOk || Boolean(shotWhy)} onClick={() => shoot(which)}>{which === 'both' ? 'Both pictures' : `${which.toUpperCase()} picture`}</button>)}
+        {['saxs', 'waxs', 'both'].map((which) => <button key={which} disabled={!c.ready || !c.offers('setup_shot') || !exposureOk || Boolean(shotWhy) || Boolean(which !== 'saxs' && waxsOff)} onClick={() => shoot(which)}>{which === 'both' ? 'Both pictures' : `${which.toUpperCase()} picture`}</button>)}
         <button disabled={!c.ready || !c.offers('setup_shot') || !exposureOk || Boolean(shotWhy) || !lessOk} title="Set the next lower attenuation and take the picture in one go: the worker checks the predicted peak first"
           onClick={() => shoot(det, { attenuation: next })}>One step less, then a {det.toUpperCase()} picture</button></div>
+      {waxsOff && <p className="setup-why">{waxsOff}</p>}
       {bsOut && <p className="setup-why">The beamstop is out. {c.keepFoils ? <>The attenuation stays. <button disabled={!c.can('setup_back')} onClick={() => c.act('bsin', { action: 'beamstop_in' })}>Put the beamstop in</button></>
         : 'The worker cannot put it in and keep the attenuation yet: it needs the new profile.'}</p>}
       <Note c={c} step="bsin" />
@@ -221,10 +223,11 @@ export function Steps({ c }) {
       <Missing plans={c.lacking('setup_direct_beam', 'setup_move')} /><Note c={c} step="direct" /><Note c={c} step="center" />
     </Step>
     <Step c={c} summary={summary} n={13} title="WAXS: the same again, beamstop offset">
+      {waxsOff && <p className="setup-why">{waxsOff}</p>}
       <Words>The WAXS beamstop X follows the arc by a formula. If it is off, the motor offset changes so that it is right at every angle. Look at a few angles.</Words>
       <div className="setup-row"><label>Arc (°) <input type="number" step="any" value={arcText} aria-label="WAXS arc (°)" onChange={(e) => setArcText(e.target.value)} /></label>
         <button disabled={!c.ready || !c.offersMove('waxs')} onClick={() => c.act('arc', { device: 'waxs', value: Number(arcText) }, 'setpoint')}>Move the arc</button>
-        <button disabled={!c.ready || !c.offers('setup_direct_beam') || !exposureOk || Boolean(savedWhy)} onClick={() => c.act('waxs', { action: 'direct_beam', det: 'waxs', exposure: Number(c.exposure) })}>WAXS direct beam shot</button></div>
+        <button disabled={!c.ready || !c.offers('setup_direct_beam') || !exposureOk || Boolean(savedWhy) || Boolean(waxsOff)} onClick={() => c.act('waxs', { action: 'direct_beam', det: 'waxs', exposure: Number(c.exposure) })}>WAXS direct beam shot</button></div>
       {!c.offersMove('waxs') && <p className="setup-why">The worker does not offer moving the WAXS arc from here yet.</p>}
       {!w && <p className="setup-why">The WAXS beamstop position is not published yet: The beamstop is right here is off.</p>}
       {w && <Words>Arc {w.arc}°: the beamstop X reads {mm(w.x)}, the formula says {mm(w.expected_x)}.</Words>}
@@ -237,7 +240,8 @@ export function Steps({ c }) {
     </Step>
     <Step c={c} summary={summary} n={14} title="AgB with SAXS and WAXS">
       <p className="setup-line"><GoTo c={c} /></p>
-      <div className="setup-row"><Exposure c={c} /><button disabled={!c.ready || !c.offers('setup_shot') || !exposureOk || Boolean(shotWhy)} onClick={() => shoot('both', { label: 'AgB' })}>Shot of both, labelled AgB</button></div>
+      <div className="setup-row"><Exposure c={c} /><button disabled={!c.ready || !c.offers('setup_shot') || !exposureOk || Boolean(shotWhy) || Boolean(waxsOff)} onClick={() => shoot('both', { label: 'AgB' })}>Shot of both, labelled AgB</button></div>
+      {waxsOff && <p className="setup-why">{waxsOff}</p>}
       <Missing plans={c.lacking('setup_shot')} /><Note c={c} step="shot" />
     </Step>
     <Step c={c} summary={summary} n={15} title="Snapshot and Olog">
