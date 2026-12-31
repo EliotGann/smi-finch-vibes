@@ -64,7 +64,7 @@ class Acquisition:
         self.top_time = -math.inf
         self.top_lock = asyncio.Lock()
         self.cleanup.callback(self.close_top)
-        self.place_book, self.pictures = None, beam_setup.Pictures()
+        self.place_book, self.pictures, self.kept_reference, self.reminding = None, beam_setup.Pictures(), None, None
         self.store = self.controls = self.settings = self.access = None
         self.login = Login()
         self.cleanup.callback(self.login.close)
@@ -132,6 +132,7 @@ class Acquisition:
         async with self.beamline_lock:
             if time.monotonic() - self.beamline_time >= max_age:
                 self.beamline = await asyncio.to_thread(beamline_status, self.store)
+                self.beamline["beamstop_check"] = await self.beamstop_check(self.beamline)
                 self.beamline_time = time.monotonic()
                 self.lights.see(self.beamline.get("timestamp") or time.time(), None if self.beamline.get("ring_current") is None else 500 if self.beamline.get("waits_for_beam") else self.beamline["ring_current"], (self.beamline.get("shutters") or {}).get("photon"))
                 heaters = [self.beamline.get(k) or {} for k in ("linkam", "lakeshore")]
@@ -224,6 +225,25 @@ class Acquisition:
             self.place_book = beam_setup.Places(redis_client(2))
             self.cleanup.callback(self.place_book.close)
         return self.place_book
+
+    def reference(self):
+        if self.kept_reference is None:
+            self.kept_reference = beam_setup.Reference(self.places().client)
+        return self.kept_reference
+
+    async def beamstop_check(self, status):
+        """The reminder after a long move of the 2M, for the status that is about to be shared. A failing Redis only means no reminder."""
+        if status.get("saxs_z") is None or status.get("saxs_moving") is not False:
+            return None
+        try:
+            published = await asyncio.to_thread(lambda: self.store.read(3, beam_setup.PUBLISHED)[0])
+            ref = await asyncio.to_thread(self.reference().read, published)
+        except Exception:
+            return None
+        key = ref and ref["at"]
+        found = beam_setup.reminder(status["saxs_z"], False, ref, shown=self.reminding == key)
+        self.reminding = key if found else None
+        return found
 
     def name_samples(self):
         """Going to a sample carries only its ID. The names are here once the sample list was read."""
@@ -526,6 +546,8 @@ class Acquisition:
                     raise Refused(f"“{other}” and “{name}” were saved at different places of the coarse stage (Huber), and this worker moves only the "
                                   "fine stage between samples. Ask staff to update the profile")
         asks, guessed = [], [name for name, _, maybe in saved if maybe]
+        if self.store and (check := (await self.beamline_state(max_age=5)).get("beamstop_check")):
+            asks.append(check["text"].rstrip("."))
         lone = [name for name, stage, _ in saved if not stage]
         if lone and first:
             asks.append(f"{', '.join(lone[:3])}{' and others' if len(lone) > 3 else ''} {'has' if len(lone) == 1 else 'have'} no saved position of the coarse stage (Huber), "

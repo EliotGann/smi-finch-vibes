@@ -111,6 +111,8 @@ def beamline_status(store):
         xbpm2=setup["xbpm2_sum"],
         xbpm3=setup["xbpm3_sum"],
         # The signals disable the loops: 0 is on.
+        saxs_z=setup["saxs_z"],
+        saxs_moving=None if setup["saxs_moving"] is None else setup["saxs_moving"] == 0,
         feedback=dict(pitch=None if setup["feedback_pitch"] is None else setup["feedback_pitch"] == 0,
                       roll=None if setup["feedback_roll"] is None else setup["feedback_roll"] == 0),
         linkam=dict(linkam, heating=linkam["heating"] == 1),

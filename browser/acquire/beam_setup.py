@@ -9,14 +9,19 @@ import zlib
 
 import numpy as np
 
+from .beamline_status import login_records
 from .commissioning import Refused, check_setpoint
 from .samples import PREFIX
 
 PUBLISHED = "swaxsstatus:setup"  # the worker writes it after every setup plan and function; Redis db 3
+INTERRUPTED = "swaxsstatus:direct_beam_shot"  # active: a direct beam shot was cut off, foils may be in and the beamstop out
 PLACES = PREFIX + "setup_places"  # db 2, beside the samples, but not tied to a holder
 AXES = ("piezo_x", "piezo_y", "piezo_z", "stage_x", "stage_y", "stage_z")
 BEAMSTOP_AXES = ("rod_x", "pin_x", "pin_y", "waxs_bs_x", "waxs_bs_y")
 MOST_PLACES, LONGEST = 50, 40
+CHECK_MM = 1.0  # the 2M in Z further than this from where the beamstop was last set: staff should look at it
+HOLD = 0.8  # once shown, the reminder stays until the detector is this part of the limit from there: a readback that flickers cannot switch it
+REFERENCE = PREFIX + "beamstop_reference"  # db 2: {z, at, by, how}, how is "saved" (seen in the worker's records) or "confirmed" (staff said it is fine)
 
 
 def text(body, key, longest, *, required=True):
@@ -78,6 +83,53 @@ class Places:
         return places
 
 
+def millimetres(a, b):
+    """Both distances in the same form: whole millimetres, or one decimal when they are close."""
+    digits = 1 if abs(a - b) < 10 else 0
+    return f"{a:.{digits}f} mm", f"{b:.{digits}f} mm"
+
+
+def saved_z(published):
+    """The newest beamstop position the worker saved and nobody took back, as {z, at}."""
+    found = [r for r in (published or {}).get("saved") or [] if r.get("what") == "beamstop" and not r.get("undone")
+             and isinstance(r.get("z"), (int, float)) and isinstance(r.get("at"), (int, float))]
+    return max(found, key=lambda r: r["at"], default=None)
+
+
+class Reference:
+    """The distance at which the beamstop was last known to be right. One key, so it counts for every window and survives a restart."""
+
+    def __init__(self, client):
+        self.client = client
+
+    def read(self, published):
+        raw = self.client.get(REFERENCE)
+        kept = json.loads(raw) if raw else None
+        for record in (published or {}).get("saved") or []:  # taken back: it is no longer the place of the beamstop
+            if kept and kept["how"] == "saved" and record.get("what") == "beamstop" and record.get("undone") and record.get("at") == kept["at"]:
+                self.client.delete(REFERENCE)
+                kept = None
+        new = saved_z(published)
+        if new and (kept is None or new["at"] > kept["at"]):
+            kept = dict(z=new["z"], at=new["at"], by=new.get("by"), how="saved")
+            self.client.set(REFERENCE, json.dumps(kept))
+        return kept
+
+    def confirm(self, z, by):
+        self.client.set(REFERENCE, json.dumps(dict(z=z, at=time.time(), by=by, how="confirmed")))
+
+
+def reminder(z, moving, reference, shown=False):
+    """What to tell everybody when the 2M moved a long way since the beamstop was set, or None. It never blocks anything."""
+    if reference is None or z is None or moving is not False:
+        return None  # nothing saved yet, no reading, or still moving
+    far = abs(z - reference["z"])
+    if far <= (CHECK_MM * HOLD if shown else CHECK_MM):
+        return None
+    before, now = millimetres(reference["z"], z)
+    return dict(was=reference["z"], now=z, text=f"The SAXS detector moved from {before} to {now} since the beamstop was last set. Ask staff to check it before measuring.")
+
+
 class Pictures:
     """The last setup image of each detector, cut to a size a browser can draw. Blocks keep the largest count, so no peak is lost."""
 
@@ -114,7 +166,8 @@ async def read(acq, resource, params):
     if resource == "setup-image":
         det = detector(dict(det=params.get("det")))
         return await asyncio.to_thread(acq.pictures.read, acq.store, det, params)
-    return await asyncio.to_thread(lambda: dict(published=acq.store.read(3, PUBLISHED)[0], places=acq.places().read()))
+    published, shot = await asyncio.to_thread(acq.store.read, 3, PUBLISHED, INTERRUPTED)
+    return dict(published=published, interrupted=shot if isinstance(shot, dict) and shot.get("active") else None, places=await asyncio.to_thread(acq.places().read))
 
 
 async def place(acq, body):
@@ -180,6 +233,14 @@ async def act(acq, body):
         return await plan(acq, "setup_back", [], "back")
     if action == "feedback":
         return await plan(acq, "feedback_on" if body.get("on") is True else "feedback_off", [], "feedback")
+    if action == "beamstop_fine":
+        status = await acq.beamline_state(max_age=0)
+        if status.get("saxs_z") is None or status.get("saxs_moving") is not False:
+            raise Refused("The distance of the 2M cannot be read now, or the detector is moving")
+        who = (await asyncio.to_thread(login_records, acq.store, "username"))[0] if acq.store else None
+        await asyncio.to_thread(acq.reference().confirm, status["saxs_z"], who or "staff")
+        acq.beamline_time = -math.inf
+        return dict(message="The reminder is off for this distance")
     if action in ("save_beamstop", "waxs_here", "undo"):
         name = dict(save_beamstop="setup_save_beamstop", waxs_here="setup_waxs_beamstop_here", undo="setup_undo")[action]
         return dict(result=await function(acq, name))

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from acquire import addresses, beam_setup, beamline_status, readbacks
-from acquire.beam_setup import PUBLISHED, Pictures, Places
+from acquire.beam_setup import CHECK_MM, PUBLISHED, REFERENCE, Pictures, Places, Reference, reminder
 from acquire.commissioning import Commissioning, Refused
 from acquire.service import Acquisition
 from acquire.tests.memory_redis import MemoryRedis
@@ -195,11 +195,15 @@ def test_functions_are_called_in_the_background_with_checked_arguments(rig):
 
 
 def test_the_state_is_what_the_worker_published_and_the_places(rig):
-    assert run(rig.get("setup-state", {})) == dict(published=None, places=[])
+    assert run(rig.get("setup-state", {})) == dict(published=None, interrupted=None, places=[])
     rig.store.data[PUBLISHED] = json.dumps(dict(problem=""))
     rig.places().edit("save", dict(name="AgB"), POSE)
     state = run(rig.get("setup-state", {}))
-    assert state["published"] == dict(problem="") and state["places"][0]["name"] == "AgB"
+    assert state["published"] == dict(problem="") and state["places"][0]["name"] == "AgB" and state["interrupted"] is None
+    rig.store.data["swaxsstatus:direct_beam_shot"] = json.dumps(dict(active=False, step="done"))
+    assert run(rig.get("setup-state", {}))["interrupted"] is None
+    rig.store.data["swaxsstatus:direct_beam_shot"] = json.dumps(dict(active=True, step="beamstop out", kind="rod"))
+    assert run(rig.get("setup-state", {}))["interrupted"]["step"] == "beamstop out"
 
 
 def test_a_picture_is_cut_to_the_view_and_blocks_keep_the_largest_count():
@@ -238,7 +242,7 @@ def test_the_picture_is_read_again_only_when_the_worker_made_a_new_one(monkeypat
 def test_the_page_reads_monitors_and_feedback_where_zero_means_on(monkeypatch):
     values = dict.fromkeys((*addresses.STATUS, *readbacks.FOILS))
     monkeypatch.setattr(readbacks, "read_many", lambda pvs: values)
-    seen = dict(xbpm2_sum=1.5e5, xbpm3_sum=None, feedback_pitch=0.0, feedback_roll=1.0)
+    seen = dict(xbpm2_sum=1.5e5, xbpm3_sum=None, feedback_pitch=0.0, feedback_roll=1.0, saxs_z=5000.0, saxs_moving=0.0)
     monkeypatch.setattr(readbacks, "read_numbers", lambda pvs: seen if "xbpm2_sum" in pvs else dict.fromkeys(pvs))
 
     class Store3:
@@ -247,11 +251,96 @@ def test_the_page_reads_monitors_and_feedback_where_zero_means_on(monkeypatch):
 
     status = beamline_status.beamline_status(Store3())
     assert (status["xbpm2"], status["xbpm3"], status["feedback"]) == (1.5e5, None, dict(pitch=True, roll=False))
-    seen.update(feedback_pitch=None, feedback_roll=None)
-    assert beamline_status.beamline_status(Store3())["feedback"] == dict(pitch=None, roll=None)
+    assert (status["saxs_z"], status["saxs_moving"]) == (5000.0, True)  # done-moving 0 is moving
+    seen.update(feedback_pitch=None, feedback_roll=None, saxs_moving=1.0, saxs_z=None)
+    status = beamline_status.beamline_status(Store3())
+    assert status["feedback"] == dict(pitch=None, roll=None) and (status["saxs_z"], status["saxs_moving"]) == (None, False)
 
 
 def test_the_new_addresses_are_optional(book):
     table = {k: v for k, v in book.items()}
     assert addresses.check(table) is table
     assert addresses.check({**table, **{name: f"sim:{name}" for name in addresses.SETUP}})
+
+
+def saved(z, at, **more):
+    return dict(what="beamstop", at=at, z=z, by="staff", undone=False, **more)
+
+
+def test_the_limit_is_one_constant_and_the_text_follows_the_distances():
+    ref = dict(z=5000.0, at=1.0)
+    assert CHECK_MM == 1.0
+    assert reminder(5000.0 + CHECK_MM - 0.01, False, ref) is None and reminder(5000.0 - CHECK_MM + 0.01, False, ref) is None
+    near = reminder(5000.0 + CHECK_MM + 0.01, False, ref)
+    assert near["text"] == ("The SAXS detector moved from 5000.0 mm to 5001.0 mm since the beamstop was last set. "
+                            "Ask staff to check it before measuring.")
+    assert "from 5000.0 mm to 5001.8 mm" in reminder(5001.8, False, ref)["text"]
+    assert "from 5000.0 mm to 5009.9 mm" in reminder(5009.9, False, ref)["text"]
+    assert "from 5000 mm to 9200 mm since" in reminder(9200.0, False, ref)["text"]
+    assert reminder(4990.0, False, ref)["now"] == 4990.0
+
+
+def test_no_reminder_while_it_moves_without_a_reading_or_when_nothing_was_saved():
+    ref = dict(z=5000.0, at=1.0)
+    assert reminder(9200.0, True, ref) is None and reminder(9200.0, None, ref) is None
+    assert reminder(None, False, ref) is None and reminder(9200.0, False, None) is None
+
+
+def test_a_readback_that_flickers_around_the_limit_cannot_switch_it_on_and_off():
+    ref, shown, seen = dict(z=5000.0, at=1.0), False, []
+    for z in (5000.99, 5001.01, 5000.97, 5001.03, 5000.99, 5001.02, 5000.9, 5001.01):
+        found = reminder(z, False, ref, shown)
+        shown = found is not None
+        seen.append(shown)
+    assert seen == [False, True, True, True, True, True, True, True]  # on at the first reading above the limit, and it stays
+    assert reminder(5000.79, False, ref, True) is None and reminder(5000.81, False, ref, True) is not None
+    assert reminder(5000.99, False, ref, False) is None  # a reading just under the limit does not start it
+
+
+def test_the_reference_is_the_last_saved_place_staff_said_is_fine_or_a_newer_save():
+    client, published = MemoryRedis(), dict(saved=[dict(what="center", at=9.0), saved(5000.0, 10.0)])
+    assert Reference(client).read(dict(saved=[])) is None  # nothing was ever saved
+    assert Reference(client).read(published)["z"] == 5000.0
+    assert json.loads(client.data[REFERENCE])["how"] == "saved"
+    assert Reference(client).read(dict(saved=[])) ["z"] == 5000.0  # the worker keeps only 10 records: it is kept here, and survives a restart
+    Reference(client).confirm(9200.0, "Ann")
+    kept = Reference(client).read(published)
+    assert (kept["z"], kept["by"], kept["how"]) == (9200.0, "Ann", "confirmed")
+    assert Reference(client).read(dict(saved=[saved(9400.0, 1e12)]))["z"] == 9400.0  # saving at the new distance ends it
+    taken = dict(saved=[dict(saved(9400.0, 1e12), undone=True)])
+    assert Reference(client).read(taken) is None  # taken back
+
+
+def test_the_status_carries_the_reminder_with_a_memory_against_flicker(rig):
+    rig.store.data[PUBLISHED] = json.dumps(dict(saved=[saved(5000.0, 10.0)]))
+    status = lambda z, moving=False: dict(saxs_z=z, saxs_moving=moving)
+    check = lambda z, moving=False: run(rig.beamstop_check(status(z, moving)))
+    assert check(5000.4) is None and check(5001.05)["now"] == 5001.05
+    assert check(9200.0, True) is None and check(5000.9)["now"] == 5000.9  # still moving: nothing changes; 0.9 is above the release of 0.8
+    assert check(5000.5) is None and check(5000.99) is None  # back near: off, and a reading just under the limit does not start it again
+    assert check(None) is None
+    rig.place_book.client = type("Broken", (), {"get": lambda s, k: (_ for _ in ()).throw(ConnectionError())})()
+    rig.kept_reference = None
+    assert check(9200.0) is None  # a dead Redis is no reminder, and no failure
+
+
+def test_it_is_among_the_doubts_of_a_measurement_but_blocks_nothing(rig, monkeypatch):
+    text = "The SAXS detector moved from 5000 mm to 9200 mm since the beamstop was last set. Ask staff to check it before measuring."
+    monkeypatch.setattr(rig, "beamline_state", AsyncMock(return_value=dict(beamstop_check=dict(text=text))))
+    assert run(rig.doubts([])) == [text[:-1]]
+    monkeypatch.setattr(rig, "beamline_state", AsyncMock(return_value=dict(beamstop_check=None)))
+    assert run(rig.doubts([])) == []
+
+
+def test_staff_can_say_that_it_is_fine_here_and_it_is_kept_with_who(rig, monkeypatch):
+    status = dict(saxs_z=9200.0, saxs_moving=False)
+    monkeypatch.setattr(rig, "beamline_state", AsyncMock(return_value=status))
+    rig.store.read = lambda db, *keys: ["Ann"] * len(keys) if db == 0 else rig.store.ask(db, *keys)
+    rig.store.data[PUBLISHED] = json.dumps(dict(saved=[saved(5000.0, 10.0)]))
+    assert run(rig.beamstop_check(status))["now"] == 9200.0
+    run(rig.post("setup", dict(action="beamstop_fine")))
+    assert run(rig.beamstop_check(status)) is None
+    assert {k: v for k, v in json.loads(rig.place_book.client.data[REFERENCE]).items() if k != "at"} == dict(z=9200.0, by="Ann", how="confirmed")
+    status.update(saxs_moving=True)
+    with pytest.raises(Refused, match="moving"):
+        run(rig.post("setup", dict(action="beamstop_fine")))
