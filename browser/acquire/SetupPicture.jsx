@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Plot } from '../ui';
+import { openRun } from '../windows';
 import { GestureCanvas } from '../ImageMeasurements';
 import { Contrast, palettes } from '../contrast';
 import { colorValues, logFloor, MASKED } from '../imageView';
@@ -68,7 +69,7 @@ export function DetectorPicture({ det, setup, request, look, proposal, onPick })
     return JSON.stringify(old) === JSON.stringify(next) ? old : next;
   });
   if (!uid) return <p className="setup-empty">{problem || `No ${det.toUpperCase()} picture yet. Take a shot in step 10.`}</p>;
-  if (!data) return <p className="setup-empty">{problem || 'Loading the picture…'}</p>;
+  if (!data) return <p className="setup-empty">{problem || 'Loading the picture…'} {problem && <button onClick={() => openRun(uid)}>Open it in Analysis</button>}</p>;
   const at = (p) => (p ? [Math.round(p[0]), Math.round(p[1])] : null);
   const valueAt = (p) => { const row = data.z[Math.round((p[1] - data.y0 - (data.block - 1) / 2) / data.block)]; return row?.[Math.round((p[0] - data.x0 - (data.block - 1) / 2) / data.block)]; };
   return <div className="setup-detector">
@@ -90,6 +91,7 @@ export function DetectorPicture({ det, setup, request, look, proposal, onPick })
       {cursor ? `Cursor: column ${Math.round(cursor[0])}, row ${Math.round(cursor[1])}, ${valueAt(cursor) ?? '—'} counts` : 'Shift + click puts a cursor with its value. Hover for the value.'}
       {` · ${last.label ? `${last.label} · ` : ''}${last.exposure} s, attenuation ${factorName(last.attenuation)}, ${when(last.at)}`}
       {isDark(last) && <b className="setup-dark"> · Taken without beam: only a try-out.</b>}
+      {' '}<button className="quiet-link" title="In the Analysis window, with the data reading login. All earlier pictures are there too" onClick={() => openRun(uid)}>Open in Analysis</button>
       {data.uid !== uid && <b className="danger"> · This picture is older than the last record: the worker could not read the new one.</b>}
       {data.block > 1 && ` · each cell is the largest of ${data.block} × ${data.block} pixels; zoom in for single pixels`}
       {` · largest count ${data.top} at ${pixels(data.top_at)}`}
