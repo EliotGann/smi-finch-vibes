@@ -79,6 +79,18 @@ class Mount(Spec):
     previous: ID | None
 
 
+class Unmount(Spec):
+    op: Literal["unmount"]
+    previous: ID | None
+
+
+class BarPlace(Spec):
+    """Which place of the sample exchanger (1 to 8) a bar is kept in, or none."""
+    op: Literal["bar_place"]
+    holder_id: ID
+    place: Annotated[int, Field(ge=1, le=8)] | None
+
+
 class Order(Spec):
     op: Literal["order"]
     holder_id: ID
@@ -173,7 +185,7 @@ class Import(Spec):
 
 
 EDITS = TypeAdapter(Annotated[
-    AddHolder | RenameHolder | RemoveHolder | Mount | Order | Add | Place | Edit | SetXYZ | Duplicate | Active
+    AddHolder | RenameHolder | RemoveHolder | Mount | Unmount | BarPlace | Order | Add | Place | Edit | SetXYZ | Duplicate | Active
     | Assign | Confirm | Realign | Shift | Swap | Remove | Import, Field(discriminator="op")])
 
 
@@ -299,8 +311,10 @@ class SampleBook:
             missing += len(listed) - len(found)
             samples += [dict(s, holder=holder.get("name")) for s in found]
             if hid:
+                slot = holder.get("magazine_slot")
                 holders.append(dict(id=hid, name=holder.get("name"), sample_ids=[s["id"] for s in found],
-                                    proposal=(holder.get("md") or {}).get("proposal")))
+                                    proposal=(holder.get("md") or {}).get("proposal"),
+                                    place=int(slot) if isinstance(slot, str) and slot.isdecimal() else None))
         content = dict(holders=holders, samples=samples, missing=missing,
                        mounted=magazine.get("measurement_holder_id"), active=magazine.get("active_sample_id"))
         if self.catalogue is None or any(self.catalogue[k] != v for k, v in content.items()):
@@ -388,7 +402,8 @@ class SampleBook:
         with self.lock:
             if self.catalogue is None or time.monotonic() - self.read_at > 2:
                 self.load()
-            return dict(mounted=self.catalogue["mounted"], names={h["id"]: h["name"] for h in self.catalogue["holders"]})
+            return dict(mounted=self.catalogue["mounted"], names={h["id"]: h["name"] for h in self.catalogue["holders"]},
+                        places={h["id"]: h.get("place") for h in self.catalogue["holders"]})
 
     def aligned(self):
         """The samples whose surface was aligned at their present position."""
@@ -495,6 +510,31 @@ class SampleBook:
                 raise ValueError("Someone else changed which holder is on the stage. Look again")
             magazine["measurement_holder_id"] = spec.holder_id
         self.transact(["magazine"], edit)
+
+    def unmount(self, spec, proposal):
+        def edit(records):
+            magazine = records["magazine"]
+            if magazine.get("measurement_holder_id") != spec.previous:
+                raise ValueError("Someone else changed which holder is on the stage. Look again")
+            magazine["measurement_holder_id"] = None
+        self.transact(["magazine"], edit)
+
+    def bar_place(self, spec, proposal):
+        """A place holds one bar. The bar that is in it must be moved first, so that nothing is lost by a click."""
+        key, wanted = "holder:" + spec.holder_id, None if spec.place is None else str(spec.place)
+
+        def edit(records):
+            slots = records["magazine"].setdefault("slots", {})
+            there = slots.get(wanted) if wanted else None
+            if there and there != spec.holder_id:
+                raise ValueError(f"Place {wanted} is kept for {(self.records.get('holder:' + there) or {}).get('name', 'another bar')}. Take it out of that place first")
+            for slot in [k for k, v in slots.items() if v == spec.holder_id]:
+                del slots[slot]
+            if wanted:
+                slots[wanted] = spec.holder_id
+            records[key]["magazine_slot"] = wanted
+            records[key]["updated"] = time.time()
+        self.transact(["magazine", key], edit)
 
     def realign(self, spec, proposal):
         keys = ["align_again:" + i for i in ([spec.holder_id] if spec.holder_id else spec.samples)]

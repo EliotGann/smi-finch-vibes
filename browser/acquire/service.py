@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from redis.exceptions import RedisError
 from tornado.httpclient import HTTPClientError
 
-from . import alignment, beam_setup, overlays, planner
+from . import alignment, beam_setup, exchanger, overlays, planner
 from .beamline_status import HEATERS_USED, StatusStore, beamline_status, direct_beam, login_records, use_heater
 from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, check_setpoint, idle_blocker, pose_key
 from .lights import Lights
@@ -65,6 +65,7 @@ class Acquisition:
         self.top_lock = asyncio.Lock()
         self.cleanup.callback(self.close_top)
         self.place_book, self.pictures, self.kept_reference, self.reminding = None, beam_setup.Pictures(), None, None
+        self.exchange_notes_book, self.tracker, self.exchange_seen, self.exchange_time = None, exchanger.Tracker(), None, -math.inf
         self.store = self.controls = self.settings = self.access = None
         self.login = Login()
         self.cleanup.callback(self.login.close)
@@ -118,6 +119,7 @@ class Acquisition:
             service.controls = UserControls(backend, get, post)
             service.cleanup.callback(service.controls.cancel)
             backend.controls.chamber_active = service.chamber_active
+            backend.controls.busy_with = service.exchange_blocker
         except Exception:
             close()
             raise
@@ -133,6 +135,7 @@ class Acquisition:
             if time.monotonic() - self.beamline_time >= max_age:
                 self.beamline = await asyncio.to_thread(beamline_status, self.store)
                 self.beamline["beamstop_check"] = await self.beamstop_check(self.beamline)
+                self.beamline["exchange"] = await self.exchange_summary(self.beamline)
                 self.beamline_time = time.monotonic()
                 self.lights.see(self.beamline.get("timestamp") or time.time(), None if self.beamline.get("ring_current") is None else 500 if self.beamline.get("waits_for_beam") else self.beamline["ring_current"], (self.beamline.get("shutters") or {}).get("photon"))
                 heaters = [self.beamline.get(k) or {} for k in ("linkam", "lakeshore")]
@@ -245,6 +248,65 @@ class Acquisition:
         self.reminding = key if found else None
         return found
 
+    def exchange_notes(self):
+        if self.exchange_notes_book is None:
+            self.exchange_notes_book = exchanger.Notes(self.places().client)
+        return self.exchange_notes_book
+
+    async def exchange_view(self, status=None, max_age=0.8):
+        """What the page and the banner show of the sample exchanger. One look at the exchanger and the notes serves everybody for a moment."""
+        if self.exchange_seen is not None and time.monotonic() - self.exchange_time < max_age:
+            return self.exchange_seen
+        reading = await asyncio.to_thread(exchanger.read)
+        if reading is None:
+            self.exchange_seen = dict(configured=False)
+        else:
+            try:
+                notes = self.exchange_notes()
+                catalogue = await asyncio.to_thread(self.samples().read)
+                if status:
+                    await asyncio.to_thread(notes.watch_chamber, (status.get("chamber") or {}).get("state"))
+                kept = await asyncio.to_thread(notes.read)
+                queue = self.backend.state.get("running_item") or {}
+                running = dict(holder_id=(queue.get("args") or [None])[0]) if queue.get("name") == "exchange_holder" else None
+                moving = reading["state"] in exchanger.MOVING + exchanger.STOPPED
+                if moving and not kept.get("now"):  # started by the queue or from elsewhere: note who goes and who comes
+                    kept["now"] = dict(back=catalogue.get("mounted") if reading["slot"] else None, to=(running or {}).get("holder_id"), at=time.time())
+                    await asyncio.to_thread(notes.set_now, kept["now"])
+                elif not moving and kept.get("now") and reading["state"] == "idle":
+                    await self.exchange_done(reading, catalogue, kept)
+                    kept = await asyncio.to_thread(notes.read)
+                self.exchange_seen = exchanger.view(reading, catalogue, kept, running, self.tracker)
+            except Exception as exc:
+                self.exchange_seen = dict(configured=True, state=None, problem=f"The notes about the sample exchanger cannot be read: {exc}", safe=dict(ok=False, text="Not safe to run: the sample exchanger cannot be read."), places=[], mismatches=[])
+        self.exchange_time = time.monotonic()
+        return self.exchange_seen
+
+    async def exchange_done(self, reading, catalogue, kept):
+        """An exchange has ended: the bar on the stage is the one of the place the exchanger names, and the stage motors were homed."""
+        book, mounted = self.samples(), catalogue.get("mounted")
+        here = exchanger.holders_by_place(catalogue).get(reading["slot"])
+        if (reading["result"] or {}).get("ok", True):
+            if here and here["id"] != mounted:
+                await asyncio.to_thread(book.edit, dict(op="mount", holder_id=here["id"], previous=mounted), None)
+            elif reading["slot"] == 0 and mounted:
+                await asyncio.to_thread(book.edit, dict(op="unmount", previous=mounted), None)
+            await asyncio.to_thread(self.exchange_notes().exchange_clear_homing)
+        await asyncio.to_thread(self.exchange_notes().set_now, None)
+
+    async def exchange_summary(self, status):
+        """The part of it that every page needs, carried by the beamline status."""
+        try:
+            view = await self.exchange_view(status)
+        except Exception:
+            return None
+        keep = ("configured", "exchange", "safe", "homing", "stage_confirmed")
+        return {k: view.get(k) for k in keep} if view.get("configured") else dict(configured=False)
+
+    async def exchange_blocker(self):
+        """Why nobody else may move the stages or the WAXS arc now. Nothing of the sample exchanger is read when none is set up."""
+        return exchanger.blocker(await self.exchange_view())
+
     def name_samples(self):
         """Going to a sample carries only its ID. The names are here once the sample list was read."""
         catalogue = getattr(self.bookmarks, "catalogue", None) or {}
@@ -253,6 +315,8 @@ class Acquisition:
         for item in (*state["queue"], *state["history"], state.get("running_item")):
             if item and not item.get("sample") and item.get("sample_id") in names:
                 item["sample"] = names[item["sample_id"]]
+            if item and item.get("exchange") and not item.get("sample"):  # the bar it brings
+                item["sample"] = next((h["name"] for h in catalogue.get("holders", []) if h["id"] == item.get("holder_id")), "a bar that is no longer listed")
         for item in state["history"]:
             if item.get("data") and "dark" not in item:
                 item["dark"] = self.lights.dark(item.get("started"), item.get("finished"))
@@ -318,6 +382,8 @@ class Acquisition:
         return {i: p for i, (_, p) in own.items() if p} if can_switch else {}, active
 
     async def refuse_direct_beam(self):
+        if reason := await self.exchange_blocker():
+            raise Refused(reason)
         try:
             held = await asyncio.to_thread(direct_beam, self.store, True)
         except Exception:
@@ -403,6 +469,8 @@ class Acquisition:
             return [(p[0], *p[3:]) for p in self.trend]
         if resource in ("alignment-setup", "alignment-result"):
             return await alignment.read(self, resource)
+        if resource == "exchanger-state":
+            return await exchanger.state(self)
         if resource in ("setup-state", "setup-image"):
             return await beam_setup.read(self, resource, params)
         if resource == "login-choices":
@@ -459,7 +527,7 @@ class Acquisition:
                 rbv = self.exposure if time.monotonic() - self.exposure_time < 4 else None
                 self.name_samples()
                 catalogue = getattr(self.bookmarks, "catalogue", None)
-                return dict(
+                reply = dict(
                     backend.state,
                     other_bar=self.other_bar(backend.state["queue"], dict(
                         mounted=catalogue["mounted"], names={h["id"]: h["name"] for h in catalogue["holders"]})) if catalogue else "",
@@ -474,6 +542,9 @@ class Acquisition:
                     queue_enabled=bool(backend.queue_controls),
                     queue_message=backend.queue_controls.message if backend.queue_controls else "",
                 )
+                if why := await self.exchange_blocker():  # the stages belong to the exchanger: every page greys out what moves, for this reason
+                    reply.update(idle=False, idle_blocker=why, exchanging=True)
+                return reply
         if resource == "bookmarks":  # browsing is read-only; edits/recall still require opt-in
             reply = await asyncio.to_thread(self.samples().read, params.get("session"), int(params.get("number", 0)),
                                             params.get("fresh") == "1")
@@ -548,6 +619,11 @@ class Acquisition:
         asks, guessed = [], [name for name, _, maybe in saved if maybe]
         if self.store and (check := (await self.beamline_state(max_age=5)).get("beamstop_check")):
             asks.append(check["text"].rstrip("."))
+        exchange = await self.exchange_view()
+        if exchange.get("configured") and not exchange["safe"]["ok"] and not exchange.get("exchange"):
+            asks.append(exchange["safe"]["text"].rstrip("."))
+        if (exchange.get("homing") or {}).get("pending"):
+            asks.append("The stage motors (SmarActs) were not homed after a bar was loaded by hand. Saved positions and alignments may be off")
         lone = [name for name, stage, _ in saved if not stage]
         if lone and first:
             asks.append(f"{', '.join(lone[:3])}{' and others' if len(lone) > 3 else ''} {'has' if len(lone) == 1 else 'have'} no saved position of the coarse stage (Huber), "
@@ -674,7 +750,7 @@ class Acquisition:
         holders = await asyncio.to_thread(self.samples().bars) if draft.samples else dict(mounted=None, names={})
         plan = await asyncio.to_thread(partial(
             planner.measure_bars, draft, cap, proposals, active, mounted=holders["mounted"], bars=holders["names"],
-            exchange="exchange_holder" in caps["plans"], energy_now=energy, home=home, aligned=aligned, phi_now=phi, limits=limits, used=used, batch="align_samples" in caps["plans"]))
+            exchange="exchange_holder" in caps["plans"], places=holders.get("places"), energy_now=energy, home=home, aligned=aligned, phi_now=phi, limits=limits, used=used, batch="align_samples" in caps["plans"]))
         missing = {i["name"] for i in plan["items"] if i["item_type"] == "plan"} - set(caps["plans"])
         if missing:
             raise Refused(f"The worker does not offer {', '.join(sorted(missing))}")
@@ -845,6 +921,11 @@ class Acquisition:
             return await alignment.scan(self, body)
         if resource == "alignment-move":
             return await alignment.move(self, body)
+        if resource == "exchanger":
+            try:
+                return await exchanger.act(self, body)
+            finally:
+                self.beamline_time = -math.inf
         if resource == "setup":
             try:
                 return await beam_setup.act(self, body)

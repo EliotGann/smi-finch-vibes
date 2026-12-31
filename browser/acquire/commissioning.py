@@ -156,6 +156,7 @@ class Commissioning:
         self.caps = None
         self.lock = asyncio.Lock()
         self.chamber_active = None
+        self.busy_with = None  # async: why nobody else may move the stages now (the sample exchanger has them), or ''
 
     async def motion_blocker(self, status):
         """As idle_blocker, but a chamber pump or vent alone does not stop sample moves."""
@@ -280,6 +281,8 @@ class Commissioning:
             if plan not in caps["plans"] or (device is not None and device not in caps["movable"] and device not in caps["movables"]):
                 raise Refused("Required plan or movable device is not allowed for this login")
             blocker = await self.motion_blocker(await self.get("status"))
+            if not blocker and self.busy_with and plan not in ("exchange_holder", "return_holder"):
+                blocker = await self.busy_with()
             if blocker:
                 raise Refused(blocker)
             tag = str(uuid4())

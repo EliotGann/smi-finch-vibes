@@ -716,9 +716,10 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
 
 
 STOP = dict(item_type='instruction', name='queue_stop')
+EXCHANGE_SECONDS = 180  # one exchange of the sample exchanger: the old bar back, the new one on the stage
 
 
-def measure_bars(m: Measurement, reach_um, proposals=None, active=None, *, mounted=None, bars=None, exchange=False, **rest):
+def measure_bars(m: Measurement, reach_um, proposals=None, active=None, *, mounted=None, bars=None, exchange=False, places=None, **rest):
     """The same for samples on one or more bars, the one on the stage first.
 
     Between bars the sample exchanger changes them if the worker has a plan for it. Otherwise the photon shutter closes and
@@ -731,15 +732,21 @@ def measure_bars(m: Measurement, reach_um, proposals=None, active=None, *, mount
         return measure(m, reach_um, proposals, active, **rest)
     whole = dict(items=[], steps=[], warnings=[], notes=[], runs=0, images=0, seconds=0)
     present, going = mounted, active
-    for i, (holder, places) in enumerate(groups.items()):
+    for i, (holder, spots) in enumerate(groups.items()):
         name, final = bars.get(holder, 'the next bar'), i == len(groups) - 1
         if holder != present:
+            if exchange and places is not None:  # the exchanger brings a bar from its place, and puts the one on the stage back in its own
+                for bar in (holder, present):
+                    if bar and not places.get(bar):
+                        raise ValueError(f"{bars.get(bar, 'A bar')} {'is in no place of the sample exchanger' if bar == holder else 'is on the stage and has no place to go back to'}. Choose its place on the Sample exchanger page first")
             whole['items'].append(dict(item_type='plan', name='exchange_holder', args=[holder]) if exchange else dict(STOP))
             whole['steps'].append(f'The sample exchanger brings {name}' if exchange else f'The queue stops. Put {name} on the stage, say so under “On the stage”, and press Start')
+            if exchange:
+                whole['seconds'] += EXCHANGE_SECONDS
             present = holder
-        part = m.model_copy(update=dict(samples=places, energy_back=m.energy_back and final, close_shutter=m.close_shutter if final else m.open_shutter))
+        part = m.model_copy(update=dict(samples=spots, energy_back=m.energy_back and final, close_shutter=m.close_shutter if final else m.open_shutter))
         plan = measure(part, reach_um, proposals, going, **rest)
-        going = next((proposals[p.id] for p in reversed(places) if (proposals or {}).get(p.id)), going)
+        going = next((proposals[p.id] for p in reversed(spots) if (proposals or {}).get(p.id)), going)
         for key in ('items', 'steps'):
             whole[key] += plan[key]
         for key in ('warnings', 'notes'):

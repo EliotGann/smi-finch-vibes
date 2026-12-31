@@ -72,7 +72,7 @@ def words(item):
     if name == "wait_for_go":
         return dict(what="Wait for Go" + (f": {args[0]}" if args and args[0] else ""), waits=True)
     if name == "exchange_holder":
-        return dict(what="Change the bar")
+        return dict(what="The sample exchanger changes the bar", seconds=180, exchange=True, holder_id=(args or [None])[0])
     if name == "move_stages":
         return dict(goes=True, what="Move to " + ", ".join(f"{k.replace('piezo_', '').replace('stage_', 'coarse ').upper() if k.startswith('piezo') else k.replace('stage_', 'coarse stage ')} {v:.6g}" for k, v in args[0].items()))
     if name in ("mv", "mvr"):
