@@ -21,7 +21,7 @@ export function Shutter({ status, state, post, staff }) {
     setBusy(false);
   }
   return <div className="shutter-control" role="group" aria-label="Photon shutter">
-    <strong className={position}>Shutter {position || 'unknown'}</strong>
+    <strong className={position}>Photon shutter {position || 'unknown'}</strong>
     {position !== 'open' && <button disabled={busy || running || !state?.connected} title={running ? 'Pause the scan first' : ''}
       onClick={() => send({ action: 'open' })}>Open shutter</button>}
     {position !== 'closed' && !asking && <button disabled={busy || controls?.closing || !state?.connected}

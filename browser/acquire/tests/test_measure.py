@@ -261,7 +261,7 @@ def test_temperatures_visit_every_sample_before_the_next_temperature():
     assert [bool(s["axes"]) and s["axes"][0]["values"] for s in scans] == [[30]] * 3 + [[60]] * 3
     assert [s["axes"][0]["soak"] for s in scans] == [120, 0, 0] * 2  # each scan holds its temperature, only the first waits
     assert (plan["runs"], plan["images"], plan["seconds"]) == (6, 6, 6 + 240)
-    assert plan["steps"][0].startswith("Heat to 30 °C and wait 120 s") and any("stays at 60" in w for w in plan["warnings"])
+    assert plan["steps"][0].startswith("Heat to 30 °C and wait 120 s") and any("stays at 60" in w for w in plan["notes"])
     here = measure(Measurement(samples=[], here="x", exposure=1, temperatures=[30, 60]), None)
     assert [bool(spec(i)["axes"]) for i in here["items"]] == [True, True]
     for bad in (dict(temperatures=[30, 30]), dict(temperatures=[5000]), dict(temperatures=[float("nan")])):
@@ -324,3 +324,17 @@ def test_the_area_of_new_spots_is_bounded():
     for area in ((1e6, 0), (float("inf"), 1), (-1, 5)):
         with pytest.raises(ValueError):
             Measurement(samples=PLACES, exposure=1, spots=area)
+
+
+def test_a_measurement_is_repeated_where_its_sample_is_now():
+    acquire = switching(s0="pass-1")
+    spec = dict(name="Film 0", md=dict(sample_id="s0"), axes=[dict(type="energy_path", values=[1, 2], x=[0, 1], y=[0, 0], center=[0, 0])])
+    acquire.backend.get = AsyncMock(return_value=dict(items=[dict(item_uid="old", item_type="plan", name="acquire_from_spec", args=[spec], result={}), dict(item_uid="c", name="count", args=[["pil2M"]])]))
+    acquire.bookmarks.whereabouts = lambda i: dict(holder_id="h", updated=9.0, at=[50.0, 60.0])
+    asyncio.run(acquire.post("queue-repeat", dict(uid="old")))
+    go, scan = acquire.add_batch.await_args.args[0]["items"]
+    assert go["args"][:3] == ["h", "s0", 9.0] and scan["args"][0]["axes"][0]["center"] == [50.0, 60.0] and "result" not in scan
+    acquire.bookmarks.whereabouts = lambda i: None
+    for uid in ("old", "c", "gone"):
+        with pytest.raises(Refused):
+            asyncio.run(acquire.post("queue-repeat", dict(uid=uid)))

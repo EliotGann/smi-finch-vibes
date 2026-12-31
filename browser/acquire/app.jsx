@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { usePassing } from './usePassing';
 import { createPortal } from 'react-dom';
 import Alignment from './Alignment';
-import Bookmarks from './Bookmarks';
+import Bookmarks, { HolderOptions, putOnStage } from './Bookmarks';
 import { useBookmarks } from './useBookmarks';
 import { Experiment } from './experiment';
 import BeamMarks from './BeamMarks';
@@ -26,6 +27,16 @@ import { onRequest } from '../windows';
 import Guard from '../Guard';
 import Help from '../help/Help';
 import { HelpLink } from '../help/topic';
+
+const DOES = { mv: 'Move', mvr: 'Move', move_stages: 'Move', move_piezo_xy: 'Move', move_piezo_xz: 'Move', move_huber_xy: 'Move', move_huber_xz: 'Move', load_sample: 'Going to the sample', count: 'Measurement',
+  scan: 'Scan', rel_scan: 'Scan', grid_scan: 'Scan', rel_grid_scan: 'Scan', camera_snapshot: 'Camera pictures', det_exposure_time: 'Exposure', move_slit: 'Move' };
+// What happened to the last immediate command, without the names of plans and states.
+export function commandWords({ plan, device, state, outcome, message }) {
+  const what = /acquire_time$/.test(device || '') ? 'Brightness' : DOES[plan] || String(plan).replaceAll('_', ' ');
+  if (['accepted', 'sending'].includes(state)) return `${what}…`;
+  if (state === 'finished' && outcome === 'completed') return `${what}: done.`;
+  return `${what} did not work: ${message || outcome || state}`;
+}
 
 const HELP_FOR = {
   Samples: { id: 'place-samples', title: 'How to place samples on a bar' },
@@ -195,7 +206,7 @@ function Camera({ state, bookmarks, staff, placing }) {
   const [review, setReview] = useState(null);
   const [point, setPoint] = useState(null);
   const [receipt, setReceipt] = useState(null);
-  const [tool, setTool] = useState('move'), [scan, setScan] = useState(QUICK), [spot, setSpot] = useState(null), [quickNotice, setQuickNotice] = useState('');
+  const [tool, setTool] = useState('move'), [scan, setScan] = useState(QUICK), [spot, setSpot] = useState(null), [quickNotice, setQuickNotice] = usePassing();
   const spots = useSpots({ request, state, bookmarks, placing, cancelMove: () => cancelPreview() });
   const previewVersion = useRef(0);
   const asked = useRef(null), again = useRef(false); // a second click may come before the answer to the first
@@ -383,6 +394,7 @@ function Camera({ state, bookmarks, staff, placing }) {
   return (
     <section>
       {state?.mode === 'simulation' && <p>Synthetic image</p>}
+      <div className="camera-tools">
       <Shutter status={beamline} state={state} staff={staff} post={async (path, body) => {
         try {
           await request(path, undefined, 'POST', body);
@@ -391,7 +403,9 @@ function Camera({ state, bookmarks, staff, placing }) {
           setMessage(err.message);
         }
       }} />
-      <div className="camera-tools">
+        {state?.bookmarks_enabled && (bookmarks.holders || []).length > 1 && <label title="The bar or holder that carries the samples now in the beam">On the stage{' '}
+          <select aria-label="Bar on the stage" value={bookmarks.mounted || ''} onChange={(e) => putOnStage(bookmarks, bookmarks.holders.find((h) => h.id === e.target.value)).catch((err) => setMessage(err.message))}>
+            {!bookmarks.mounted && <option value="">None recorded</option>}<HolderOptions holders={bookmarks.holders} proposal={bookmarks.proposal} /></select></label>}
         {live && (
           <label>
              <span title="Which stage a click, a jog or a calibration moves">Stage</span>{' '}
@@ -410,20 +424,14 @@ function Camera({ state, bookmarks, staff, placing }) {
             </select>
           </label>
         )}
-      {topLarge
-        ? <Lighting key="top" camera="Top-down" readback={topScope?.exposure} blocker={exposureBlocker(caps?.top_exposure)}
-            send={value => send('top-exposure', value)} />
-        : <Lighting key="on-axis" camera="On-axis" readback={state?.exposure_rbv} blocker={exposureBlocker(caps?.exposure)}
-            send={value => send('exposure', value)} />}
-      <BackTo back={back} blocked={!ready || !caps?.plans.includes('move_stages')} />
       </div>
       {spots.form}
       {spots.notice && <p role="alert">{spots.notice}</p>}
       <div className="camera-page">
       <div className="camera-main">
       {topLarge && <ImageTool tool={tool === 'scan' ? 'move' : tool} setTool={t => { cancelPreview(); setTool(t); }} />}
-      {topLarge && state?.bookmarks_enabled && <PlacingBar placing={placing} holder={bookmarks.holders?.find(h => h.id === bookmarks.mounted)?.name} direct={tool === 'add'} />}
-      {topLarge && topScope?.calibrated?.[previewStack] && <MoveBar point={point} vertical="Z" ready={Boolean(review && canMove)} move={() => moveXY(review)} cancel={cancelPreview}
+      {topLarge && tool === 'add' && state?.bookmarks_enabled && <PlacingBar placing={placing} holder={bookmarks.holders?.find(h => h.id === bookmarks.mounted)?.name} direct={tool === 'add'} />}
+      {topLarge && tool !== 'add' && topScope?.calibrated?.[previewStack] && <MoveBar point={point} vertical="Z" ready={Boolean(review && canMove)} move={() => moveXY(review)} cancel={cancelPreview}
         problem={point?.move_note} hint="Click a spot in the picture to bring it into the beam." />}
       {topLarge && (topUrl ? <TopView url={topUrl} marks={topScope?.overlays} point={point}
           click={topClick} hint={previewText} ready={Boolean(review && canMove)}>
@@ -434,7 +442,7 @@ function Camera({ state, bookmarks, staff, placing }) {
       {topLarge && <TopTools {...{ staff, ready, picking, setPicking, step, setStep }} stack={previewStack} scope={topScope}
         stop={() => calibrate({ stop: true })} />}
       {topLarge && (topBlind || onStage.some(hasPosition)) && <small>{topBlind || 'An arrow at a sample: it is above or below the present Y. A new sample gets the present Y.'}</small>}
-      {topLarge && <small role="status">{message || previewText || (command && `${command.plan} ${command.value}: ${command.state} ${command.outcome || ''} ${command.message || ''}`)}</small>}
+      {topLarge && <small role="status">{message || previewText || (command && commandWords(command))}</small>}
       <div hidden={topLarge}>
       <Microscope
         bookmarks={bookmarks}
@@ -443,7 +451,7 @@ function Camera({ state, bookmarks, staff, placing }) {
         cancelMove={cancelPreview}
         previewHint={previewText}
         motionStatus={<span role="status" title={command?.uid || undefined}>
-          {message || (command && `${command.plan} ${command.device || ''} ${command.value}: ${command.state} ${command.outcome || ''} ${command.message || ''}`)}
+          {message || (command && commandWords(command))}
           {state?.confirmation && ` · Exposure RBV: ${state.confirmation}`}
           {previewText && (!point || point.move_note) && ` · ${previewText}`}
           {review && caps && !caps.plans.includes(`move_${previewStack}_xy`) && ` · Preview only: worker lacks move_${previewStack}_xy`}
@@ -452,6 +460,14 @@ function Camera({ state, bookmarks, staff, placing }) {
           canMove && !previewBusy && review ? () => moveXY(review) : null
         }
       />
+      </div>
+      <div className="camera-tools below">
+      {topLarge
+        ? <Lighting key="top" camera="Top-down" readback={topScope?.exposure} blocker={exposureBlocker(caps?.top_exposure)}
+            send={value => send('top-exposure', value)} />
+        : <Lighting key="on-axis" camera="On-axis" readback={state?.exposure_rbv} blocker={exposureBlocker(caps?.exposure)}
+            send={value => send('exposure', value)} />}
+      <BackTo back={back} blocked={!ready || !caps?.plans.includes('move_stages')} />
       </div>
       </div>
       <aside className="camera-side" aria-label="Second camera and positions">
@@ -612,7 +628,9 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
     return () => window.removeEventListener('message', openExperiment);
   }, [navigate, openRun]);
   const [helpStatus] = usePoll(page === 'Control help' ? 'beamline-status' : null, 10000);
-  const bookmarks = { ...catalog, selected, select, marked, setMarked };
+  const waits = new Set([...(state?.queue || []), state?.running_item].map((i) => i?.sample_id).filter(Boolean));
+  const queued = (catalog.samples || []).filter((s) => s.holder_id === catalog.mounted && waits.has(s.id)).length;
+  const bookmarks = { ...catalog, selected, select, marked, setMarked, queued };
   const fill = useFillBar({ request, samples: catalog.samples, mounted: catalog.mounted, enabled: state?.bookmarks_enabled, accept: catalog.accept, notify: setReceipt });
   const placing = { ...usePlacing(bookmarks), fill, edit: bookmarks.edit };
   return (

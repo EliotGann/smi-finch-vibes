@@ -10,6 +10,14 @@ function sampleOf(item: BaseQueueItem | QueueItem | HistoryItem | RunningQueueIt
     return typeof name === 'string' ? name : undefined;
 }
 
+// Plan names in the words of someone measuring; others stay as they are.
+const WORDS: Record<string, string> = {
+    acquire_from_spec: 'Measure', load_sample: 'Go to sample', move_stages: 'Move', shopen: 'Open shutter', shclose: 'Close shutter',
+    count: 'Image', scan: 'Line scan', rel_scan: 'Line scan', grid_scan: 'Grid', rel_grid_scan: 'Grid', mv: 'Set', mvr: 'Move',
+    det_exposure_time: 'Exposure', linkam_set: 'Heat', linkam_off: 'Heater off', start_pump: 'Pump', start_vent: 'Vent', camera_snapshot: 'Camera pictures',
+};
+const wordFor = (name: string) => WORDS[name] ?? name;
+
 type QItemProps = {
     item: BaseQueueItem | QueueItem | HistoryItem | RunningQueueItem | null;
     label?: string;
@@ -78,7 +86,7 @@ export default function QItem({
                         <span
                             className={`${getPlanColor(item.name)} flex items-center justify-around rounded-t-md opacity-80 overflow-x-hidden`}
                         >
-                            <p className={` text-white text-center `}>{historyItem.name}</p>
+                            <p className={` text-white text-center `}>{wordFor(historyItem.name)}</p>
                         </span>
 
                         <div className="text-xs ml-2 flex-grow overflow-hidden">
@@ -138,7 +146,7 @@ export default function QItem({
                         <p
                             className={`${getPlanColor(currentItem.name)} text-white text-center rounded-t-md overflow-hidden`}
                         >
-                            {currentItem.name}
+                            {wordFor(currentItem.name)}
                         </p>
                         <div className="text-xs ml-2 flex-grow overflow-hidden">
                             {sampleOf(item) && <p className="font-semibold">{sampleOf(item)}</p>}
@@ -178,7 +186,7 @@ export default function QItem({
                                     );
                                 })
                             ) : (
-                                <p>0 kwargs</p>
+                                <p></p>
                             )}
                         </div>
                     </li>

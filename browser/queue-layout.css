@@ -104,3 +104,9 @@ body { margin: 0; }
 .queue-table h2 small { font-weight: 400; margin-left: .5rem; }
 .worker-line { margin: 0 0 .5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (min-width: 2600px) { :root { font-size: 21px; } }
+
+.queue-done .trouble td { color: #a3261c; font-weight: 600; }
+.queue-done h2 b { color: #a3261c; }
+.quiet-link { padding: .1rem .4rem; border: 1px solid transparent; color: #105c78; text-decoration: underline; }
+.queue-table .quiet { color: #4a5a63; border: 1px solid #c0c0c0; padding: .1rem .5rem; }
+.queue-table .quiet:hover, .queue-table .quiet:focus-visible { color: white; background: #b83c2e; }

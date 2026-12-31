@@ -220,7 +220,7 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
     path, apart = spread(len(energies), *m.spots) if sweep and m.spots else (None, 0)
     if path and any(at is None for at in ([p.at for p in m.samples] or [home])):
         raise ValueError('The position is not known, so the spots cannot be placed around it')
-    items, steps, warnings = [], [], []
+    items, steps, warnings, notes = [], [], [], []
     if m.open_shutter:
         items.append(dict(item_type='plan', name='shopen'))
         steps.append('Open the photon shutter')
@@ -267,7 +267,7 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
             items.append(go_to(home))
             steps.append('Move back to where the stage is now')
     if path:
-        warnings.append(f'Every energy gets its own spot, {apart:.3g} µm from the next. The beam should be smaller than that.')
+        notes.append(f'Every energy gets its own spot, {apart:.3g} µm from the next. The beam should be smaller than that.')
     last = axes[-1].points[-1] if sweep else None
     if active != first:
         warnings.append(f'Afterwards, new data keeps going to {active}, not {first or "the present proposal"}.')
@@ -280,16 +280,16 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
     elif sweep:
         warnings.append(f'Afterwards the energy stays at {last:g} eV.')
     if m.close_shutter:
-        warnings.append('If a scan fails, the queue stops there and the shutter stays open.')
+        notes.append('If a scan fails, the queue stops there and the shutter stays open.')
     if not m.open_shutter:
         warnings.append('This does not open the photon shutter.')
     if temps:
-        warnings.append(f'The heater stays at {temps[-1]:g} °C afterwards. The time it takes to heat and cool is not counted.')
+        notes.append(f'The heater stays at {temps[-1]:g} °C afterwards. The time it takes to heat and cool is not counted.')
         if max(temps) > HOT:
             warnings.insert(0, f'{max(temps):g} °C is very hot. Check that the heating stage and your samples can take it.')
     runs = (len(m.samples) or 1) * len(temps or [None]) * (2 if sweep and m.energy_repeat else 1)
     images = runs * max(1, len(m.arc)) * max(1, len(energies))
-    return dict(items=items, steps=steps, warnings=warnings, runs=runs, images=images,
+    return dict(items=items, steps=steps, warnings=warnings, notes=notes, runs=runs, images=images,
                 seconds=images * (m.exposure + (SETTLE if sweep else 0)) + m.soak * len(temps))
 
 

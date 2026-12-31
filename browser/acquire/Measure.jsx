@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { usePassing } from './usePassing';
 import { EDGES, edgeName, energyCount, regionsAt } from './edges';
 import { duration } from './QueueBar';
 import { usePoll } from './app';
@@ -35,7 +36,7 @@ function Recipes({ settings, set, saved, setSaved }) {
   const same = Object.keys(saved).find(k => JSON.stringify(saved[k]) === JSON.stringify(settings)) || '';
   return <div className="recipes">
     <label title="Settings you saved earlier, to use again">Saved settings <select value={same} onChange={e => e.target.value && set(saved[e.target.value])}>
-      <option value="">{Object.keys(saved).length ? 'Choose…' : 'None yet'}</option>{Object.keys(saved).map(k => <option key={k}>{k}</option>)}</select></label>
+      <option value="">{Object.keys(saved).length ? 'Choose…' : 'None yet'}</option>{Object.keys(saved).map(k => <option key={k}>{k}</option>)}</select></label>}
     {same ? <button type="button" onClick={() => window.confirm(`Delete the saved settings “${same}”?`) && setSaved(({ [same]: _, ...rest }) => rest)}>Delete “{same}”</button>
       : name === null ? <button type="button" onClick={() => setName('')}>Save these settings…</button> : <>
         <input autoFocus aria-label="Name for these settings" placeholder="Such as: Fe edge, SAXS" value={name} maxLength={60} onChange={e => setName(e.target.value)} />
@@ -51,7 +52,7 @@ export default function Measure({ state, bookmarks, request }) {
   const { kind, q, exposure, arc, temps, soak, edge, regions, count, back, order, repeat, spots, spotsX, spotsY, open, close } = settings;
   const [here, setHere] = useState(false), [name, setName] = useState('');
   const [status] = usePoll('beamline-status', 5000), heater = Number.isFinite(status?.linkam?.temperature);
-  const [plan, setPlan] = useState(null), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false);
+  const [plan, setPlan] = useState(null), [notice, setNotice] = usePassing(), [busy, setBusy] = useState(false);
   const chosen = marked.map(m => samples.find(s => s.id === m.id)).filter(Boolean);
   const onHolder = samples.filter(s => s.holder_id === mounted && hasPosition(s));
   const draft = {
@@ -78,12 +79,14 @@ export default function Measure({ state, bookmarks, request }) {
               : bounds?.some((b, i) => i && !(b > bounds[i - 1])) ? 'Each energy region must end above the one before.'
                 : draft.energy?.steps.some(s => !(s > 0)) ? 'Enter an energy step above 0 eV.'
                   : draft.spots && !(draft.spots.every(v => v >= 0) && Math.max(...draft.spots) > 0) ? 'Enter the area for the spots.' : '';
-  async function send(submit) {
+  // Nothing else waits, so what starts is the plan on this page.
+  const canStart = state?.idle && !state.count && !state.running_uid && open && state.queue_enabled;
+  async function send(submit, start) {
     if (submit && current?.ask?.length && !window.confirm(`${current.ask.join('.\n\n')}.\n\nMeasure anyway?`)) return;
     setBusy(true);
     setNotice(submit ? 'Adding…' : 'Checking…');
     try {
-      const reply = await (await request('measure', undefined, 'POST', { draft, submit })).json();
+      const reply = await (await request('measure', undefined, 'POST', { draft, submit, start })).json();
       setPlan(submit ? null : { ...reply, key });
       setNotice(submit ? reply.message : '');
     } catch (err) {
@@ -96,7 +99,7 @@ export default function Measure({ state, bookmarks, request }) {
   return <section className="measure" aria-label="Measure samples">
     <fieldset disabled={busy}>
       <legend>Samples</legend>
-      <label className="choice"><input type="radio" checked={!here} onChange={() => setHere(false)} /> {chosen.length === 1 ? '1 sample' : `${chosen.length} samples`} from the list</label>
+      <label className="choice"><input type="radio" checked={!here} onChange={() => setHere(false)} /> {!chosen.length ? 'Samples from the list' : chosen.length === 1 ? '1 sample from the list' : `${chosen.length} samples from the list`}</label>
       {!here && <>
         {<button type="button" className={strays || !chosen.length ? 'primary' : ''} disabled={!onHolder.length || (chosen.length === onHolder.length && !strays)} onClick={() => setMarked(onHolder)}>
           {strays ? 'Use instead' : 'Choose'} all {onHolder.length} placed on {stage || 'the bar or holder on the stage'}</button>}
@@ -137,12 +140,10 @@ export default function Measure({ state, bookmarks, request }) {
         {spots && <div className="sizes"><label>within <input type="number" min="0" step="any" aria-label="Width of the spots (µm)" value={spotsX} onChange={e => set({ spotsX: e.target.value })} /> µm in X</label>
           <label>and <input type="number" min="0" step="any" aria-label="Height of the spots (µm)" value={spotsY} onChange={e => set({ spotsY: e.target.value })} /> µm in Y</label></div>}
       </>}
+      <span className="shutter-choice" title="The shutter that lets the X-ray beam through to the sample">Photon shutter:
+        <label className="choice"><input type="checkbox" checked={open} onChange={e => set({ open: e.target.checked })} /> open first</label>
+        <label className="choice"><input type="checkbox" checked={close} onChange={e => set({ close: e.target.checked })} /> close at the end</label></span>
       {q === 'both' && <small>Below about 15° the WAXS detector shadows part of the SAXS image.</small>}
-    </fieldset>
-    <fieldset disabled={busy}>
-      <legend title="The shutter that lets the X-ray beam through to the sample">Photon shutter</legend>
-      <label className="choice"><input type="checkbox" checked={open} onChange={e => set({ open: e.target.checked })} /> Open before the first image</label>
-      <label className="choice"><input type="checkbox" checked={close} onChange={e => set({ close: e.target.checked })} /> Close after the last</label>
     </fieldset>
     <div className="actions">
       {!current && <button className="primary" disabled={busy || Boolean(problem)} onClick={() => send(false)}>Check the plan</button>}
@@ -152,7 +153,10 @@ export default function Measure({ state, bookmarks, request }) {
       <strong>{current.runs} {current.runs === 1 ? 'scan' : 'scans'}, {current.images} {current.images === 1 ? 'image' : 'images'}</strong>
       {' '}· at least {duration(current.seconds)}, plus moves and readout
       {current.warnings.map(w => <p key={w} role="alert">{w}</p>)}
-      <div className="actions"><button className="primary" disabled={busy} onClick={() => send(true)}>Add {current.runs === 1 ? 'this scan' : `these ${current.runs} scans`} to the queue</button></div>
+      {current.notes?.length > 0 && <small>{current.notes.join(' ')}</small>}
+      <div className="actions">
+        {canStart && <button className="primary" disabled={busy} onClick={() => send(true, true)}>Add and start now</button>}
+        <button className={canStart ? '' : 'primary'} disabled={busy} onClick={() => send(true)}>Add {current.runs === 1 ? 'this scan' : `these ${current.runs} scans`} to the queue</button></div>
       <ol>{current.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
     </div>}
     <output role="status">{notice}</output>

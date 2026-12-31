@@ -46,7 +46,7 @@ def idle_blocker(status):
         return "Worker environment is not open"
     for key in ("manager_state", "worker_environment_state", "re_state"):
         if status.get(key) != "idle":
-            return f"{key}: {status.get(key) or 'unknown'}"
+            return "The queue is running" if status.get(key) in ("executing_queue", "running", "executing_plan") else "The scan is paused" if status.get(key) == "paused" else f"The worker is not ready ({status.get(key) or 'unknown'})"
     if status.get("running_item_uid"):
         return "An item is running"
     # In a Python worker QueueServer explicitly reports the optional kernel as disabled.

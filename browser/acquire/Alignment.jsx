@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { usePassing } from './usePassing';
 import AlignScan, { FIRST as SCAN } from './AlignScan';
 import PeakView from './PeakView';
 import QuickScan, { FIRST as QUICK } from './QuickScan';
@@ -16,7 +17,7 @@ export default function Alignment({ state, bookmarks, staff, active, request, us
   const [scope] = usePoll(active ? 'microscope-status' : null, 2000);
   const [url] = usePoll(active ? 'frame' : null, 1000, true);
   const [form, setForm] = useState(SCAN), [quick, setQuick] = useState(QUICK), [spot, setSpot] = useState(null);
-  const [receipt, setReceipt] = useState(null), [pending, setPending] = useState(false), [notice, setNotice] = useState(''), [quickNotice, setQuickNotice] = useState('');
+  const [receipt, setReceipt] = useState(null), [pending, setPending] = useState(false), [notice, setNotice] = useState(''), [quickNotice, setQuickNotice] = usePassing();
   const set = (change) => setForm((now) => ({ ...now, ...change }));
   const allowed = (setup?.motors || []).filter((m) => m.user || staff);
   useEffect(() => {

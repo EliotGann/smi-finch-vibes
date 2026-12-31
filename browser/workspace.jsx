@@ -575,7 +575,7 @@ function SidePanel({ id, title, label, defaultPinned = false, hidden, summary, c
     const enter = (event) => {
       if (event.pointerType !== 'mouse') return;
       cancelLeave();
-      setDrawer((prev) => prev || 'preview');
+      leave.current = setTimeout(() => setDrawer((prev) => prev || 'preview'), 350); // not when the pointer only passes
     };
     const exit = (event) => {
       if (event.pointerType !== 'mouse') return;
@@ -848,6 +848,7 @@ function Workspace({ lock }) {
   }, []);
   return (
     <>
+      <a className="skip-link" href="#content" onClick={(e) => { e.preventDefault(); (document.querySelector('.page-rail [aria-current]') || document.querySelector('main'))?.focus(); }}>Skip to the pages</a>
       <FinchHeader
         title={{ control: 'SMI Control', analysis: 'SMI Analysis', both: 'SMI Finch' }[role]}
         logoUrl=""

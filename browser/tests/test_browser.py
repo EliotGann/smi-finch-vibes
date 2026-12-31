@@ -317,7 +317,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             def in_queue(script):
                 return js('const doc=document.querySelector("iframe")?.contentDocument;' + script)
 
-            until(lambda: in_queue('return doc?.querySelector("[role=tablist]")?.offsetHeight === 0 && doc.body.innerText.includes("Messages while measuring");'))  # one panel, no tabs
+            until(lambda: in_queue('return doc?.querySelector("[role=tablist]")?.offsetHeight === 0 && doc.body.textContent.includes("Messages while measuring");'))  # one panel, no tabs
             assert in_queue('return ![...doc.querySelectorAll("button")].some(b=>b.textContent==="Close worker environment");')
             js('document.querySelector(".staff-switch").click()')
             firefox('AcceptAlert', {})
@@ -480,7 +480,7 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             until(lambda: js('return document.querySelector(".move-bar .primary")?.disabled === false'))
             tap(5)
             until(lambda: immediate_items and immediate_items[-1]['name']=='move_piezo_xy')
-            until(lambda: contains('finished completed'))
+            until(lambda: contains('Move: done.'))
             until(lambda: js('return document.querySelector(".acquisition input[type=range]").disabled===false;'))
             js('''const s=document.querySelector('.acquisition input[type=range]');
                 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(s,'-2');
@@ -489,27 +489,28 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             js('document.querySelector(".acquisition input[type=range]").dispatchEvent(new KeyboardEvent("keyup",{key:"ArrowRight",bubbles:true}));')
             until(lambda: len(immediate_items)==2)
             assert immediate_items[-1]['args']==['oav_acquire_time',.01]
-            until(lambda: contains('mv oav_acquire_time 0.01: finished completed'))
+            until(lambda: contains('Brightness: done.'))
             queue_before_jogs = queued_items.copy()
             for button, delta in [('↑ Up', 500), ('↓ Down', -500)]:
                 click(button)
                 until(lambda: immediate_items[-1]['args'] == ['sample_piezo_z', delta])
-                until(lambda: contains(f'mvr sample_piezo_z {delta}: finished completed'))
+                until(lambda: contains('Move: done.'))
             assert queued_items == queue_before_jogs
-            js('const s=document.querySelector(".camera-tools select");s.value="huber";s.dispatchEvent(new Event("change",{bubbles:true}));')
+            js('const s=[...document.querySelectorAll(".camera-tools select")].find(s=>[...s.options].some(o=>o.value==="huber"));s.value="huber";s.dispatchEvent(new Event("change",{bubbles:true}));')
             assert js('return document.querySelector(".jog-amount input").value') == '0.5'
             js('''const input=document.querySelector('.jog-amount input');
                   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'0.25');
                   input.dispatchEvent(new Event('input',{bubbles:true}));''')
             click('↑ Up')
             until(lambda: immediate_items[-1]['args'] == ['stage_z', .25])
-            until(lambda: contains('mvr stage_z 0.25: finished completed'))
+            until(lambda: contains('Move: done.'))
             tap(3)
             until(lambda: js('return !!document.querySelector(".move-mark")'))
+            until(lambda: js('return document.querySelector(".move-bar .primary")?.disabled === false'))
             tap(3)
             until(lambda: immediate_items[-1]['name'] == 'move_huber_xy')
             assert immediate_items[-1]['args'][:2] == [1., 2.]
-            until(lambda: contains('move_huber_xy') and js('return !document.querySelector(".axis-pair button").disabled'))
+            until(lambda: contains('Move: done.') and js('return !document.querySelector(".axis-pair button").disabled'))
             # Quick scans around the listed sample, drawn on the picture, go to the queue with a visit to it first.
             where = '''const s=document.querySelector('[aria-label="Where to scan"]');s.value=arguments[0];s.dispatchEvent(new Event("change",{bubbles:true}));'''
             js(where, 'samples')

@@ -333,6 +333,16 @@ class SampleBook:
             found = [self.records.get("sample:" + i) for i in ids]
         return {s["id"]: (s["name"], s["md"].get("proposal")) for s in found if s}
 
+    def whereabouts(self, sample_id):
+        """Holder, version and piezo X and Y of a placed sample on the holder on the stage, else None."""
+        with self.lock:
+            self.load()
+            s, mounted = self.records.get("sample:" + sample_id), self.catalogue["mounted"]
+        pose = (s and (s.get("refined") or s.get("nominal"))) or {}
+        if not s or s.get("holder_id") != mounted or pose.get("frame") != "lab" or not isinstance(pose.get("piezo_x"), (int, float)):
+            return None
+        return dict(holder_id=mounted, updated=s["updated"], at=[pose["piezo_x"], pose["piezo_y"]])
+
     def saved_with(self, ids):
         """Name, coarse stage position and whether the position was only worked out, for each of these samples."""
         with self.lock:
@@ -527,6 +537,7 @@ class SampleBook:
             for axis, value in zip("xyz", spec.xyz):
                 setattr(sample.nominal, "piezo_" + axis, value)
                 setattr(sample, "piezo_" + axis, value)
+            sample.md.pop("to_confirm", None)  # typed by someone who knows it
         return self.change(spec, update)
 
     def active(self, spec, proposal):

@@ -121,6 +121,9 @@ opening a scan opens one.
   position; **Move** then goes through `mv` (the Huber through `mvr` by the distance). The server moves only inside what the scan covered, only
   if the stage is still where that scan was, and not further than a jog. **Scan again from here** puts a move and a scan in the queue. Direct beam
   mode (`swaxsstatus:direct_beam`) greys out SAXS and WAXS as readings. The page stays mounted, so the last scan is in view when it is opened again.
+- **Measured** (`acquire/QueueDone.jsx`, `acquire/lights.py`): the finished scans of the last hundred queue items with how they ended. One that had
+  no beam for half of its time, or a closed photon shutter, says so; Finch knows this only for times it was open. **Repeat** adds the same
+  measurement again at the present position of its sample.
 - **Queue table** (`acquire/QueueTable.jsx`, `QueueControls.edit`): what waits, one row for a scan and the go-to step before it, with up and
   down, Alt+arrows, drag and drop, and Remove. Steps that take no data (shutter, heater, exposure) stay put and rows move only among
   neighbouring scans, so a scan never crosses what it depends on. The server uses `queue/item/move/batch` and `queue/item/remove/batch`,

@@ -25,6 +25,7 @@ def summarize(item):
         "name": item.get("name"),
         "outcome": result.get("exit_status"),
         "message": result.get("msg", "")[:2000],
+        "started": result.get("time_start"),
         "finished": result.get("time_stop"),
         "scan_ids": (result.get("scan_ids") or [])[-1:],
         "run_uids": (result.get("run_uids") or [])[-1:],

@@ -20,6 +20,7 @@ from tornado.httpclient import HTTPClientError
 from . import alignment, overlays, planner
 from .beamline_status import StatusStore, beamline_status, direct_beam, login_records
 from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, check_setpoint, idle_blocker, pose_key
+from .lights import Lights
 from .login import Login
 from .proposals import ProposalAccess
 from .queue_controls import QueueControls
@@ -67,6 +68,7 @@ class Acquisition:
         self.login = Login()
         self.cleanup.callback(self.login.close)
         self.trend = deque(maxlen=1800)
+        self.lights = Lights()
         self.beamline_lock = asyncio.Lock()
         self.beamline = None
         self.beamline_time = -math.inf
@@ -130,6 +132,7 @@ class Acquisition:
             if time.monotonic() - self.beamline_time >= max_age:
                 self.beamline = await asyncio.to_thread(beamline_status, self.store)
                 self.beamline_time = time.monotonic()
+                self.lights.see(self.beamline.get("timestamp") or time.time(), self.beamline.get("ring_current"), (self.beamline.get("shutters") or {}).get("photon"))
                 linkam = self.beamline.get("linkam") or {}
                 self.trend.append((time.time(), linkam.get("temperature"), linkam.get("setpoint")))
             return self.beamline
@@ -223,6 +226,9 @@ class Acquisition:
         for item in (*state["queue"], *state["history"], state.get("running_item")):
             if item and not item.get("sample") and item.get("sample_id") in names:
                 item["sample"] = names[item["sample_id"]]
+        for item in state["history"]:
+            if item.get("data") and "dark" not in item:
+                item["dark"] = self.lights.dark(item.get("started"), item.get("finished"))
 
     async def proposal(self):
         return (await self.beamline_state(max_age=5)).get("proposal")
@@ -497,7 +503,7 @@ class Acquisition:
                 if not both and abs(value - at) > APART_MM:
                     raise Refused(f"“{other}” and “{name}” were saved at different places of the coarse stage (Huber), and this worker moves only the "
                                   "fine stage between samples. Ask staff to update the profile")
-        asks, guessed = [], sum(maybe for *_, maybe in saved)
+        asks, guessed = [], [name for name, _, maybe in saved if maybe]
         lone = [name for name, stage, _ in saved if not stage]
         if lone and first:
             asks.append(f"{', '.join(lone[:3])}{' and others' if len(lone) > 3 else ''} {'has' if len(lone) == 1 else 'have'} no saved position of the coarse stage (Huber), "
@@ -511,7 +517,8 @@ class Acquisition:
             if moved:
                 asks.append("The coarse stage (Huber) has moved since these samples were saved, so the beam will not hit the saved places")
         if guessed:
-            asks.append(f"{guessed} of these positions {'was' if guessed == 1 else 'were'} worked out and nobody has looked at {'it' if guessed == 1 else 'them'} yet")
+            asks.append(f"{'The position' if len(guessed) == 1 else 'The positions'} of {', '.join(guessed[:4])}{f' and {len(guessed) - 4} more' if len(guessed) > 4 else ''} "
+                        f"{'was' if len(guessed) == 1 else 'were'} worked out, and nobody has looked at {'it' if len(guessed) == 1 else 'them'} yet")
         return asks
 
     async def enqueue(self, items):
@@ -580,6 +587,12 @@ class Acquisition:
             raise Refused("Adding to the queue was not enabled at launch")
         await self.enqueue(items)
         runs = plan["runs"]
+        if body.get("start") is True and not status.get("items_in_queue") and self.backend.queue_controls:
+            await self.refuse_direct_beam()
+            now = await self.backend.read("status")
+            if now.get("items_in_queue") == len(items):  # only what was just checked and added
+                await self.backend.queue_controls.run("start", now.get("plan_queue_uid"))
+                return dict(message=f"Started: {runs} {'scan' if runs == 1 else 'scans'}.")
         waiting = "They start by themselves." if status.get("queue_autostart_enabled") else "Now press Start in the queue bar at the top."
         return dict(message=f"Added {runs} {'scan' if runs == 1 else 'scans'}. {waiting}")
 
@@ -636,6 +649,34 @@ class Acquisition:
         waiting = "It starts by itself." if status.get("queue_autostart_enabled") else "Now press Start in the queue bar at the top."
         return dict(message=f"Added {n} quick {'scan' if n == 1 else 'scans'}. {waiting}")
 
+    async def repeat(self, body):
+        """The same measurement again, at the present position of its sample in the list."""
+        items = (await self.backend.get("history/get"))["items"]
+        old = next((i for i in items if i.get("item_uid") == body["uid"]), None)
+        if not old or old.get("name") != "acquire_from_spec":
+            raise Refused("This one cannot be repeated from here. Set it up again")
+        item, cap = {k: old[k] for k in ("item_type", "name", "args", "kwargs") if k in old}, self.options.get("bookmark_goto_max_um")
+        spec = item["args"][0]
+        sample, added = (spec.get("md") or {}).get("sample_id"), [item]
+        if sample:
+            found = await asyncio.to_thread(self.samples().whereabouts, sample)
+            if not found:
+                raise Refused("The sample is no longer in the list, not on the stage, or has no position")
+            proposals, _ = await self.check_proposals([sample])
+            asks = await self.doubts([sample])
+            if asks and body.get("confirmed") is not True:
+                return dict(ask=asks)
+            for axis in spec.get("axes") or []:
+                if axis.get("type") == "energy_path":
+                    axis["center"] = found["at"]
+            own = proposals.get(sample)
+            added.insert(0, dict(item_type="plan", name="load_sample", args=[found["holder_id"], sample, found["updated"], cap, *([own] if own else [])]))
+        status = await self.backend.read("status")
+        if (status.get("plan_queue_mode") or {}).get("ignore_failures") is not False:
+            raise Refused("The queue must stop when a scan fails. Ask staff to change its mode")
+        await self.enqueue(added)
+        return dict(message=f"{spec.get('name') or 'The measurement'} is in the queue again." + ("" if sample else " It measures where the stage is then."))
+
     async def move_stage(self, targets, name):
         """Both stages together to these positions, {axis: value} as the motors show them."""
         if not targets:
@@ -682,6 +723,8 @@ class Acquisition:
             return await alignment.scan(self, body)
         if resource == "alignment-move":
             return await alignment.move(self, body)
+        if resource == "queue-repeat":
+            return await self.repeat(body)
         if resource == "go-back":
             return await self.go_back(body)
         if resource == "fill-bar":

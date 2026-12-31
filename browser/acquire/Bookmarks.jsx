@@ -24,7 +24,8 @@ export function HolderOptions({ holders, proposal }) {
 
 // Only one holder can be on the stage, so choosing one here is a statement about the real one.
 export async function putOnStage(bookmarks, holder) {
-  if (!window.confirm(`Is ${holder.name} on the stage now? Finch records it as the bar or holder being measured. Nothing moves.`)) return;
+  const left = bookmarks.queued ? `\n\n${bookmarks.queued} ${bookmarks.queued === 1 ? 'sample' : 'samples'} of the present one still wait in the queue. The queue stops at the first of them, because it is no longer on the stage. Remove them first, or let them finish.` : '';
+  if (!window.confirm(`Is ${holder.name} on the stage now? Finch records it as the bar or holder being measured. Nothing moves.${left}`)) return;
   await bookmarks.edit({ op: 'mount', holder_id: holder.id, previous: bookmarks.mounted });
 }
 
@@ -85,7 +86,7 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
       </select></label>
     <div className="actions">
       <button onClick={manage}>Samples and holders…</button>
-      {marked.length > 0 && <button onClick={() => setMarked([])}>Clear {marked.length} checked</button>}
+      <button disabled={!marked.length} onClick={() => setMarked([])}>Clear {marked.length || ''} checked</button>
       {marked.length === 2 && <button disabled={!enabled} onClick={() => swapPositions(marked.map((m) => samples.find((s) => s.id === m.id)).filter(Boolean), act, bookmarks.edit)}>Swap positions…</button>}
     </div>
     {bookmarks.error && <small role="alert">{bookmarks.error}</small>}
@@ -110,6 +111,8 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
     {selected && <section className="bookmark-detail" aria-label="Chosen sample">
       <h3>{selected.name}</h3>
       <small>{selected.holder || 'On no holder'}{selected.md.notes && ` · ${selected.md.notes}`}</small>
+      {hasPosition(selected) && <small title="A saved position is both stages, X, Y and Z">Fine {['x', 'y', 'z'].map((a) => Number(poseOf(selected)[`piezo_${a}`]).toFixed(0)).join(', ')} µm · {Number.isFinite(poseOf(selected).stage_x)
+        ? `coarse ${['x', 'y', 'z'].map((a) => Number(poseOf(selected)[`stage_${a}`]).toFixed(3)).join(', ')} mm` : 'coarse stage not saved: place it again'}</small>}
       {selected.md.to_confirm && <small className="other-proposal">The position is worked out, not seen. Move there and look, then
         <button disabled={!enabled} onClick={() => act(() => bookmarks.edit({ op: 'confirm', samples: [version(selected)] }), 'Position confirmed.')}>It is right</button></small>}
       {elsewhere(selected, proposal) && <small className="other-proposal">Belongs to {selected.md.proposal}, not the active proposal</small>}

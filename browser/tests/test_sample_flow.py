@@ -167,18 +167,21 @@ def test_import_assign_and_place(monkeypatch, tmp_path, firefox):  # noqa: F811
             choose("Bar or holder on the stage", "Bar 1")
             until(lambda: alert("Is Bar 1 on the stage now?"))
             firefox("AcceptAlert", {})
-            until(lambda: shows("Shift+click Film 1") and shows("0 of 3 placed"))
+            until(lambda: shows("Shift+click places Film 1"))
             click(*WHERE["Film 1"])
-            until(lambda: shows("Shift+click Film 2"))
+            until(lambda: shows("Shift+click places Film 2"))
+            press("Add or place samples")
+            until(lambda: shows("Click Film 2"))
             press("Skip ▶")
-            until(lambda: shows("Shift+click Film 3"))
+            until(lambda: shows("Click Film 3"))
             press("◀ Back")
-            until(lambda: shows("Shift+click Film 2"))
+            until(lambda: shows("Click Film 2"))
+            press("Move to a spot")
             click(*WHERE["Film 2"])
-            until(lambda: shows("Shift+click Film 3") and shows("2 of 3 placed"))
+            until(lambda: shows("Shift+click places Film 3"))
             shot("camera-placing")
             click(*WHERE["Film 3"])
-            until(lambda: shows("Shift+click adds a sample to Bar 1") and len(marks()) == 3)
+            until(lambda: shows("Shift+click saves a sample there") and len(marks()) == 3)
             for name, where in WHERE.items():
                 assert marks()[name] == pytest.approx(where, abs=1.5)
             assert record("Film 1")["nominal"]["piezo_x"] == pytest.approx(1200 + 180, abs=1.5)
@@ -214,7 +217,7 @@ def test_import_assign_and_place(monkeypatch, tmp_path, firefox):  # noqa: F811
             until(lambda: js("return !!document.querySelector('.microscope .move-mark')"))
             assert len(beamline.service.bookmarks.catalogue["samples"]) == count
             assert js("return document.documentElement.scrollWidth <= innerWidth + 1")
-            assert js("""return ['.microscope .zoom-view', '.placing-bar'].every(q =>
+            assert js("""return ['.microscope .zoom-view', '.move-bar'].every(q =>
                 document.querySelector(q).getBoundingClientRect().bottom <= innerHeight)""")
         except BaseException:
             print(js("return document.body.innerText")[:3000])

@@ -14,7 +14,7 @@ export default function PlacingBar({ placing, holder, direct }) {
       <NextSample fill={placing.fill} />
       <FillBar fill={placing.fill} edit={placing.edit} holder={holder} beside />
       {!placing.fill?.ready && <span>{list.length - left} of {list.length} placed</span>}
-      <button onClick={stop}>Stop</button>
+      <button onClick={stop} title="Clicks then add new samples instead of placing the listed ones">New one instead</button>
     </> : <>
       <span>{holder ? <>{click} adds a sample to <b>{holder}</b>.</> : `${click} adds a sample.`}</span>
       {left > 0 && <button onClick={resume}>Place {left === skipped ? `the ${left} skipped` : `${left} waiting`}</button>}

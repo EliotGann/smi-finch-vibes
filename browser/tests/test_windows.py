@@ -298,7 +298,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
             press("Show the top-down camera large")
             until(lambda: shows("Look only"))
             until(lambda: js("return document.querySelectorAll('.camera-main > div .beam-path, .camera-main > div .beam-mark rect').length === 2"))
-            assert shows("Camera now 0.05 s") and not shows("Camera now 0.02 s")
+            assert shows("now 0.05 s") and not shows("now 0.02 s")
             fill("Top-down camera brightness (s)", "0.1")
             press("Set")
             until(lambda: beamline.sent and beamline.sent[-1]["args"] == ["oav2_acquire_time", 0.1])
@@ -486,7 +486,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
 
             # Users see the queue without the staff tools, and can stop a scan.
             press("Queue")
-            until(lambda: in_queue("return doc.body?.innerText.includes('Messages while measuring')"))
+            until(lambda: in_queue("return doc.body?.textContent.includes('Messages while measuring')"))
             assert not in_queue("return doc.body.innerText.includes('Close worker environment')")
             beamline.running = True
             until(lambda: js("return [...document.querySelectorAll('.queue-bar button')].some(b => b.textContent === 'Stop now…' && !b.disabled)"))
@@ -495,7 +495,7 @@ def test_control_and_analysis_windows(monkeypatch, tmp_path, firefox):  # noqa: 
 
             # A finished scan opens in Analysis, in a second window that needs no password.
             until(lambda: in_queue("return doc.querySelectorAll('aside li').length > 1"))
-            in_queue("[...doc.querySelectorAll('aside li')].filter(b => b.textContent.includes('count')).pop().click()")
+            in_queue("[...doc.querySelectorAll('aside li')].filter(b => b.textContent.includes('Image')).pop().click()")
             opener = "[...doc.querySelectorAll('button')].find(b => b.textContent === 'Open in Analysis')"
             until(lambda: in_queue(f"return !!{opener}"))
             shot("history")

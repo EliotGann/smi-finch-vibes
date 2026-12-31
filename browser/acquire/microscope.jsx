@@ -84,9 +84,9 @@ export function Microscope({ bookmarks, state, scope: status, framePose, scopeEr
       <div className="microscope-strip">
         <ImageTool tool={tool} setTool={(t) => { cancelMove(); setTool(t); }} picking={scan.where === 'spot'} />
       </div>
-      {state?.bookmarks_enabled && <PlacingBar placing={placing} holder={onStage?.name} direct={tool === 'add'} />}
-      <MoveBar point={tool === 'move' ? point : null} vertical="Y" ready={Boolean(confirmMove)} move={confirmMove} cancel={cancelMove} problem={tool === 'move' && point?.move_note}
-        hint={{ move: 'Click a spot in the picture to bring it into the beam.', add: 'Click a sample in the picture to save its position.', scan: 'Click the centre of the scan.' }[tool]} />
+      {tool === 'add' && state?.bookmarks_enabled && <PlacingBar placing={placing} holder={onStage?.name} direct />}
+      {tool !== 'add' && <MoveBar point={tool === 'move' ? point : null} vertical="Y" ready={Boolean(confirmMove)} move={confirmMove} cancel={cancelMove} problem={tool === 'move' && point?.move_note}
+        hint={tool === 'scan' ? 'Click the centre of the scan.' : `Click a spot in the picture to bring it into the beam. Shift+click ${placing.target ? `places ${placing.target.name}` : 'saves a sample there'}.`} />}
       <div className="microscope-layout">
         <div>
           {url ? (

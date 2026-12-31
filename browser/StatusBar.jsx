@@ -87,7 +87,7 @@ export default function StatusBar({ navigate, staff }) {
   const activity = !queue?.connected ? 'unknown' : queue.worker_open === false ? 'off'
     : queue.re === 'paused' ? 'paused' : running ? 'running' : 'idle';
   const activityText = { unknown: 'No connection', off: 'Worker closed', paused: 'Paused',
-    running: s.scan?.sample_name || itemText(queue?.running_item) || 'Running', idle: 'Idle' }[activity];
+    running: 'Running', idle: 'Idle' }[activity];
   const since = s.scan?.since && (Date.now() - new Date(s.scan.since)) / 60000;
   const items = [
     ['ring', 'Ring and beam', <><Ring on={beam} />{beam || s.ring_current == null ? show(s.ring_current, 3, ' mA') : <b className="no-beam">No beam</b>}</>,

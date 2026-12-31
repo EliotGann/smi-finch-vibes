@@ -7,6 +7,7 @@ import { qServerQueryRoots, useQueueGetStatusQuery, useQueueOpenEnvironmentMutat
 import './queue-layout.css';
 import { request } from './ui';
 import { Capabilities, QueuePanel, request as acquire, usePoll } from './acquire/app';
+import QueueDone from './acquire/QueueDone';
 import QueueTable from './acquire/QueueTable';
 
 const client = {};
@@ -169,8 +170,9 @@ function Controls() {
         'On plan failure': snapshot.ignore_failures == null ? null : snapshot.ignore_failures ? 'Continue' : 'Stop',
       }).map(([label, value]) => <React.Fragment key={label}><dt>{label}</dt><dd>{value ?? '—'}</dd></React.Fragment>)}
     </dl>}
-    {snapshot.running_item && snapshot.progress?.line && <p className="worker-line">Last message while measuring: <code>{snapshot.progress.line}</code></p>}
+    {staff && snapshot.running_item && snapshot.progress?.line && <p className="worker-line">Last message while measuring: <code>{snapshot.progress.line}</code></p>}
     {snapshot.errors.queue ? <p>Pending queue unavailable: {snapshot.errors.queue}</p> : <QueueTable state={{ ...snapshot, staff }} request={acquire} />}
+    <QueueDone state={snapshot} request={acquire} view={window.parent === window ? null : (uid) => window.parent.postMessage({ type: 'finch:open-run', uid }, window.location.origin)} />
   </> : <p>{unavailable}</p>;
   return <>
     <header className="queue-toolbar">
@@ -212,7 +214,7 @@ function Controls() {
       runEngine: <div className="engine-console">
         {staff && <div className="queue-details">{snapshot?.connected ? <QueuePanel state={snapshot} staff={staff} /> : <p>{unavailable}</p>}</div>}
         <div className="queue-details">{queueDetails}</div>
-        <h2>Messages while measuring</h2><ConsoleTail />
+        {staff ? <><h2>Messages while measuring</h2><ConsoleTail /></> : <details><summary>Messages while measuring</summary><ConsoleTail /></details>}
       </div>,
       settingsFooter: <div className="queue-details"><Capabilities caps={snapshot?.capabilities} /></div>,
     }} />

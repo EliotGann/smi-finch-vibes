@@ -17,7 +17,7 @@ export default function Lighting({ camera, readback, blocker, send }) {
     e.preventDefault();
     if (!problem && Number(text) >= LOW && Number(text) <= HIGH) send(Number(text));
   }}>
-    <label title="How long the camera picture is exposed: longer is brighter. It does not change the SAXS and WAXS images.">Camera brightness
+    <label title="How long the camera picture is exposed: longer is brighter. It does not change the SAXS and WAXS images.">Brightness
       <input type="range" min={Math.log10(LOW)} max={Math.log10(HIGH)} step="0.001" disabled={Boolean(problem)}
         aria-label={`${camera} camera brightness`} value={Math.log10(clamp(requested || LOW))}
         aria-valuetext={`${requested ?? 'unknown'} seconds`}
@@ -31,6 +31,6 @@ export default function Lighting({ camera, readback, blocker, send }) {
     <input type="number" min={LOW} max={HIGH} step="any" value={text} placeholder="s" title="Exposure time of the camera picture, in seconds"
       aria-label={`${camera} camera brightness (s)`} onChange={e => setText(e.target.value)} />
     <button disabled={Boolean(problem) || !(Number(text) >= LOW && Number(text) <= HIGH)}>Set</button>
-    <small>Camera now {readback ?? '—'} s{problem && ` · ${problem}`}</small>
+    <small title={problem || undefined}>now {readback ?? '—'} s</small>
   </form>;
 }

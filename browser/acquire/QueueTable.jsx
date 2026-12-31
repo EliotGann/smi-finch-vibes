@@ -77,12 +77,12 @@ export default function QueueTable({ state, request }) {
         onKeyDown={(e) => { if (e.altKey && editable && row.data && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); move(row, row.index + (e.key === 'ArrowUp' ? -1 : 1)); } }}>
         <td className="grip" aria-hidden="true">{row.data ? '⠿' : ''}</td>
         <td>{row.sample || '—'}</td>
-        <td>{row.what}{row.go && row.data && <small>Goes to it first</small>}</td>
+        <td>{row.what}</td>
         <td>{row.seconds > 0 ? duration(row.seconds) : ''}</td>
         <td>{row.data && <>
           <button aria-label={`Move ${row.sample || row.what} up`} disabled={!editable || !same(row, rows[row.index - 1])} onClick={() => move(row, row.index - 1)}>↑</button>
           <button aria-label={`Move ${row.sample || row.what} down`} disabled={!editable || !same(row, rows[row.index + 1])} onClick={() => move(row, row.index + 1)}>↓</button></>}</td>
-        <td><button className="risky" aria-label={`Remove ${row.sample || row.what}`} title="Take it out of the queue" disabled={!editable} onClick={() => remove(row)}>Remove</button></td>
+        <td><button className="quiet" aria-label={`Remove ${row.sample || row.what}`} title="Take it out of the queue" disabled={!editable} onClick={() => remove(row)}>Remove</button></td>
       </tr>)}</tbody>
     </table>
     <small>Drag a row, or use the arrows or Alt+↑ and Alt+↓ on a row. Steps that take no images stay where they are.</small>

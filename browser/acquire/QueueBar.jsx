@@ -49,7 +49,8 @@ export default function QueueBar({ state, status, navigate }) {
   const stray = status?.shutters?.fast === 'open' && !held && !running && !status.scan;
   const between = !running && ['executing_queue', 'starting_queue'].includes(state.manager);
   const active = running || between, waits = !active && state.count > 0, last = state.history?.find((i) => i.data);
-  const beamOn = status?.shutters?.photon === 'open' && ' The photon shutter is open.';
+  const beamOn = status?.shutters?.photon === 'open' && 'The photon shutter is open.';
+  const noBeam = status && !(status.ring_current > 1) && 'There is no beam in the ring.';
   // Four places that never move: a press must not land on another button because the text or the scan changed.
   return <div className={`queue-bar ${paused ? 'paused' : active ? 'running' : waits ? 'waiting' : ''}`} role="group" aria-label="Queue">
     <div className="queue-buttons">
@@ -65,13 +66,16 @@ export default function QueueBar({ state, status, navigate }) {
       <button onClick={() => navigate('QueueServer')}>Show the queue</button>
       {!active && !waits && last?.run_uids?.[0] && last.outcome === 'completed' && <button className="primary" title="Shows the last scan in the Analysis window" onClick={() => openRun(last.run_uids[0])}>View scan</button>}
     </div>
-    {!state.connected ? <span>No connection to the queue.</span> : state.worker_open === false ? <span>The queue cannot run now. Ask beamline staff to open the worker.</span>
-      : active ? <>
-        <strong>{paused ? 'Paused' : 'Running'}</strong> <span className="queue-now" title={name}>{name || 'going to the next step'}</span>
-        <span>{[running?.points > 1 && (done != null ? `image ${done} of ${running.points}` : `${running.points} images`), running?.seconds > 0 && `at least ${duration(running.seconds)}`, more && `then ${more}`].filter(Boolean).join(' · ')}</span>
-        {paused ? beamOn && <strong>{beamOn}</strong> : state.pause_pending ? <em>Pausing after this image…</em> : state.stop_pending && <em>The queue stops after this.</em>}
-      </> : waits ? <><strong>{state.autostart ? 'Starting' : 'Not running'}</strong> <span className="queue-now">{more}{waiting[0] && ` · next ${itemText(waiting[0])}`}</span>{beamOn && <strong>{beamOn}</strong>}</>
-        : <span>Nothing is running or waiting.{beamOn}{last && ` Last: ${itemText(last)}, ${last.outcome === 'completed' ? 'done' : `ended with “${last.outcome}”`}${last.finished ? ` at ${new Date(last.finished * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}${last.scan_ids?.length ? `, scan ${last.scan_ids[0]}` : ''}.`}</span>}
+    <div className="queue-text">
+      <div>{!state.connected ? <span>No connection to the queue.</span> : state.worker_open === false ? <span>The queue cannot run now. Ask beamline staff to open the worker.</span>
+        : active ? <><strong>{paused ? 'Paused' : 'Running'}</strong> <span className="queue-now" title={name}>{name || 'going to the next step'}</span></>
+          : waits ? <><strong>{state.autostart ? 'Starting' : 'Not running'}</strong> <span className="queue-now">{more}{waiting[0] && ` · next ${itemText(waiting[0])}`}</span></>
+            : <span>Nothing is running or waiting.{last && ` Last: ${itemText(last)}, ${last.outcome === 'completed' ? 'done' : `ended with “${last.outcome}”`}${last.finished ? ` at ${new Date(last.finished * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}${last.scan_ids?.length ? `, scan ${last.scan_ids[0]}` : ''}.`}</span>}</div>
+      <div className="second">{(notice || dark || noBeam) ? <span role="alert">{notice || dark || noBeam}{(dark || noBeam) && !notice && <HelpLink id="no-beam" title="What to do when there is no beam" />}{active && more && !notice && ` then ${more}`}</span>
+        : active ? <span>{[running?.points > 1 && (done != null ? `image ${done} of ${running.points}` : `${running.points} images`), running?.seconds > 0 && `at least ${duration(running.seconds)}`,
+          more && `then ${more}`, state.pause_pending ? 'pausing after this image…' : state.stop_pending ? 'the queue stops after this' : paused && beamOn].filter(Boolean).join(' · ')}</span>
+          : <span>{beamOn}</span>}</div>
+    </div>
     {asking && waits && <div className="shutter-question" role="alertdialog" aria-label="The photon shutter is closed">
       <strong>The photon shutter is closed, and this queue does not open it.</strong>
       <span>{more}, first {itemText(waiting[0])}. New data goes to {status?.proposal || 'an unknown proposal'}.</span>
@@ -80,6 +84,5 @@ export default function QueueBar({ state, status, navigate }) {
       <button disabled={!can('start')} onClick={() => send('start')}>Start without beam</button>
       <button onClick={() => setAsking(false)}>Do not start</button>
     </div>}
-    {(notice || dark) && <span role="alert">{notice || dark}{!notice && <HelpLink id="no-beam" title="What to do when there is no beam" />}</span>}
   </div>;
 }
