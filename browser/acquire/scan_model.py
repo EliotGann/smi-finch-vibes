@@ -133,7 +133,7 @@ class Axis:
         if self.type == "spatial":
             out.update({k: list(p[k]) for k in "xy" if p[k]})
         elif self.type == "time":
-            out.update(n_frames=int(p["n_frames"]), period=p["period"])
+            out.update(n_frames=int(p["n_frames"]), period=p["period"], **({"every": p["every"]} if p.get("every") else {}))
         else:
             out["values"] = self.points
         for key in ("name", "device", "prompt", "settle", "soak", "first_soak", "equilibration", "snake", "heater"):

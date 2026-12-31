@@ -54,7 +54,8 @@ def words(item):
         waits, visits = 0, 1  # what the plan waits after each move, from the outermost axis inwards
         for axis, (_, n) in zip(spec.get("axes") or [], found):
             visits *= n
-            waits += visits * float(axis.get("settle") or axis.get("soak") or axis.get("period") or 0)
+            wait = axis.get("settle") or axis.get("soak") or axis.get("period") or max(0, (axis.get("every") or 0) - float(spec.get("exposure_s") or 0))
+            waits += visits * float(wait)
         text = ", ".join(w for w, _ in found if w) + (", each image at a new spot" if spec.get("spots") else "")
         return dict(sample=spec.get("name"), sample_id=(spec.get("md") or {}).get("sample_id"), data=True, points=points,
                     what=f"{detectors(spec.get('detectors') or [])} · {text or 'one image'}", seconds=points * float(spec.get("exposure_s") or 0) + waits, **({"again": True} if spec.get("scan_name") == "energy_scan_back" else {}))

@@ -36,7 +36,9 @@ export function FillBar({ fill, edit, holder, beside }) {
   }
   const confirmAll = () => window.confirm(`Confirm ${flagged.length} positions? Do this only after you looked at them on the camera.`)
     && fill.run(() => edit({ op: 'confirm', samples: flagged.map(version) }));
-  if (beside ? !ready : !ready && !flagged.length && !notice) return null;
+  // Beside the picture it keeps its place, so that a click meant for its neighbour does not open it.
+  if (beside && !ready) return <section className="fill-bar beside"><button disabled title="Place two samples first">Place the others by spacing…</button></section>;
+  if (!ready && !flagged.length && !notice) return null;
   const waiting = fill.list.length - fill.list.filter(hasPosition).length;
   return <section className={`fill-bar ${beside ? 'beside' : ''}`} aria-label="Fill the bar">
     {ready && <>

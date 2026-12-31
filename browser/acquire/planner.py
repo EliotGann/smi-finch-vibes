@@ -312,7 +312,7 @@ def axes_of(m, energies, arc, center, shift=(0, 0), exposure=None):
     elif center is not None and not m.spots:  # beside the saved position, where going to the sample does not lead
         found.append((Grid2D([shift[0]], [shift[1]], center), ''))
     if m.series:
-        found.append((Axis('time', dict(n_frames=m.series.count, period=max(0, m.series.every - (exposure or m.exposure)))),
+        found.append((Axis('time', dict(n_frames=m.series.count, period=0, every=m.series.every)),
                       f'{m.series.count} times' + (f', one every {m.series.every:g} s' if m.series.every else '')))
     return [a for a, _ in found], [w for _, w in found if w]
 
@@ -368,7 +368,7 @@ def example_name(spec, energy):
     if 'spatial' in first:
         shown += [f'{k}{first["spatial"][k][0] - first["spatial"]["center"][i]:.0f}' for i, k in enumerate('xy') if first['spatial'].get(k)]
     if 'time' in first:
-        shown.append('n00000')
+        shown.append('n00000_t0.0s')
     return '_'.join([spec['name'], *shown])
 
 

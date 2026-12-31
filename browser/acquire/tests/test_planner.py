@@ -154,7 +154,7 @@ def test_a_rotation_series_with_references_and_background():
 def test_maps_and_series_in_time():
     _, scans = films(2, pattern=dict(width=200, height=100, nx=3, ny=2), series=dict(count=10, every=5))
     grid, time = scans[1]['axes']
-    assert (grid['x'], grid['y'], grid['center']) == ([900, 1000, 1100], [-43, 57], [1000, 7]) and time == dict(type='time', n_frames=10, period=4)
+    assert (grid['x'], grid['y'], grid['center']) == ([900, 1000, 1100], [-43, 57], [1000, 7]) and time == dict(type='time', n_frames=10, period=0, every=5)
 
 
 def test_energies_inside_other_changes_run_back_every_other_time():
