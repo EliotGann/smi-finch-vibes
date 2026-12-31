@@ -16,7 +16,7 @@
         "position",
         "where is my sample"
       ],
-      "intro": "Tell Finch once where each sample is. After that it goes back to any sample by its name. The pictures come from a practice beamline.",
+      "intro": "Tell Finch once where each sample is. After that it goes back to any sample by its name. The line Next: beside the title of a page says what usually comes next and leads there. Hide takes it away. The pictures come from a practice beamline.",
       "steps": [
         {
           "text": "Open Camera and press Add or place samples. A line under the button says what a click will do.",

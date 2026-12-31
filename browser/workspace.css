@@ -1347,3 +1347,7 @@ html { scrollbar-gutter: stable; }
 .name-builder li > span { flex: 1 1 8rem; }
 .name-builder li input { width: 6rem; }
 .name-builder b { overflow-wrap: anywhere; }
+.show-next { display: block; margin: .2rem 0; font-size: .85rem; }
+.page-title { display: flex; flex-wrap: wrap; gap: 0 1.5rem; align-items: center; }
+.page-title .next-step { margin: 0; padding: .1rem .7rem; font-size: .92rem; }
+.page-title .next-step button { padding-top: .2rem; padding-bottom: .2rem; }

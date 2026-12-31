@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import Alignment from './Alignment';
 import { CheckPositions } from './BarTools';
 import Go from './Go';
+import Next from './Next';
 import Problems from './Problems';
 import Bookmarks, { recallBlocker, HolderOptions, putOnStage } from './Bookmarks';
 import { useBookmarks } from './useBookmarks';
@@ -641,6 +642,8 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
   const bookmarks = { ...catalog, selected, select, marked, setMarked, queued, fates: fatesOf(state) };
   const fill = useFillBar({ request, samples: catalog.samples, mounted: catalog.mounted, enabled: state?.bookmarks_enabled, accept: catalog.accept, notify: setReceipt });
   const placing = { ...usePlacing(bookmarks), fill, edit: bookmarks.edit };
+  const measure = (chosen) => { bookmarks.setMarked(chosen); setMeasuring((n) => n + 1); navigate('Experiment'); };
+  const camera = (what) => { if (what === 'place') placing.resume(); setWish({ what }); navigate('Camera'); };
   return (
     <>
       {bookmarkSlot && createPortal(<SidePanel id="bookmark-panel" label="bookmarks" title="sample list" summary={<span>{selected?.name || 'On the stage'}</span>}>
@@ -649,7 +652,10 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
           camera={() => navigate('Camera')} notify={setReceipt} /></div>
       </SidePanel>, bookmarkSlot)}
       <main>
-        <h2>{{ Camera: 'Cameras and sample position', Samples: 'Samples and holders', Environment: 'Chamber and heating', QueueServer: 'Queue', 'Control help': 'Help' }[page] || page}{HELP_FOR[page] && <HelpLink {...HELP_FOR[page]} />}</h2>
+        <div className="page-title">
+          <h2>{{ Camera: 'Cameras and sample position', Samples: 'Samples and holders', Environment: 'Chamber and heating', QueueServer: 'Queue', 'Control help': 'Help' }[page] || page}{HELP_FOR[page] && <HelpLink {...HELP_FOR[page]} />}</h2>
+          {state?.bookmarks_enabled && ['Camera', 'Alignment', 'Environment', 'Experiment', 'QueueServer'].includes(page) && <Next {...{ page, state, bookmarks, usePoll, navigate, measure }} camera={camera} />}
+        </div>
         <Go item={state?.running_item} request={request} />
         {receipt && <p role="status">{receipt}</p>}
         {page === 'Camera' && state?.command?.plan === 'load_sample' && state.command.outcome !== 'completed' && !['sending', 'accepted'].includes(state.command.state) && <p role="status">
