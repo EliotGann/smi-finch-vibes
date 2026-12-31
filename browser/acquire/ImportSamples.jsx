@@ -32,27 +32,34 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
   const [source, setSource] = useState(null), [table, setTable] = useState(null), [roles, setRoles] = useState({}), [likely, setLikely] = useState({});
   const [check, setCheck] = useState(null), [problem, setProblem] = useState(''), [busy, setBusy] = useState(false);
   const [skip, setSkip] = useState([]), [bar, setBar] = useState(''), [there, setThere] = useState(false);
-  const spec = table && { op: 'import', headers: table.headers, rows: table.rows, roles, skip, holder: bar };
+  const [answer, setAnswer] = useState({}), [fresh, setFresh] = useState({}), [same, setSame] = useState('update');
+  const toBars = (clashes = []) => Object.fromEntries(clashes.map((c) => [c.name, answer[c.name] === 'add' ? 'add' : answer[c.name] === 'new' ? (fresh[c.name] ?? `${c.name} (2)`).trim() : '']));
+  const spec = table && { op: 'import', headers: table.headers, rows: table.rows, roles, skip, holder: bar, units: table.units, names: same, bars: toBars(check?.clashes) };
   const roleOf = (map, i) => Object.keys(map).find((role) => map[role] === i);
   const kept = table ? table.headers.filter((h, i) => roleOf(roles, i) === undefined) : [];
+  const unanswered = (check?.clashes || []).filter((c) => !answer[c.name]);
   const waiting = Object.keys(likely).length, homeless = !table || roles.holder === undefined || table.rows.some((r) => r[roles.name] != null && r[roles.holder] == null);
   const without = (map, i, role) => Object.fromEntries(Object.entries(map).filter(([r, n]) => n !== i && r !== role));
   function give(i, role) {
     setLikely(without(likely, i, role));
     setRoles({ ...without(roles, i, role), ...(role ? { [role]: i } : {}) });
   }
-  async function load(body) {
+  async function load(body, name = '') {
     setBusy(true);
     setProblem('');
     setTable(null);
     setCheck(null);
     setSkip([]);
+    setAnswer({});
+    setFresh({});
+    setSame('update');
     try {
       const found = await (await request('sample-sheet', undefined, 'POST', body)).json();
       setSource(body);
       setTable(found);
       setRoles(found.roles);
       setLikely(found.likely);
+      setBar(found.rows.length <= 20 ? name : ''); // a short list is one bar; a long one is spread over bars afterwards
     } catch (err) {
       setProblem(err.message);
     } finally {
@@ -66,7 +73,7 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
     setProblem('');
     edit({ ...spec, dry_run: true }).then((reply) => current && setCheck(reply), (err) => current && setProblem(err.message));
     return () => { current = false; };
-  }, [table, roles, waiting, proposal, skip, bar]);
+  }, [table, roles, waiting, proposal, skip, bar, same, JSON.stringify([answer, fresh])]);
   async function save() {
     setBusy(true);
     setProblem('');
@@ -89,8 +96,7 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
         onChange={async (e) => {
           const [file] = e.target.files;
           if (file) {
-            setBar(file.name.replace(/\.[^.]*$/, ''));
-            read(file).then((data) => load({ data }), (err) => setProblem(err.message));
+            read(file).then((data) => load({ data }, file.name.replace(/\.[^.]*$/, '')), (err) => setProblem(err.message));
           }
         }} /></label>
       <label>or paste cells copied from a spreadsheet <textarea aria-label="Paste cells" rows={1} disabled={busy} value=""
@@ -121,7 +127,7 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
         <label>{roles.holder === undefined ? 'These samples are on the bar or holder' : 'Samples without a holder in the list go on'} <input list="import-holders" value={bar} maxLength={128} placeholder="Such as: Bar 1" onChange={(e) => setBar(e.target.value)} /></label>
         <datalist id="import-holders">{holders.map((h) => <option key={h.id} value={h.name} />)}</datalist>
         {bar.trim() && holders.find((h) => h.id === mounted)?.name !== bar.trim() && <label className="check"><input type="checkbox" checked={there} onChange={(e) => setThere(e.target.checked)} /> It is on the stage now</label>}
-        {!bar.trim() && roles.holder === undefined && <small role="alert">Without a bar or holder they cannot be placed or measured yet.</small>}
+        {!bar.trim() && roles.holder === undefined && <small className="why">No bar named: they are imported without a bar. Afterwards Finch offers to spread them over bars.</small>}
       </div>}
       {check && <div role="status">
         <p><b>{some(check.new, 'new sample')}</b>, {check.changed} to update, {check.same} unchanged, for {Object.entries(check.proposals).map(([p, n]) => `${p || 'no proposal'}${Object.keys(check.proposals).length > 1 ? ` (${n})` : ''}`).join(', ')}.
@@ -129,6 +135,18 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
           {' '}{check.positions > 0 ? `${some(check.positions, 'position')} from the list, to be confirmed on the camera.` : 'Saved positions stay as they are.'}
           {kept.length > 0 && ` Kept with the data only: ${kept.join(', ')}.`}
           {check.positions_kept > 0 && ` ${some(check.positions_kept, 'sample keeps its', 'samples keep their')} own position, because someone saved or confirmed it.`}</p>
+        {check.converted?.length > 0 && <p role="status">Converted: {check.converted.map((c) => `${c.column} from ${c.unit.replace('um', 'µm')} to ${c.role.startsWith('piezo') ? 'µm' : 'mm'} (× ${+c.factor.toPrecision(6)})`).join('; ')}.</p>}
+        {check.clashes?.length > 0 && <ul className="bar-clashes" aria-label="Bars that exist already">{check.clashes.map((c) => <li key={c.name} role="group" aria-label={`Bar ${c.name}`}>
+          <span><b>{c.name}</b> has {some(c.have, 'sample')} already, and the list adds {c.new}.</span>
+          <label className="check"><input type="radio" name={`bar-${c.name}`} checked={answer[c.name] === 'add'} onChange={() => setAnswer({ ...answer, [c.name]: 'add' })} /> Add to it ({c.have + c.new})</label>
+          <label className="check"><input type="radio" name={`bar-${c.name}`} checked={answer[c.name] === 'new'} onChange={() => setAnswer({ ...answer, [c.name]: 'new' })} /> Make a new bar called
+            <input aria-label={`Name of the new bar for ${c.name}`} maxLength={128} value={fresh[c.name] ?? `${c.name} (2)`} onChange={(e) => setFresh({ ...fresh, [c.name]: e.target.value })} onFocus={() => setAnswer({ ...answer, [c.name]: 'new' })} /></label>
+        </li>)}</ul>}
+        {check.matched > 0 && <div className="actions" role="group" aria-label="Names that are in the list already">
+          <span>{some(check.matched, 'name is', 'names are')} in the list already ({check.matched_names.join(', ')}{check.matched > check.matched_names.length ? ' …' : ''}).</span>
+          <label className="check"><input type="radio" name="same-names" checked={same === 'update'} onChange={() => setSame('update')} /> They are the same samples: update them</label>
+          <label className="check"><input type="radio" name="same-names" checked={same === 'new'} onChange={() => setSame('new')} /> Other samples: add them as new, with (2) after the name</label>
+        </div>}
         {check.millimetres && <p role="alert">These positions are all below 100. The fine stage counts in micrometres (µm): are they in millimetres? Then correct the list, or choose the coarse stage.</p>}
         {check.beyond?.length > 0 && <p role="alert">{some(check.beyond.length, 'position is', 'positions are')} outside what the stage can reach and will be left out: {check.beyond.slice(0, 3).join('; ')}{check.beyond.length > 3 && ' …'}.{check.wide && ' Long bars move with the coarse stage, which counts in millimetres (164932 µm is 164.932 mm).'}</p>}
         {Object.keys(check.access).length > 0 && <ul className="proposal-check" aria-label="Proposals in this list">
@@ -141,7 +159,10 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
         {check.kept_holder > 0 && <p>{some(check.kept_holder, 'sample is', 'samples are')} already on another holder and will stay there. Move them on this page if the list is right.</p>}
         {check.rows.length > 0 && <details><summary>What changes</summary><ul>{check.rows.map((r) =>
           <li key={r.name}><b>{r.name}</b> {r.fields.join(', ') || 'joins its holder'}</li>)}</ul></details>}
-        <button disabled={busy || !(check.new + check.changed) || Object.entries(check.access).some(([p, a]) => a.exists === false && !skip.includes(p))} onClick={save}>{busy ? 'Importing…' : `Import ${some(check.new + check.changed, 'sample')}`}</button>
+        <div className="actions">
+          <button disabled={busy || !(check.new + check.changed) || unanswered.length > 0 || Object.entries(check.access).some(([p, a]) => a.exists === false && !skip.includes(p))} onClick={save}>{busy ? 'Importing…' : `Import ${some(check.new + check.changed, 'sample')}`}</button>
+          {unanswered.length > 0 && <small className="why">First say what to do with {unanswered.map((c) => c.name).join(', ')}.</small>}
+        </div>
       </div>}
     </>}
   </section>;

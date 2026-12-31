@@ -349,6 +349,10 @@ second port, separate acquisition interpreter or Tiled sign-in is involved.
   named at login. A proposal that does not exist cannot be imported;
   the others can, with a warning. Importing again matches by name: it updates the details and leaves
   positions and present holders alone. Choose rows and put them on a holder.
+  A bar named in the list that has samples already is asked about, and never merged silently: add to it, or make a new bar with another name
+  (`bars`, `SampleBook.bar_clashes`). A name that is in the list already is either the same sample, which is updated, or another one, added as `name (2)` (`names`).
+  Headings that say their unit, such as `X [mm]` or `Pos X (um)`, choose the stage by the unit and are converted if they count otherwise (`sample_sheet.with_units`,
+  `conversions`); the import says what it converted. A list with more than 20 samples and no bar is not put on one bar named after the file.
   Moving a sample with a saved position to another holder clears that position and keeps it in the sample's history.
 - **Placing samples on the camera image:** choose the **Holder on the stage** in the bookmarks panel. Its samples then
   come up one at a time above the image: Shift+click (or Ctrl+click) saves the spot under the pointer and goes on to

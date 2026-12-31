@@ -1573,6 +1573,8 @@ button.urgent { background: #b3261e; border-color: #b3261e; color: white; animat
 .spread-fits { margin: 0; font-weight: 600; }
 .spread-bars label { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; }
 .spread-preview td:first-child, .spread-preview th:first-child { width: 1%; }
+.bar-clashes { margin: 0; padding: 0; list-style: none; display: grid; gap: .4rem; }
+.bar-clashes li { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; padding: .3rem .5rem; background: #fff8e1; border-left: .3rem solid #e0a100; }
 .spread-preview { max-height: 15rem; }
 .spread-preview td.blank, .loading-sheet tr.blank td { font-style: italic; color: #5b6770; }
 .spread-preview th { white-space: nowrap; font-weight: 400; }
