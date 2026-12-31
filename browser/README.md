@@ -171,9 +171,11 @@ The pictures are made, not drawn: from `browser/help`, with the practice beamlin
 FINCH_DIR=$PWD/.. bash /home/xf12id/agent/ui-deep-clean/practice/run.sh make-pictures.py [GROUP ...] [--shots DIR]
 ```
 
-It writes `pictures/*.webp` (together about 300 kB). Groups are `place`, `measure`, `energy`, `heat`, `align`, `direct`, `nobeam`
-and `results` (`results` reads real scans of your own account from Tiled and crops away every name and proposal; it fails
-without Tiled and then leaves the old pictures). `--shots`
+It writes `pictures/*.webp` (together about 300 kB). Groups are `place`, `align`, `measure` (also the Queue picture), `energy`, `heat`,
+`direct`, `nobeam` and `results`. No picture shows real data: the simulation has an invented proposal, and the one Analysis picture
+shows only the search panel and the page list, with no scan in it. Never add a picture of a real detector image or scan list to
+this public repository.
+`--shots`
 keeps the whole screen of each picture, to choose a different crop. Where a page changed, a step says which button or text it
 did not find; the crops follow the buttons and texts named in the script, not pixels.
 

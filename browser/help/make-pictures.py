@@ -6,8 +6,7 @@
 From browser/help. It starts its own practice station (a simulated beamline, in a headless Firefox; nothing
 leaves this computer), walks through the pages and writes small WebP pictures to pictures/. With names,
 only those pictures are made. --shots DIR also keeps the whole screen of every picture, for choosing a new crop.
-The pictures of Analysis read real scans from Tiled with your own login; they show nothing but detector
-pictures and page furniture, and are skipped when Tiled cannot be reached.
+The one picture of Analysis shows only its search panel: this repository is public, so no picture of real data may be added.
 No real name or proposal may be in a picture: the simulation uses an invented proposal, and a crop that
 could show a user name, proposal or sample name does not belong here.
 """
@@ -200,7 +199,7 @@ def measure(m):
     press("Choose all", missing_ok=True)
     act("wait", 1)
     m.take("measure-1-status", [".control-top"], pad=0, widest=1000)
-    m.take("measure-2-samples", ["fieldset:Samples", "fieldset:Measurement", "fieldset:Photon shutter"], pad=8, marks=["text:Choose all"])
+    m.take("measure-2-samples", ["fieldset:Samples", "fieldset:Measurement"], pad=8, marks=["text:Choose all"])
     press("Check the plan")
     act("wait", 1)
     m.take("measure-3-plan", ["text:6 scans", "text:Add these", "text:Close the photon shutter"], pad=8, marks=["text:Add these"])
@@ -215,6 +214,10 @@ def measure(m):
         if json.loads(act("rect", "text:Nothing is running")):
             break
         act("wait", 5)
+    press("Queue")
+    act("wait", 3)
+    frame = where("iframe")
+    m.take("handover-1-queue", [[frame[0] + 245, frame[1] + 40, frame[2] - 255, 470]], pad=0, widest=880)
 
 
 def energy(m):
@@ -267,6 +270,8 @@ def nobeam(m):
     act("beamdump")
     act("wait", 4)
     press("Experiment")
+    act("wait", 2)
+    choose("One image")
     press("Choose all", missing_ok=True)
     press("Check the plan")
     act("wait", 1)
@@ -287,12 +292,9 @@ def analysis(m):
     act("wait", 2)
     m.take("results-1-scans", [".page-rail", "fieldset"], pad=8)
     # No picture of real data: this repository is public.
-    press("Compare I(q)")
-    act("wait", 2)
-    m.take("results-3-compare", ["text:Select scans in the list", "text:Calculate"], pad=8, widest=800, hide=["text:Not calculated"])
 
 
-GROUPS = [("place", place, ("place",)), ("align", align, ("align",)), ("measure", measure, ("measure", "stop")),
+GROUPS = [("place", place, ("place",)), ("align", align, ("align",)), ("measure", measure, ("measure", "stop", "handover")),
           ("energy", energy, ("energy",)), ("heat", heat, ("heat",)), ("direct", direct, ("direct",)),
           ("nobeam", nobeam, ("nobeam",)), ("results", analysis, ("results",))]
 
