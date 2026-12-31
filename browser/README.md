@@ -257,11 +257,19 @@ exist and to staff always (with a note that the exchanger is not set up). What t
   state in the notes `truth`): the bar of the place in `exchanger_slot` is mounted, a slot 0 unmounts a bar that the exchanger returned but leaves one that
   somebody put there by hand since, an unknown slot decides nothing. When a click was overruled, `told` holds both statements for 30 minutes. Everything
   else (Samples, Next, the plan, the status) reads `mounted` and so agrees; `on_stage` in `beamline-status.exchange` and `StageNote` say it where it matters.
-- **Safe to run** (`exchanger.safe_sentence`, `level` ok / info / bad) is green only with a known bar, an empty known gripper, `exchanger_safe`, a pumped
-  chamber and no open homing question. After a fault the banner reports what happened, where the bar is, vacuum/detectors/shutter, and the queue
-  (`fault_report`). A cut-off load is kept in the notes (`interrupted`); `go_on` puts `exchange_holder` in front of the waiting scans (never when they
-  are on another bar), starts the queue, and the page offers it after the recovery. `Stop now` that cut a film is offered back in front by `QueueBar`
-  (`queue-repeat` with `front`). The queue's Pause and Stop are refused while the arm moves, and Start while the exchanger holds the stages.
+- **What the state means** (`exchanger.safe_sentence`, `level` ok / open / info / bad): "The exchanger is out of the way. Bar 4 is on the stage." plus the open
+  points (`open_points`: positions never looked at, the special-stage question, homing, nobody compared the bar). Only `ok` is green; a known bad state (gripper
+  unknown or full, chamber not pumped) is `bad`. After a fault the banner reports what happened and at which step (the last step seen is kept in the notes), where
+  the bar is, vacuum/detectors/shutter, and the queue (`fault_report`). A cut-off load is kept in the notes (`interrupted`), also when it was an exchange of the
+  queue that failed (`history[0]`); `go_on` lists what it will do (`night_lines`), puts `exchange_holder` in front of the waiting scans (never when they are on
+  another bar), and starts the queue; `leave_out` removes all steps of a bar at once (`segments` cut the queue at every exchange). `QueueBar` offers a film that
+  Stop now cut back in front (`queue-repeat` with `front`, with its move), and shows a red `NightAlarm` over the whole width when a step failed and scans wait.
+  The queue's Pause and Stop are refused while the arm moves, and Start while the exchanger holds the stages. Finch has no channel that tells a person: see
+  `campaign/exchanger/CONTRACT.md`.
+- **Staff and visitors:** `exchange_gripper_checked(holds)` (who and when kept in the notes), `exchange_rescan` for everybody with the time of the last look
+  (`exchanger_looked` or the last asked look; fresh for 15 minutes, which makes "really empty" differ from "not looked at since"), "I do not know" for the
+  special-stage question (`stage_unknown`: nothing is loaded), and `BarCheck` (`bar_ok`, `bar_other`: swaps the places of two bars, renames nothing, once per
+  bar after a venting). The banner is wrapped in an error boundary that keeps a plain row with Hold and Stop, whatever fails on the page.
 - **Refusals before anything is sent** (`exchanger.preflight`): chamber, confirmation (not while vented), queue, shutters (with `close_shutter`, one
   confirmation), a controller that is not ready, an unknown gripper, a place the exchanger calls empty. A load of the bar that is on the stage is not an error.
 - **Try it** without hardware: `ui-deep-clean/practice-exchanger` (`exbars`, `exqueue`, `fault grip|stage|vacuum`, `stagebad`, `restart`, `setslot N`, `take N` / `put N` for what is really in a place, `gripper 0|N|unknown`). A pick from a really empty place is a fault there.
