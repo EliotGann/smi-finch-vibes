@@ -168,6 +168,9 @@ opening a scan opens one.
   (`describe` reads it from the item's `md`), in What is done, and written into the `md` of every scan as `owner` (like `sample_id`; no file name changes). A list that names a
   sample again does not take it from its owner. "We are" and "Only ours" are kept in this browser (`smi.ours`, `smi.ours.only`); with it on, the samples and bars of others are hidden and
   left out of a plan. Choosing all, Delete, "Put N here", Remove all and moving a bar in the queue ask first, with the owner's name, when some of it is not ours. It guards against accidents, not against people.
+- **Seen or taken over** (`sampleData.positionState`): a position is *seen* (placed on the camera, or confirmed one by one with `confirm`), *worked out* (`md.to_confirm`) or *taken over*
+  (`confirm` with `how: taken`, from "Take over the rest without looking…", kept as `md.checked`). Counts say so everywhere ("3 seen, 5 taken over from them"), and the plan's question counts
+  what nobody looked at: "68 of 78 positions were never looked at … those films are missed".
 - **Energy scans** (`acquire/edges.js`, `planner.measure`): from 3 % below the edge to 10 % above with steps of 5 : 1 : 3, finest
   within 1 %, about 80 energies. Always up or in turn, again backwards to check for damage, and a new spot for each energy.
   The last needs `energy_path` from smi-plans in the worker, and is greyed out without it.

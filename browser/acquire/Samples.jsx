@@ -11,7 +11,7 @@ import { askOthers, foreign, sameOwner, useOurs } from './owner';
 import { useData } from '../ui';
 import Realign from './Realign';
 import SampleEditor from './SampleEditor';
-import { hasPosition, version, poseOf } from './sampleData';
+import { hasPosition, looksLike, lookedAt, positionState, version, poseOf } from './sampleData';
 import { swapPositions } from './swap';
 
 const LOOSE = 'loose', ALL = 'all', NEW = 'new', STEP = 200;
@@ -30,7 +30,7 @@ function HolderCard({ holder, samples, mounted, count, open, toggle, put, act, b
     onDrop={(e) => { e.preventDefault(); setOver(false); put(holder.id); }}>
     <div className="holder-head">
       <button className="scan" aria-expanded={open} onClick={toggle}><b>{open ? '▾' : '▸'} {holder.name}</b></button>
-      <span>{samples.length ? `${placed} of ${samples.length} placed${samples.some((x) => x.aligned?.ok) ? `, ${samples.filter((x) => x.aligned?.ok).length} aligned` : ''}` : 'Empty'}</span>
+      <span>{samples.length ? `${placed} of ${samples.length} placed${placed ? ` (${looksLike(lookedAt(samples)) || 'none looked at'})` : ''}${samples.some((x) => x.aligned?.ok) ? `, ${samples.filter((x) => x.aligned?.ok).length} aligned` : ''}` : 'Empty'}</span>
       {holder.place && <small>place {holder.place}</small>}
       {holder.owner && <small className={foreign({ md: { owner: holder.owner } }, mine.name) ? 'other-proposal' : ''}>{holder.owner}</small>}
       {onStage && <strong>On the stage</strong>}
@@ -38,7 +38,7 @@ function HolderCard({ holder, samples, mounted, count, open, toggle, put, act, b
     </div>
     {open && <>
       <ol>{samples.map((s, i) => <li key={s.id}>
-        <span className={`placed ${hasPosition(s) ? (s.md.to_confirm ? 'maybe' : 'yes') : ''}`} title={s.md.to_confirm ? 'Worked out, not yet confirmed' : hasPosition(s) ? 'Has a position' : 'Needs a position'}>{hasPosition(s) ? (s.md.to_confirm ? '◐' : '●') : '○'}</span>
+        <span className={`placed ${hasPosition(s) ? (positionState(s) === 'seen' ? 'yes' : 'maybe') : ''}`} title={{ 'worked out': 'Worked out, not looked at', 'taken over': 'Taken over from the others without a look', seen: 'Seen on the camera', none: 'Needs a position' }[positionState(s)]}>{hasPosition(s) ? (positionState(s) === 'seen' ? '●' : '◐') : '○'}</span>
         <span className="name">{s.name}{s.md.gone && <small className="fell"> fell off</small>}</span>
         <Fallen sample={s} many={many} act={act} />
         <button aria-label={`Move ${s.name} up`} title="Earlier in the order of measuring. Positions stay with their samples." disabled={!i} onClick={() => shift(i, -1)}>↑</button>
@@ -65,7 +65,7 @@ function HolderCard({ holder, samples, mounted, count, open, toggle, put, act, b
 // What usually comes next, so that nobody has to know the order of the pages.
 function NextStep({ bookmarks, holders, measure, camera, act }) {
   const { samples = [], mounted, marked, setMarked } = bookmarks, bar = holders.find((h) => h.id === mounted);
-  const list = samples.filter((s) => s.holder_id === mounted), placed = list.filter(hasPosition), unsure = placed.filter((s) => s.md.to_confirm);
+  const list = samples.filter((s) => s.holder_id === mounted), placed = list.filter(hasPosition), unsure = placed.filter((s) => positionState(s) !== 'seen');
   const filled = holders.filter((h) => h.sample_ids.length);
   if (!samples.length || (!bar && !filled.length)) return null;
   const kept = holders.filter((h) => h.place && samples.some((s) => s.holder_id === h.id && hasPosition(s) && !s.md.gone)).sort((a, b) => a.place - b.place);
@@ -78,7 +78,7 @@ function NextStep({ bookmarks, holders, measure, camera, act }) {
   if (then) return <p className="next-step"><b>Next:</b> {then.name} waits in the queue. Put it on the stage.<button className="primary" onClick={() => act(() => putOnStage(bookmarks, then))}>{then.name} is there now</button></p>;
   if (!list.length) return <p className="next-step"><b>Next:</b> {bar.name} is on the stage and has no samples yet. Choose samples below and put them on it.</p>;
   if (placed.length < list.length) return <p className="next-step"><b>Next:</b> {list.length - placed.length} of {list.length} on {bar.name} have no position.<button className="primary" onClick={() => camera('place')}>Place them on the camera</button></p>;
-  if (unsure.length) return <p className="next-step"><b>Next:</b> nobody has seen {unsure.length === 1 ? 'one position' : `${unsure.length} positions`} on {bar.name} yet.<button className="primary" onClick={() => camera('check')}>Check on the camera</button><button onClick={() => measure(placed)}>Measure without looking…</button></p>;
+  if (unsure.length) return <p className="next-step"><b>Next:</b> {unsure.length} of {placed.length} positions on {bar.name} were never looked at.<button className="primary" onClick={() => camera('check')}>Check on the camera</button><button onClick={() => measure(placed)}>Measure without looking…</button></p>;
   const left = placed.filter((s) => !bookmarks.fates?.[s.id] && !s.md.gone);
   if (!left.length) return null;
   return <p className="next-step"><b>Next:</b> {left.length === list.length ? `all ${list.length}` : `${left.length} more`} on {bar.name} are placed.<button className="primary" onClick={() => measure(left)}>Measure them…</button></p>;
@@ -214,7 +214,7 @@ export default function Samples({ bookmarks, request, enabled, measure, camera }
           <tbody>{rows.slice(0, limit).map((s, i) => <tr key={s.id} aria-selected={picked.has(s.id)} draggable={enabled && picked.has(s.id)}
             onMouseDown={(e) => e.shiftKey && e.preventDefault()} onClick={(e) => pick(e, s, i)}>
             <td><input type="checkbox" aria-label={`Choose ${s.name}`} checked={picked.has(s.id)} onChange={() => {}} /> <b>{s.name}</b></td>
-            <td>{s.holder || '—'}</td>{rows.some((x) => x.md.owner) && <td className={foreign(s, ours.name) ? 'other-proposal' : ''}>{s.md.owner || '—'}</td>}<td title={hasPosition(s) ? 'Fine stage X, Y in µm, and X of the coarse stage in mm where it differs' : ''}>{hasPosition(s) ? <>{s.md.to_confirm ? 'To be confirmed' : 'Saved'} <small>{poseOf(s).piezo_x.toFixed(0)}, {poseOf(s).piezo_y.toFixed(0)}{coarse && Number.isFinite(poseOf(s).stage_x) && ` · coarse ${poseOf(s).stage_x.toFixed(1)}`}{s.aligned && (s.aligned.ok ? ` · aligned ${Number(s.aligned.axes?.piezo_th ?? 0).toFixed(3)}°` : '')}</small>{s.aligned && !s.aligned.ok && <small className="other-proposal" title={s.aligned.problem}> could not be aligned</small>}</> : '—'}</td><td>{s.md.gone ? 'fell off' : bookmarks.fates?.[s.id] ? bookmarks.fates[s.id].word : !scans ? '?' : scans[s.id] ? `${scans[s.id]} ${scans[s.id] === 1 ? 'scan' : 'scans'}` : '—'}</td>{hasProject && <td>{s.md.project_name}</td>}{everyone && <td>{s.md.proposal || '—'}</td>}{hasNotes && <td>{s.md.notes}</td>}
+            <td>{s.holder || '—'}</td>{rows.some((x) => x.md.owner) && <td className={foreign(s, ours.name) ? 'other-proposal' : ''}>{s.md.owner || '—'}</td>}<td title={hasPosition(s) ? 'Fine stage X, Y in µm, and X of the coarse stage in mm where it differs' : ''}>{hasPosition(s) ? <>{{ 'worked out': 'Worked out, not looked at', 'taken over': 'Taken over, not looked at', seen: 'Seen' }[positionState(s)]} <small>{poseOf(s).piezo_x.toFixed(0)}, {poseOf(s).piezo_y.toFixed(0)}{coarse && Number.isFinite(poseOf(s).stage_x) && ` · coarse ${poseOf(s).stage_x.toFixed(1)}`}{s.aligned && (s.aligned.ok ? ` · aligned ${Number(s.aligned.axes?.piezo_th ?? 0).toFixed(3)}°` : '')}</small>{s.aligned && !s.aligned.ok && <small className="other-proposal" title={s.aligned.problem}> could not be aligned</small>}</> : '—'}</td><td>{s.md.gone ? 'fell off' : bookmarks.fates?.[s.id] ? bookmarks.fates[s.id].word : !scans ? '?' : scans[s.id] ? `${scans[s.id]} ${scans[s.id] === 1 ? 'scan' : 'scans'}` : '—'}</td>{hasProject && <td>{s.md.project_name}</td>}{everyone && <td>{s.md.proposal || '—'}</td>}{hasNotes && <td>{s.md.notes}</td>}
             {columns.map((c) => <td key={c}>{s.md.columns?.[c] === undefined ? '' : String(s.md.columns[c])}</td>)}
             <td><button disabled={!enabled} aria-label={`Edit ${s.name}`} onClick={(e) => { e.stopPropagation(); setEditing(s.id); }}>Edit</button></td>
           </tr>)}</tbody>

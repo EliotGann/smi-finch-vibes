@@ -650,6 +650,7 @@ class Acquisition:
                     raise Refused(f"“{other}” and “{name}” were saved at different places of the coarse stage (Huber), and this worker moves only the "
                                   "fine stage between samples. Ask staff to update the profile")
         asks, guessed = [], [name for name, _, maybe in saved if maybe]
+        taken = sum(maybe == "taken" for _, _, maybe in saved)
         if self.store and (check := (await self.beamline_state(max_age=5)).get("beamstop_check")):
             asks.append(check["text"].rstrip("."))
         exchange = await self.exchange_view()
@@ -670,8 +671,8 @@ class Acquisition:
             if moved:
                 asks.append("The coarse stage (Huber) has moved since these samples were saved, so the beam will not hit the saved places")
         if guessed:
-            asks.append(f"{'The position' if len(guessed) == 1 else 'The positions'} of {', '.join(guessed[:4])}{f' and {len(guessed) - 4} more' if len(guessed) > 4 else ''} "
-                        f"{'was' if len(guessed) == 1 else 'were'} worked out, and nobody has looked at {'it' if len(guessed) == 1 else 'them'} yet")
+            asks.append(f"{len(guessed)} of {len(saved)} positions were never looked at ({len(guessed) - taken} worked out, {taken} taken over from others). "
+                        f"If the bar sits differently from the list, {'that film is' if len(guessed) == 1 else 'those films are'} missed")
         return asks
 
     async def refuse_other_bar(self):

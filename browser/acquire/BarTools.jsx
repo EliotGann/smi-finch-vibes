@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { hasPosition, version } from './sampleData';
+import { hasPosition, looksLike, lookedAt, version } from './sampleData';
 
 function useRun() {
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState('');
@@ -18,11 +18,13 @@ function useRun() {
 
 // Positions that nobody has seen, from a list or worked out: the stage goes through them one by one.
 export function CheckPositions({ list, holder, edit, request, why, going, place, measure }) {
-  const [at, setAt] = useState(null), [finished, setFinished] = useState(false), [busy, notice, , run] = useRun();
-  const open = list.filter((s) => hasPosition(s) && s.md.to_confirm), now = open.find((s) => s.id === at) || null, next = open.find((s) => s.id !== at);
+  const [at, setAt] = useState(null), [finished, setFinished] = useState(false), [again, setAgain] = useState(false), [busy, notice, , run] = useRun();
+  const open = list.filter((s) => hasPosition(s) && (s.md.to_confirm || (again && s.md.checked === 'taken'))), now = open.find((s) => s.id === at) || null, next = open.find((s) => s.id !== at);
   if (!open.length) {
-    return finished ? <div className="check-positions" role="status"><span>All {list.filter(hasPosition).length} positions on {holder} are confirmed.</span>
-      <button className="primary" onClick={() => measure(list.filter(hasPosition))}>Measure them…</button><button onClick={() => setFinished(false)}>Close</button></div> : null;
+    const c = lookedAt(list);
+    return finished ? <div className="check-positions" role="status"><span>{c.all} positions on {holder}: {looksLike(c)}.{c['taken over'] > 0 && ' The ones taken over were not looked at.'}</span>
+      <button className="primary" onClick={() => measure(list.filter(hasPosition))}>Measure them…</button>
+      {c['taken over'] > 0 && <button onClick={() => { setAgain(true); setFinished(false); }}>Look at the {c['taken over']} taken over</button>}<button onClick={() => setFinished(false)}>Close</button></div> : null;
   }
   const go = async (s) => {
     await request('bookmark', undefined, 'POST', { op: 'goto', holder_id: s.holder_id, ...version(s) });
@@ -36,8 +38,8 @@ export function CheckPositions({ list, holder, edit, request, why, going, place,
       setFinished(true);
     }
   });
-  const rest = () => window.confirm(`Confirm the other ${open.length} without looking? Do this only when the ones you saw were all right.`) && run(async () => {
-    await edit({ op: 'confirm', samples: open.map(version) });
+  const rest = () => window.confirm(`Take over the other ${open.length} positions without looking at them?\n\nThey stay marked as taken over, not seen. If the bar sits differently, those films are missed.`) && run(async () => {
+    await edit({ op: 'confirm', how: 'taken', samples: open.map(version) });
     setAt(null);
     setFinished(true);
   });
@@ -45,7 +47,7 @@ export function CheckPositions({ list, holder, edit, request, why, going, place,
     {now ? <>
       <span>{going ? <>Going to <b>{now.name}</b>…</> : <>Is <b>{now.name}</b> in the beam?</>} ({open.length} left) <small>The cross in the picture marks the beam.</small></span>
       <button className="primary" disabled={busy || Boolean(why)} title={why} onClick={right}>{next ? 'Yes, go to the next' : 'Yes, that was the last'}</button>
-      {open.length > 2 && <button disabled={busy} onClick={rest}>Yes to all the rest…</button>}
+      {open.length > 2 && <button disabled={busy} title="They are not looked at, and stay marked so" onClick={rest}>Take over the rest without looking…</button>}
       <button disabled={busy} title="Then click its right place in the picture" onClick={() => place(now.id)}>No, place it again</button>
       <button onClick={() => setAt(null)}>Stop</button>
     </> : <>

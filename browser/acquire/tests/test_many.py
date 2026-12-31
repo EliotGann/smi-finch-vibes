@@ -212,3 +212,16 @@ def test_the_owner_travels_into_the_run_and_the_queue_rows():
     spec = next(i for i in item if i["name"] == "acquire_from_spec")["args"][0]
     assert spec["md"]["owner"] == "Ortiz" and spec["md"]["sample_id"] == "a1" and "owner" not in spec["name"]
     assert describe(next(i for i in item if i["name"] == "acquire_from_spec"))["owner"] == "Ortiz"
+
+
+def test_a_position_is_seen_or_taken_over_and_the_plan_counts_what_nobody_looked_at(lab):
+    samples = add_list(lab, 4)
+    spread_all(lab, samples, per_bar=4, first=30, direction="down", base=BASE)
+    found = lab.book.read(fresh=True)["samples"]
+    lab.book.edit(dict(op="confirm", samples=versions(found[:1])), "pass-1")
+    lab.book.edit(dict(op="confirm", how="taken", samples=versions(lab.book.read(fresh=True)["samples"][1:3])), "pass-1")
+    state = {s["name"]: ("to_confirm" in s["md"], s["md"].get("checked")) for s in lab.book.read(fresh=True)["samples"]}
+    assert state == {"Film_001": (False, "seen"), "Film_002": (False, "taken"), "Film_003": (False, "taken"), "Film_004": (True, None)}
+    ids = [s["id"] for s in lab.book.read()["samples"]]
+    assert [m for _, _, m in lab.book.saved_with(ids)] == ["", "taken", "taken", "worked"]
+    assert lab.book.read()["samples"][0]["md"]["checked"] == "seen"

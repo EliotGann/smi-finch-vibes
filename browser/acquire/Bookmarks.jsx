@@ -123,7 +123,7 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
       {selected.aligned?.ok && <small title="Found by the alignment. Going to the sample and every measurement use it">Aligned {new Date(selected.aligned.at * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}: angle {Number(selected.aligned.axes?.piezo_th ?? 0).toFixed(3)}°, height {Number(selected.aligned.axes?.piezo_y ?? 0).toFixed(0)} µm</small>}
       {selected.aligned && !selected.aligned.ok && <small className="other-proposal">The alignment failed ({selected.aligned.problem}). It was not measured. It is on the Samples page under “To look at again”.</small>}
       {selected.md.to_confirm && <small className="other-proposal">The position is worked out, not seen. Move there and look, then
-        <button disabled={!enabled} onClick={() => act(() => bookmarks.edit({ op: 'confirm', samples: [version(selected)] }), 'Position confirmed.')}>It is right</button></small>}
+        <button disabled={!enabled} onClick={() => act(() => bookmarks.edit({ op: 'confirm', samples: [version(selected)] }), 'Position seen and right.')}>I looked: it is right</button></small>}
       {elsewhere(selected, proposal) && <small className="other-proposal">Belongs to {selected.md.proposal}, not the active proposal</small>}
       <div className="actions">
         <button disabled={!!why || busy} title={why} onClick={() => act(goto)}>Move to now…</button>

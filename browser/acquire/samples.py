@@ -153,6 +153,7 @@ class Confirm(Spec):
     """Someone looked at positions that were worked out, and they are right."""
     op: Literal["confirm"]
     samples: list[Version] = Field(min_length=1, max_length=SAMPLES_AT_ONCE)
+    how: Literal["seen", "taken"] = "seen"  # someone looked at the film in the beam, or took the position over from those that were looked at
 
 
 class Realign(Spec):
@@ -231,6 +232,7 @@ class Row(Spec):
 
 def set_pose(sample, pose, proposed=False):
     """A proposed position was worked out, not seen, and stays marked until someone confirms it."""
+    sample.md.pop("checked", None)
     if proposed:
         sample.md["to_confirm"] = True
     else:
@@ -279,7 +281,7 @@ def summary(record):
         aligned=record.get("aligned"),
         scans=len(record.get("history") or []) + len(record.get("alignments") or []),
         md={k: md[k] for k in ("notes", "priority", "project_name", "proposal", "columns", "capture_piezo_chi",
-                               "past_positions", "to_confirm", "gone", "owner") if k in md})
+                               "past_positions", "to_confirm", "gone", "owner", "checked") if k in md})
 
 
 class SampleBook:
@@ -449,7 +451,8 @@ class SampleBook:
                 self.load()
             found = [self.records.get("sample:" + i) for i in ids]
         return [(s["name"], {k: v for k, v in (s.get("refined") or s.get("nominal") or {}).items()
-                             if k in ("stage_x", "stage_y", "stage_z") and isinstance(v, (int, float))}, bool(s["md"].get("to_confirm"))) for s in found if s]
+                             if k in ("stage_x", "stage_y", "stage_z") and isinstance(v, (int, float))},
+                 "worked" if s["md"].get("to_confirm") else "taken" if s["md"].get("checked") == "taken" else "") for s in found if s]
 
     def edit(self, body, proposal=None):
         spec = EDITS.validate_python(body)
@@ -743,6 +746,7 @@ class SampleBook:
             for version in spec.samples:
                 sample = self.member(records, version)
                 sample.md.pop("to_confirm", None)
+                sample.md["checked"] = spec.how
                 store.put_sample(sample)
         self.transact(["index:name", *("sample:" + v.sample_id for v in spec.samples)], edit)
 

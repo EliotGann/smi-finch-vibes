@@ -179,7 +179,7 @@
           "text": "Type the bar the samples are on, and tick It is on the stage now if it is. Read the line under the table: new samples, the holder it creates, how many positions are from the list and to be confirmed, and warnings: positions below 100 that look like millimetres, or out of the stage's reach (those are left out). Press Import N samples."
         },
         {
-          "text": "Samples now says Next: nobody has seen N positions. Press Check on the camera: the stage goes to each position and asks Is NAME in the beam? The cross marks the beam. Yes, go to the next; Yes to all the rest… when the first ones were right; No, place it again, and click its right place; Stop.",
+          "text": "Samples now says Next: N of M positions were never looked at. Press Check on the camera: the stage goes to each position and asks Is NAME in the beam? The cross marks the beam. Yes, go to the next; Take over the rest without looking… when the first ones were right (those stay marked as taken over, not seen); No, place it again, and click its right place; Stop.",
           "picture": "check-1-beam.webp",
           "alt": "The camera with the question Is Fe-03 in the beam and its buttons"
         },
@@ -189,7 +189,7 @@
           "alt": "The form to shift all positions of a bar by some micrometres"
         },
         {
-          "text": "When all are confirmed, Finch says so and offers Measure them…. A corrected list imported again changes only the positions that nobody has seen or confirmed yet."
+          "text": "When you have been through them, Finch counts them honestly, such as 3 seen, 5 taken over from them, and offers Measure them…. A corrected list imported again changes only the positions that nobody has seen or confirmed yet."
         }
       ]
     },
