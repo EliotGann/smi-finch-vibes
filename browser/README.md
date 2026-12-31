@@ -427,6 +427,11 @@ to start again at the newest entries.
    masks, line cuts, peak definitions and advanced kwargs. Batch processing uses
    the same settings for all selected UIDs. Cancellation stops at the next
    progress checkpoint. Earlier completed scans remain available.
+   A scan that varies several things in one run (incidence angle, rotation, position, temperature, energy among
+   arcs) gets a list for each of them: the joined curve and maps hold one value of each (the value of the first
+   image unless chosen), WAXS arc angles are always joined, and every image keeps its own curve, named by what
+   it is. Time, position and energy with a value of their own for every image are averaged. The choice is
+   `select` in the reduction settings (smi-tiled `scan_axes`); the exported per-image files carry the values.
 4. Draw cuts on reduced maps or select peak ranges without
    repeating integration. **Compare I(q) curves** lets you sample reference and
    probe q values, normalize at the reference and offset curves into a waterfall.

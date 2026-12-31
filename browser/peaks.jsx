@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ErrorText, Plot, request, Select, useData } from './ui';
+import { columnName } from './columns';
 
 export default function PeakMaps({ uid, ds, rev }) {
   const { result, error } = useData('analysis-axes', { uid }, rev);
@@ -95,7 +96,7 @@ export default function PeakMaps({ uid, ds, rev }) {
       <Select
         label="X axis"
         value={horizontal}
-        options={keys}
+        options={keys.map((k) => [k, columnName(k)])}
         set={(v) => {
           setX(v);
           setMix(null);
@@ -104,7 +105,7 @@ export default function PeakMaps({ uid, ds, rev }) {
       <Select
         label="Y axis (optional)"
         value={vertical}
-        options={['', ...keys]}
+        options={['', ...keys.map((k) => [k, columnName(k)])]}
         set={(v) => {
           setY(v);
           setMix(null);

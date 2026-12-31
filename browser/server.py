@@ -327,7 +327,7 @@ class Workstation:
             )
         if action in (
             'published-revisions', 'published-products', 'published-profile', 'products', 'frame-curves', 'frame-iq',
-            'analysis-axes', 'analyze', 'calibrate', 'metadata', 'live', 'baseline',
+            'analysis-axes', 'scan-axes', 'analyze', 'calibrate', 'metadata', 'live', 'baseline',
             'scalars', 'thumb', 'dynamic-mask', 'mask', 'mask-edit', 'profile', 'profile-stack',
             'profile-stack-page', 'profile-stack-download', 'roi-frame', 'roi-stack-histogram', 'frame', 'roi', 'save-rois',
         ):
@@ -352,7 +352,7 @@ class Workstation:
                 shape = fields.get(data["field"])
                 out[uid] = dict(
                     count=shape[0] if shape else 0,
-                    labels=df[label].values if label in df else [],
+                    labels=sci.scan_axes(df)["labels"] if label == "Scan values" else df[label].values if label in df else [],
                 )
             elif action == "collection-summary":
                 run = self.cat()[uid]
@@ -384,6 +384,7 @@ class Workstation:
                 curve = pick(result[0]) if result else None
                 if curve is not None:
                     curve["unit"] = sci.intensity_unit(result[1])
+                    curve["merged"] = sci.merged_text(sci.merged_frames(result[0], result[1]))
                     if data.get("summary_axes"):
                         axes = self.backend.axes(result[0], self.cat()[uid], uid)
                         curve["axes"] = axes.median().to_dict()
@@ -717,7 +718,7 @@ class Workstation:
                 raise ValueError("Process this scan first")
             result, params = self.results[uid]
             return dict(
-                **self.backend.products(result, data.get("frame")),
+                **self.backend.products(result, data.get("frame"), params),
                 parameters=params,
             )
         if action == "frame-iq":
@@ -774,6 +775,8 @@ class Workstation:
             return dict(metadata=dict(run.metadata), streams=sci.tb.stream_names(run))
         if action == "baseline":
             return sci.baseline(run)
+        if action == "scan-axes":
+            return sci.scan_axes(sci.scalar_frame(run, stream, uid, browse)[0])
         if action == "scalars":
             frame, images = sci.scalar_frame(run, stream, uid, browse)
             return dict(

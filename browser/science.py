@@ -1,7 +1,9 @@
 """Data operations shared by the native workstation and its offline examples."""
 
 from collections.abc import Mapping
+from copy import copy
 from dataclasses import asdict
+import json
 import math
 import os
 import pwd
@@ -348,6 +350,58 @@ def roi_stack_histogram(read, n, uid, stream, field, roi, cancel, progress):
 
 # Since smi-tiled can use Finch's login it also splits pixels by itself and can put scans on one grid.
 NEW_SMI_TILED = hasattr(smi_tiled, "export_profiles")
+# Newer still, smi-tiled names what a scan varies and merges one value of each.
+SCAN_AXES = getattr(smi_tiled, "scan_axes", None)
+
+
+def varied(table):
+    """What a scan varies, from its table of readings, as smi-tiled names it. Empty without a smi-tiled that knows."""
+    if SCAN_AXES is None:
+        return []
+    n = len(table)
+    columns = {k: table[k].to_numpy() for k in table.columns if pd.api.types.is_numeric_dtype(table[k])}
+    if "frame" in columns and np.array_equal(columns["frame"], np.arange(n)):
+        del columns["frame"]  # the number of the image, nothing the scan varied
+    return SCAN_AXES.varied_axes(columns, n)
+
+
+def scan_axes(table):
+    """The choices to offer for a scan (axis, label, unit, values) and each image in words."""
+    axes = varied(table)
+    return dict(axes=[dict(name=a["name"], label=a["label"], unit=a["unit"], values=a["values"], first=a["values"][a["index"][0]])
+                      for a in axes if a["choice"]],
+                labels=SCAN_AXES.labels(axes, len(table)) if axes else [""] * len(table))
+
+
+def with_varied(result, table):
+    """The result with what the scan varied beside each per-image curve, and the names of those columns: the files then
+    say which image is which, also for a result that was read back from the cache."""
+    stack = getattr(result, "per_frame_iq", None)
+    columns = [a["column"] for a in varied(table)][:3]
+    if stack is None or not columns or stack.sizes.get("frame") != len(table):
+        return result, None
+    result = copy(result)
+    object.__setattr__(result, "per_frame_iq", stack.assign({c: ("frame", table[c].to_numpy()) for c in columns if c not in stack}))
+    return result, columns
+
+
+def merged_text(merged):
+    """In words, what the merged curve and maps hold: which images, and the value chosen for each axis."""
+    if not merged or SCAN_AXES is None or merged["images"] == merged["of"] and not merged["chosen"]:
+        return ""
+    names = {a[0]: a for a in SCAN_AXES.AXES}
+    chosen = ", ".join(
+        f"{names[k][1]} " + ("averaged" if v == "all" else SCAN_AXES.number(v, names[k][2]))
+        for k, v in merged["chosen"].items() if k in names)
+    return f"{merged['images']} of {merged['of']} images" + (f": {chosen}" if chosen else "")
+
+
+def merged_frames(result, params=None):
+    """What the merged products of a result hold, as saved by smi-tiled, or None for a result made without that."""
+    found = getattr(result, "merged_frames", None) or (getattr(result, "reduction_parameters", None) or {}).get("merged_frames")
+    if found is None and (params or {}).get("gi_merged_frames"):
+        found = json.loads(params["gi_merged_frames"])
+    return found
 
 
 def intensity_unit(params):
@@ -387,6 +441,7 @@ def reduction(uid, geometry, settings, progress, client=None):
         "line_cuts",
         "peak_fits",
         "backend_options",
+        "select",
     }
     unknown = settings.keys() - common
     if unknown:
@@ -402,6 +457,11 @@ def reduction(uid, geometry, settings, progress, client=None):
     ):
         if k in params and not isinstance(params[k], dict):
             raise ValueError(f"{k} must be a JSON object")
+    if "select" in params:
+        if SCAN_AXES is None:
+            raise ValueError("Choosing one value of an axis needs a newer smi-tiled")
+        if not isinstance(params["select"], dict):
+            raise ValueError("select must be a JSON object")
     split = params.get("pixel_splitting", 1)
     if not (split == "auto" and NEW_SMI_TILED and geometry == "transmission") and (type(split) is not int or not 1 <= split <= 8):
         raise ValueError("pixel_splitting must be 1–8")
@@ -683,6 +743,8 @@ def cache_result(uid, result, params):
             arrays["gi_" + target] = np.asarray(getattr(result, src))
         for name in ("scan_motor", "alpha_i_source", "sample_name"):
             attrs["gi_" + name] = getattr(result, name)
+        if merged_frames(result):
+            attrs["gi_merged_frames"] = json.dumps(merged_frames(result))
     else:
         for ds, prefix, keys in [
             (result.merged_iq, "iq", ("q", "I", "saxs_I", "waxs_I", "counts")),
@@ -869,6 +931,7 @@ def export_zip(
                 df, images = scalar_frame(run, stream, uid, browse)
                 result, params = results.get(uid, (None, {}))
                 gi = hasattr(result, "summed")
+                result, label_columns = with_varied(result, df) if result is not None and not gi else (result, None)
                 map_info = {}
                 if gi:
                     map_info = dict(
@@ -972,6 +1035,7 @@ def export_zip(
                     else None,
                     raw_metadata=plain(dict(run.metadata)),
                     formats=formats,
+                    frame_label_col=label_columns,
                 )
                 for filename in written_files:
                     if filename.endswith(".h5"):
@@ -982,8 +1046,10 @@ def export_zip(
                                 stream
                             )
                             if result is not None:
+                                held = merged_text(merged_frames(result, params))
                                 h5.attrs["reduction_scope"] = (
                                     "whole UID (reducer-resolved)"
+                                    + (f"; the merged curve and maps hold {held}, every image has its own curve" if held else "")
                                 )
         if not any(file.is_file() for file in root.rglob("*")):
             raise ValueError("No selected export products are available for these runs")

@@ -38,7 +38,7 @@ export default function CompareIQ({ uids, rev }) {
       ? (frames.result?.intensities || []).map((y, i) => ({
           x: frames.result.q,
           y,
-          label: `Frame ${offset + i}`,
+          label: `Frame ${offset + i}${frames.result.labels?.[i] ? ': ' + frames.result.labels[i] : ''}`,
           index: offset + i,
         }))
       : Object.entries(merged.result || {}).map(([label, v], i) => ({ ...v, label, index: i }));
