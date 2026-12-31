@@ -1002,7 +1002,7 @@ class SampleBook:
         home = holders.get(spec.holder)
         xs = [abs(r.position[k]) for r in located for k in ("piezo_x", "piezo_y") if k in r.position]
         wide = bool(beyond_reach) and max(xs, default=0) > 10000 and "stage_x" not in spec.roles
-        reply = dict(clashes=clashes, matched=len(matched), matched_rows=matched[:8], foreign=len(foreign), need_names=bool(foreign and not spec.names), renamed=renamed[:8], converted=conversions(spec.headers, spec.roles, spec.units), home=home, positions=sum(bool(p["pose"]) for p in plan), positions_kept=stays, beyond=beyond_reach[:200], wide=wide,
+        reply = dict(limits={k: list(v) for k, v in spec.limits.items()}, clashes=clashes, matched=len(matched), matched_rows=matched[:8], foreign=len(foreign), need_names=bool(foreign and not spec.names), renamed=renamed[:8], converted=conversions(spec.headers, spec.roles, spec.units), home=home, positions=sum(bool(p["pose"]) for p in plan), positions_kept=stays, beyond=beyond_reach[:200], wide=wide,
                      millimetres=len(xs) > 2 and 0 < max(xs) <= 100, new=counts["new"], changed=counts["changed"], same=counts["same"], kept_holder=kept,
                      proposals=proposals,
                      new_holders=list(added_holders), rows=[
