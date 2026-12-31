@@ -110,19 +110,6 @@ class Notes:
     def confirm_stage(self, by):
         return self.edit(lambda n: n.update(stage=dict(by=by, at=time.time())))
 
-    def homing(self, done, by):
-        def change(n):
-            if done:
-                n["homing"] = dict(pending=False, by=by, at=time.time())
-            else:
-                n["homing"] = dict(pending=True, since=time.time(), by=by)
-        return self.edit(change)
-
-    def exchange_clear_homing(self):
-        """The exchanger homes the stage motors in every exchange."""
-        if (self.read().get("homing") or {}).get("pending"):
-            self.edit(lambda n: n.pop("homing", None))
-
     def set_now(self, record):
         self.edit(lambda n: n.update(now=record) if record else n.pop("now", None))
 
@@ -170,7 +157,7 @@ class Tracker:
         self.fraction = min(0.99, max(self.fraction or 0.0, fraction))
         elapsed = now - self.started
         left = elapsed * (1 - self.fraction) / self.fraction if elapsed > 15 and self.fraction >= 0.1 else total * (1 - self.fraction)
-        half = sum(s[2] for s in order if s[3] in ("prepare", "return")) / total if "return" in phases else None
+        half = sum(s[2] for s in order if s[3] in ("prepare", "return")) / total if {"return", "load"} <= phases else None
         return dict(fraction=self.fraction, left=left, left_words=time_words(left), half=half, total=total)
 
 
@@ -194,6 +181,8 @@ def where_is_it(reading, catalogue):
         parts.append(f"{held} is in the gripper")
     if slot is None:
         parts.append("Nobody knows which bar is on the stage")
+    elif slot == 0:
+        parts.append("The stage is empty")
     elif slot:
         parts.append(f"{(here.get(slot) or {}).get('name') or f'The bar of place {slot}'} is on the stage")
     return ". ".join(parts)
@@ -221,22 +210,24 @@ def view(reading, catalogue, notes, running=None, tracker=None, started=None, no
     moving, stopped = state in MOVING, state in STOPPED
     record = notes.get("now") or {}
     out = dict(configured=True, state=state, slot=slot, gripper=reading["gripper"], homed=reading["homed"], result=reading["result"],
-               stage_confirmed=stage_confirmed(notes), stage=notes.get("stage"), homing=notes.get("homing"), mounted=mounted,
+               stage_confirmed=stage_confirmed(notes), stage=notes.get("stage"), homing=(catalogue or {}).get("homing"), mounted=mounted,
                places=[dict(place=n, row=place_of(n)[0], column=place_of(n)[1], seen=reading["slots"][n], holder_id=(by_place.get(n) or {}).get("id"),
                             on_stage=n == slot) for n in range(1, PLACES + 1)])
     out["mismatches"] = mismatches(reading, catalogue, slot)
+    if tracker and not (moving or stopped):
+        tracker.update(reading, set(), now)  # idle: the next exchange starts at 0
     if moving or stopped:
         back_id, to_id = record.get("back"), record.get("to") or (running or {}).get("holder_id")
         back, coming = name_of(catalogue, back_id) if back_id else None, name_of(catalogue, to_id) if to_id else None
-        phases = {"prepare", "finish"}
-        if back_id or to_id:
-            phases |= ({"return"} if back_id else set()) | ({"load"} if to_id else set())
-        else:  # somebody else started it: what the exchanger says is all there is
-            phases |= {"return"} if state == "returning" else {"load"}
+        # An exchange returns the bar that is on the stage, then loads the next one; a plain return does not load.
+        phases = {"prepare", "finish"} | ({"return"} if back_id or state == "returning" or reading["slot"] and not record.get("only_return") else set()) \
+            | (set() if record.get("only_return") else {"load"})
         progress = tracker.update(reading, phases, now) if tracker else None
         step = step_key(reading["step"])
         words = next((s[1] for s in STEPS if s[0] == step), reading["step"] or "Working")
         title = "The sample exchanger is changing the bar" if {"load", "return"} <= phases else "The sample exchanger is " + ("returning" if "return" in phases else "loading") + " the bar"
+        if stopped:
+            title = title.replace("is changing", "stopped while changing").replace("is returning", "stopped while returning").replace("is loading", "stopped while loading")
         if back and coming:
             title += f": {back} goes back, {coming} comes"
         elif back:
@@ -245,7 +236,7 @@ def view(reading, catalogue, notes, running=None, tracker=None, started=None, no
             title += f": {coming} comes"
         sentence = {"held": "Paused. Press Resume to go on, or Stop.", "aborted": "Stopped. Nothing moves until staff have looked at it.",
                     "fault": f"Something went wrong: {(reading['result'] or {}).get('reason') or 'the exchanger stopped'}."}.get(state, f"{words}…")
-        out["exchange"] = dict(title=title, sentence=sentence, step=step, step_words=words, progress=progress, held=state == "held", stopped=stopped,
+        out["exchange"] = dict(title=title, sentence=sentence, back=back, coming=coming, step=step, step_words=words, progress=progress, held=state == "held", stopped=stopped,
                                known=where_is_it(reading, catalogue) if stopped else "",
                                owns="The stages and the WAXS arc belong to the exchanger until it is done.")
     out["safe"] = safe_sentence(reading, catalogue, notes, on_stage, out)
@@ -274,6 +265,8 @@ def safe_sentence(reading, catalogue, notes, on_stage, summary):
         return dict(ok=False, text=f"Not safe to run: the exchanger says place {slot} ({here['name']}) is on the stage, but the sample list has {on_stage['name']} there. Ask staff.")
     if not here:
         return dict(ok=False, text=f"Not safe to run: place {slot} is on the stage, but no bar is kept in it. Choose the bar for this place.")
+    if reading["gripper"] is None:
+        return dict(ok=True, text=f"Safe to run: {here['name']} is on the stage. Whether the gripper holds a bar is not known: ask staff.")
     if summary.get("homing", {}) and summary["homing"].get("pending"):
         return dict(ok=True, text=f"Safe to run: {here['name']} is on the stage. The stage motors were not homed after loading by hand: ask staff.")
     return dict(ok=True, text=f"Safe to run: {here['name']} is on the stage.")
@@ -293,13 +286,13 @@ def preflight(summary, status, queue_idle, holder=None):
     """The first reason why a bar may not be loaded now, in plain words. '' when it may."""
     if not summary.get("configured"):
         return "The sample exchanger is not set up here."
-    if summary.get("exchange"):
-        return "The sample exchanger is moving."
     state = summary["state"]
-    if state is None:
-        return "The sample exchanger cannot be read."
     if state in STOPPED:
         return "The sample exchanger stopped. Ask staff."
+    if summary.get("exchange"):
+        return "The sample exchanger is moving."
+    if state is None:
+        return "The sample exchanger cannot be read."
     if not summary["stage_confirmed"]:
         return "Confirm first that no special stage is on the sample stage and the nanopositioner is in place."
     chamber = (status.get("chamber") or {}).get("state")
@@ -335,15 +328,14 @@ async def act(acq, body):
     from .beam_setup import who
     from .commissioning import Refused
     action = body.get("action")
-    notes = acq.exchange_notes()
     if action == "stage_ok":
         if body.get("confirmed") is not True:
             raise Refused("Confirm first")
-        await asyncio.to_thread(notes.confirm_stage, await who(acq))
+        await asyncio.to_thread(acq.exchange_notes().confirm_stage, await who(acq))
         acq.exchange_time = -float("inf")
         return dict(message="Thank you. This holds until the chamber is vented.")
     if action == "homed":
-        await asyncio.to_thread(notes.homing, body.get("done") is True, await who(acq))
+        await asyncio.to_thread(acq.samples().edit, dict(op="homing", done=body.get("done") is True, by=await who(acq)))
         acq.beamline_time = acq.exchange_time = -float("inf")
         return dict(message="Noted.")
     if action in ("hold", "resume", "abort", "recover"):
@@ -357,7 +349,7 @@ async def act(acq, body):
     view = await state(acq)
     if view.get("why_not_load") or (action == "return" and view.get("why_not_return")):
         raise Refused(view["why_not_load"] or view["why_not_return"])
-    catalogue = acq.samples().read()
+    catalogue, notes = acq.samples().read(), acq.exchange_notes()
     mounted, slot = catalogue.get("mounted"), view.get("slot")
     by_place = holders_by_place(catalogue)
     record = dict(at=time.time(), by=await who(acq), back=(by_place.get(slot) or {}).get("id") or mounted if slot != 0 else None)

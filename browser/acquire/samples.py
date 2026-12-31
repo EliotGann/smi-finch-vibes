@@ -84,6 +84,13 @@ class Unmount(Spec):
     previous: ID | None
 
 
+class Homing(Spec):
+    """Whether the stage motors (SmarActs) were homed after a bar was loaded by hand. `done` None takes the question away."""
+    op: Literal["homing"]
+    done: bool | None
+    by: Name = "staff"
+
+
 class BarPlace(Spec):
     """Which place of the sample exchanger (1 to 8) a bar is kept in, or none."""
     op: Literal["bar_place"]
@@ -185,7 +192,7 @@ class Import(Spec):
 
 
 EDITS = TypeAdapter(Annotated[
-    AddHolder | RenameHolder | RemoveHolder | Mount | Unmount | BarPlace | Order | Add | Place | Edit | SetXYZ | Duplicate | Active
+    AddHolder | RenameHolder | RemoveHolder | Mount | Unmount | BarPlace | Homing | Order | Add | Place | Edit | SetXYZ | Duplicate | Active
     | Assign | Confirm | Realign | Shift | Swap | Remove | Import, Field(discriminator="op")])
 
 
@@ -316,7 +323,7 @@ class SampleBook:
                                     proposal=(holder.get("md") or {}).get("proposal"),
                                     place=int(slot) if isinstance(slot, str) and slot.isdecimal() else None))
         content = dict(holders=holders, samples=samples, missing=missing,
-                       mounted=magazine.get("measurement_holder_id"), active=magazine.get("active_sample_id"))
+                       mounted=magazine.get("measurement_holder_id"), active=magazine.get("active_sample_id"), homing=magazine.get("homing"))
         if self.catalogue is None or any(self.catalogue[k] != v for k, v in content.items()):
             self.number += 1
             self.catalogue = dict(content, session=self.session, number=self.number)
@@ -517,6 +524,14 @@ class SampleBook:
             if magazine.get("measurement_holder_id") != spec.previous:
                 raise ValueError("Someone else changed which holder is on the stage. Look again")
             magazine["measurement_holder_id"] = None
+        self.transact(["magazine"], edit)
+
+    def homing(self, spec, proposal):
+        def edit(records):
+            if spec.done is None:
+                records["magazine"].pop("homing", None)
+            else:
+                records["magazine"]["homing"] = dict(pending=not spec.done, by=spec.by, at=time.time())
         self.transact(["magazine"], edit)
 
     def bar_place(self, spec, proposal):

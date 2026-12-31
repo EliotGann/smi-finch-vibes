@@ -77,7 +77,7 @@ def test_one_sentence_says_safe_to_run_or_the_first_reason_why_not():
     other = view(reading(slot=2), book, notes)["safe"]  # the exchanger and the sample list disagree
     assert not other["ok"] and "Bar 2" in other["text"] and "Bar 3" in other["text"]
     assert not view(reading(slot=3), catalogue(1, 2, mounted="h2"), notes)["safe"]["ok"]
-    assert "homed" in view(reading(), book, dict(homing=dict(pending=True)))["safe"]["text"]
+    assert "homed" in view(reading(), dict(book, homing=dict(pending=True)), notes)["safe"]["text"]
 
 
 def test_the_garage_shows_the_places_and_points_out_what_does_not_fit():
@@ -100,7 +100,8 @@ def test_the_banner_names_the_bars_and_says_who_owns_the_stages():
     assert queue["title"] == "The sample exchanger is loading the bar: Bar 5 comes"
     fault = view(reading(state="fault", gripper=2, slot=None, result=dict(count="13", ok=False, reason="grip lost")), book, notes)["exchange"]
     assert fault["sentence"] == "Something went wrong: grip lost." and fault["stopped"]
-    assert fault["known"] == "Bar 2 is in the gripper. Nobody knows which bar is on the stage"
+    assert fault["known"] == "Bar 2 is in the gripper. Nobody knows which bar is on the stage" and fault["title"].startswith("The sample exchanger stopped while changing the bar")
+    assert view(reading(state="fault", gripper=None, slot=0), book, notes)["exchange"]["known"] == "Nobody knows whether the gripper holds a bar. The stage is empty"
     assert exchanger.blocker(view(reading(), book, {})) == "" and exchanger.blocker(dict(configured=False)) == ""
     held = view(reading(state="held", slot=2), book, notes)["exchange"]
     assert held["held"] and held["sentence"].startswith("Paused")
@@ -121,15 +122,16 @@ def test_the_confirmation_about_the_stage_is_asked_again_after_every_venting():
     assert exchanger.stage_confirmed(notes.read()) and Notes(notes.client).read()["stage"]["by"] == "Bo"  # kept for every window and restart
 
 
-def test_the_homing_question_is_remembered_with_who_and_when_until_it_is_answered():
-    notes = Notes(MemoryRedis())
-    notes.homing(False, "Ann")
-    assert notes.read()["homing"]["pending"] and notes.read()["homing"]["by"] == "Ann"
-    notes.homing(True, "Bo")
-    assert not notes.read()["homing"]["pending"] and notes.read()["homing"]["by"] == "Bo"
-    notes.homing(False, "Ann")
-    notes.exchange_clear_homing()  # the exchanger homes in every exchange
-    assert "homing" not in notes.read()
+def test_the_homing_question_is_remembered_with_who_and_when_until_it_is_answered(rig):
+    book = rig.samples()
+    book.edit(dict(op="homing", done=False, by="Ann"))
+    homing = book.read()["homing"]
+    assert homing["pending"] and homing["by"] == "Ann" and homing["at"] > 0
+    book.edit(dict(op="homing", done=True, by="Bo"))
+    assert not book.read()["homing"]["pending"] and book.read()["homing"]["by"] == "Bo"
+    book.edit(dict(op="homing", done=False, by="Ann"))
+    book.edit(dict(op="homing", done=None))  # the exchanger homes in every exchange
+    assert book.read()["homing"] is None
 
 
 def test_the_first_reason_why_a_bar_may_not_be_loaded_is_said():
@@ -143,6 +145,7 @@ def test_the_first_reason_why_a_bar_may_not_be_loaded_is_said():
     assert exchanger.preflight(ok, dict(status, shutters=dict(photon="open", fast="closed")), True) == "The photon shutter must be closed first."
     assert exchanger.preflight(ok, dict(status, shutters=dict(photon="closed", fast="open")), True) == "The fast shutter must be closed first."
     assert exchanger.preflight(view(reading(state="loading"), catalogue(3), dict(stage=dict(by="a", at=1))), status, True) == "The sample exchanger is moving."
+    assert exchanger.preflight(view(reading(state="fault"), catalogue(3), dict(stage=dict(by="a", at=1))), status, True) == "The sample exchanger stopped. Ask staff."
     assert exchanger.preflight(dict(configured=False), status, True) == "The sample exchanger is not set up here."
 
 
@@ -231,12 +234,12 @@ def test_after_an_exchange_the_bar_of_the_place_is_the_one_on_the_stage(rig):
     run(rig.get("exchanger-state", {}))
     assert rig.samples().read()["mounted"] == rig.ids[1] and "now" not in rig.exchange_notes().read()
     run(rig.post("exchanger", dict(action="homed", done=False)))
-    assert rig.exchange_notes().read()["homing"]["pending"]
+    assert rig.samples().read()["homing"]["pending"]
     rig.exchange_notes().set_now(dict(back=rig.ids[1], only_return=True))
     rig.exchange_time = -float("inf")
     rig.now[0] = reading(state="idle", slot=0)  # it was returned: the stage is empty
     run(rig.get("exchanger-state", {}))
-    assert rig.samples().read()["mounted"] is None and "homing" not in rig.exchange_notes().read()
+    assert rig.samples().read()["mounted"] is None and rig.samples().read()["homing"] is None
 
 
 def test_a_bar_is_given_a_place_and_a_place_holds_one_bar(rig):
@@ -290,9 +293,11 @@ def test_it_is_among_the_questions_of_add_and_start_but_blocks_nothing(rig):
     run(rig.post("exchanger", dict(action="homed", done=False)))
     rig.exchange_time = -float("inf")
     assert any("not homed after a bar was loaded by hand" in a for a in run(rig.doubts([])))
-    rig.now[0] = None  # no address known: nothing to ask, nothing to block
+    rig.now[0] = None  # no address known: nothing about the exchanger to ask or block; the homing question belongs to loading by hand
     rig.exchange_time = -float("inf")
-    assert run(rig.doubts([])) == [] and run(rig.exchange_blocker()) == ""
+    assert len(run(rig.doubts([]))) == 1 and run(rig.exchange_blocker()) == ""
+    run(rig.post("exchanger", dict(action="homed", done=True)))
+    assert run(rig.doubts([])) == []
 
 
 def test_the_readings_are_turned_into_plain_values(monkeypatch):
@@ -309,3 +314,11 @@ def test_the_readings_are_turned_into_plain_values(monkeypatch):
     assert got["result"] == dict(count="14", ok=False, reason="grip lost") and got["homed"] is None
     monkeypatch.setattr(addresses.BOOK, "table", {n: v for n, v in addresses.BOOK.table.items() if n != "exchanger_state"})
     assert exchanger.read() is None  # without the address the page says so to staff and users do not see it
+
+
+def test_the_progress_of_the_next_exchange_starts_at_zero():
+    book, notes, tracker = dict(holders=[], mounted=None), {}, Tracker()
+    first = view(reading(state="loading", progress=97), book, notes, tracker=tracker, now=100)["exchange"]["progress"]
+    assert first["fraction"] == 0.97
+    view(reading(state="idle", progress=100), book, notes, tracker=tracker, now=110)
+    assert view(reading(state="loading", progress=3), book, notes, tracker=tracker, now=200)["exchange"]["progress"]["fraction"] == 0.03

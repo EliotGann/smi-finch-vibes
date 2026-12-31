@@ -268,7 +268,7 @@ class Acquisition:
                     await asyncio.to_thread(notes.watch_chamber, (status.get("chamber") or {}).get("state"))
                 kept = await asyncio.to_thread(notes.read)
                 queue = self.backend.state.get("running_item") or {}
-                running = dict(holder_id=(queue.get("args") or [None])[0]) if queue.get("name") == "exchange_holder" else None
+                running = dict(holder_id=queue.get("holder_id") or (queue.get("args") or [None])[0]) if queue.get("name") == "exchange_holder" else None
                 moving = reading["state"] in exchanger.MOVING + exchanger.STOPPED
                 if moving and not kept.get("now"):  # started by the queue or from elsewhere: note who goes and who comes
                     kept["now"] = dict(back=catalogue.get("mounted") if reading["slot"] else None, to=(running or {}).get("holder_id"), at=time.time())
@@ -276,6 +276,7 @@ class Acquisition:
                 elif not moving and kept.get("now") and reading["state"] == "idle":
                     await self.exchange_done(reading, catalogue, kept)
                     kept = await asyncio.to_thread(notes.read)
+                    catalogue = await asyncio.to_thread(self.samples().read, None, None, True)
                 self.exchange_seen = exchanger.view(reading, catalogue, kept, running, self.tracker)
             except Exception as exc:
                 self.exchange_seen = dict(configured=True, state=None, problem=f"The notes about the sample exchanger cannot be read: {exc}", safe=dict(ok=False, text="Not safe to run: the sample exchanger cannot be read."), places=[], mismatches=[])
@@ -291,7 +292,7 @@ class Acquisition:
                 await asyncio.to_thread(book.edit, dict(op="mount", holder_id=here["id"], previous=mounted), None)
             elif reading["slot"] == 0 and mounted:
                 await asyncio.to_thread(book.edit, dict(op="unmount", previous=mounted), None)
-            await asyncio.to_thread(self.exchange_notes().exchange_clear_homing)
+            await asyncio.to_thread(book.edit, dict(op="homing", done=None))
         await asyncio.to_thread(self.exchange_notes().set_now, None)
 
     async def exchange_summary(self, status):
@@ -300,8 +301,9 @@ class Acquisition:
             view = await self.exchange_view(status)
         except Exception:
             return None
-        keep = ("configured", "exchange", "safe", "homing", "stage_confirmed")
-        return {k: view.get(k) for k in keep} if view.get("configured") else dict(configured=False)
+        keep = ("configured", "exchange", "safe", "stage_confirmed")
+        homing = (getattr(self.bookmarks, "catalogue", None) or {}).get("homing")
+        return dict({k: view.get(k) for k in keep}, homing=homing) if view.get("configured") else dict(configured=False, homing=homing)
 
     async def exchange_blocker(self):
         """Why nobody else may move the stages or the WAXS arc now. Nothing of the sample exchanger is read when none is set up."""
@@ -622,7 +624,7 @@ class Acquisition:
         exchange = await self.exchange_view()
         if exchange.get("configured") and not exchange["safe"]["ok"] and not exchange.get("exchange"):
             asks.append(exchange["safe"]["text"].rstrip("."))
-        if (exchange.get("homing") or {}).get("pending"):
+        if ((getattr(self.bookmarks, "catalogue", None) or {}).get("homing") or {}).get("pending"):
             asks.append("The stage motors (SmarActs) were not homed after a bar was loaded by hand. Saved positions and alignments may be off")
         lone = [name for name, stage, _ in saved if not stage]
         if lone and first:
