@@ -261,7 +261,7 @@ def summary(record):
         aligned=record.get("aligned"),
         scans=len(record.get("history") or []) + len(record.get("alignments") or []),
         md={k: md[k] for k in ("notes", "priority", "project_name", "proposal", "columns", "capture_piezo_chi",
-                               "past_positions", "to_confirm") if k in md})
+                               "past_positions", "to_confirm", "gone") if k in md})
 
 
 class SampleBook:
@@ -320,7 +320,7 @@ class SampleBook:
             if hid:
                 slot = holder.get("magazine_slot")
                 holders.append(dict(id=hid, name=holder.get("name"), sample_ids=[s["id"] for s in found],
-                                    proposal=(holder.get("md") or {}).get("proposal"),
+                                    proposal=(holder.get("md") or {}).get("proposal"), layout=(holder.get("md") or {}).get("layout"),
                                     place=int(slot) if isinstance(slot, str) and slot.isdecimal() else None))
         content = dict(holders=holders, samples=samples, missing=missing,
                        mounted=magazine.get("measurement_holder_id"), active=magazine.get("active_sample_id"), homing=magazine.get("homing"))
@@ -385,6 +385,12 @@ class SampleBook:
     def whereabouts(self, sample_id):
         """Holder, version and piezo X and Y of a placed sample on the holder on the stage, else None."""
         with self.lock:
+    def fallen(self, ids):
+        """The names of those samples that fell off their bar."""
+        with self.lock:
+            found = [self.records.get("sample:" + i) for i in ids]
+        return [s["name"] for s in found if s and s["md"].get("gone")]
+
             self.load()
             s, mounted = self.records.get("sample:" + sample_id), self.catalogue["mounted"]
         pose = (s and (s.get("refined") or s.get("nominal"))) or {}

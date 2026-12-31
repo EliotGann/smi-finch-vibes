@@ -17,7 +17,7 @@ export default function Next({ page, state, bookmarks, usePoll, navigate, camera
   if (hidden) return <button className="quiet-link show-next" onClick={() => hide(false)}>Show what comes next</button>;
   if (!state?.connected || !bookmarks.samples || !status) return null;
   const { samples, holders = [], mounted } = bookmarks, fates = fatesOf(state);
-  const list = samples.filter((s) => s.holder_id === mounted), placed = list.filter(hasPosition), left = placed.filter((s) => !fates[s.id]);
+  const list = samples.filter((s) => s.holder_id === mounted), placed = list.filter(hasPosition), left = placed.filter((s) => !fates[s.id] && !s.md?.gone);
   const step = nextStep({
     page, idle: state.idle, paused: state.re === 'paused', waiting: state.count, chamber: status.chamber?.state, samples: samples.length, bar: holders.find((h) => h.id === mounted)?.name,
     listed: list.length, placed: placed.length, unsure: placed.filter((s) => s.md?.to_confirm).length, left: left.length, problems: problemsOf(list, state).length });

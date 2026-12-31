@@ -137,6 +137,14 @@ opening a scan opens one.
   “Slot on bar”. The piezo or the Huber, whichever differs between the two. Axes are checked against the motors' own limits (`.LLM` and `.HLM`
   read from the position records, read only); those beyond are named and not placed. Placed samples carry `md.to_confirm` until someone
   confirms them or places them again; they show ◐ and a dashed ring, and Measure samples warns about them.
+- **Spreading a list over bars** (`acquire/spread.py`, `acquire/bars_many.py`, `acquire/SpreadBars.jsx`; resource `bars-many`): **Spread over bars…** on Samples,
+  opened by itself after an import that left samples without a bar. Before anything is done it says how many samples fit on one bar (the travel of the
+  stage `.LLM`/`.HLM` divided by the distance, from one end or from the first sample if its place is given or the stage is there), how many bars that makes
+  and how many the exchanger holds. Order: as in the list, by name or a column, or the chosen first. Each sample gets the slot number in the column “Slot on bar”,
+  and, if the first sample's position is known, its position, to be confirmed. Without it each bar is placed on the camera as before. A blank or reference
+  can keep a slot on each bar, and the first bars can go into the free places of the exchanger. The **loading sheet** (`LoadingSheet.jsx`) prints, or is saved as CSV.
+  **This bar is the other way round** swaps the ends of worked-out positions and keeps the names (`spread.mirror`); **fell off** (`md.gone`) leaves the slot empty,
+  renumbers nothing, and the plan refuses the sample.
 - **Energy scans** (`acquire/edges.js`, `planner.measure`): from 3 % below the edge to 10 % above with steps of 5 : 1 : 3, finest
   within 1 %, about 80 energies. Always up or in turn, again backwards to check for damage, and a new spot for each energy.
   The last needs `energy_path` from smi-plans in the worker, and is greyed out without it.

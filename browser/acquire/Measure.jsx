@@ -68,7 +68,7 @@ export default function Measure({ state, bookmarks, request }) {
   const [status] = usePoll('beamline-status', 5000), stages = ['linkam', 'lakeshore'].filter((k) => Number.isFinite(status?.[k]?.temperature)), heater = stages.length > 0;
   const [plan, setPlan] = useState(null), [notice, setNotice] = usePassing(), [busy, setBusy] = useState(false);
   const chosen = marked.map(m => samples.find(s => s.id === m.id)).filter(Boolean);
-  const onHolder = samples.filter(s => s.holder_id === mounted && hasPosition(s));
+  const onHolder = samples.filter(s => s.holder_id === mounted && hasPosition(s) && !s.md?.gone);
   const listed = samples.filter(s => s.holder_id === mounted).length, unplaced = mounted ? listed - onHolder.length : 0;
   // What the last hundred queue steps measured of these samples, to carry on where an earlier batch stopped.
   const fates = fatesOf(state), done = chosen.filter(s => ['measured', 'waiting', 'running'].includes(fates[s.id]?.word));
@@ -97,6 +97,7 @@ export default function Measure({ state, bookmarks, request }) {
       : !chosen.length ? 'Choose samples first, or measure where the stage is now.'
         : loose ? 'Some of these samples are on no bar or holder.'
           : on.includes('temperature') && status && !stages.includes(settings.heater) ? `The heating stage ${settings.heater === 'linkam' ? 'Linkam' : 'Lakeshore'} is not connected, or not in use (Environment page).`
+          : chosen.some(s => s.md?.gone) ? `${chosen.filter(s => s.md?.gone).map(s => s.name).slice(0, 3).join(', ')} fell off its bar. Leave it out.`
           : chosen.some(s => !hasPosition(s)) ? 'Some checked samples have no position yet. Place them on the Camera page.'
             : on.includes('incidence') && settings.align !== 'no' && !caps.align ? 'Aligning in the queue needs an update of the beamline software. Choose “no, use the saved angles”, or ask staff.' : problemOf(settings);
   // Nothing else waits, so what starts is the plan on this page.

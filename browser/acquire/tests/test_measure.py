@@ -69,7 +69,10 @@ class Book:
         return dict(mounted="h", names=dict(h="Bar"))
 
     def __init__(self, **own):
-        self.own, self.stages, self.guessed = own, {}, set()
+        self.own, self.stages, self.guessed, self.gone = own, {}, set(), set()
+
+    def fallen(self, ids):
+        return [f"Film {i}" for i in self.gone if i in ids]
 
     def saved_with(self, ids):
         return [(f"Film {i}", dict(self.stages.get(i, {})), i in self.guessed) for i in ids]
