@@ -50,7 +50,7 @@ export default function QueueServer({
     const [popupItem, setPopupItem] = useState<PopupItem | null>(null);
     const [isItemDeleteButtonVisible, setIsItemDeleteButtonVisible] = useState(true);
     const [copiedPlan, setCopiedPlan] = useState<CopiedPlan | null>(null);
-    const [selectedTab, setActiveTab] = useState(0);
+    const [selectedTab, setActiveTab] = useState(detailTabs && window.location.hash !== '#add' ? 2 : 0);
     // A panel that is not offered gives way to the run engine's, which also lists the queue.
     const activeTab = hiddenPanels.includes(panelNames[selectedTab]) ? (detailTabs ? 2 : 1) : selectedTab;
     const [isSidepanelExpanded, setIsSidepanelExpanded] = useState(false);

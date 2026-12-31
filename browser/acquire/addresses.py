@@ -15,7 +15,8 @@ LAKESHORE = ("temperature", "setpoint", "range")  # in C, in K, 0 is off
 SETUP = ("xbpm2_sum", "xbpm3_sum", "feedback_pitch", "feedback_roll",
          "saxs_z", "saxs_moving")  # the feedback ones are the disable signals: 0 is on; the 2M in Z, in mm, and its done-moving flag: 0 is moving
 NOTES = ("note_condition", "note_condition_info", "note_recent", "note_pending", "note_beat")  # the notes IOC: text, text, JSON text, count, its clock
-OPTIONAL = (*(f"lakeshore_{name}" for name in LAKESHORE), *SETUP, *NOTES)  # a table without them stays valid
+PICTURES = ("saxs_picture", "waxs_picture")  # pva://… for an NTNDArray, else a waveform
+OPTIONAL = (*PICTURES, *(f"lakeshore_{name}" for name in LAKESHORE), *SETUP, *NOTES)  # a table without them stays valid
 NAMES = (*STATUS, *(f"linkam_{name}" for name in LINKAM), *OTHERS)
 
 

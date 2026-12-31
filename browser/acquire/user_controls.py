@@ -121,6 +121,8 @@ class UserControls:
             name, done = {"cancel": ("chamber_cancel_pump", "Pump cancelled: the turbo is stopping"),
                           "clear": ("chamber_clear", "Experiments are allowed again")}[action]
             return await self.report(self._simple(name, done))
+        if action == "start_waxs":
+            return await self.backend.controls.submit_named("startWAXS", [], value="Restart the WAXS detector")
         if action not in ("pump", "vent"):
             raise Refused("Unknown chamber action")
         plan = f"start_{action}"

@@ -1,10 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ErrorText, useData } from '../ui';
 import { Calendar, Contacts, LoadSchedule } from './Calendar';
-import { useAsked } from './topic';
+import { askHelp, useAsked } from './topic';
 
 const hay = (...parts) => parts.flat().filter(Boolean).join(' ').toLowerCase();
 const fits = (query, text) => query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.includes(word));
+
+// A line to type in a terminal.
+function Command({ text }) {
+  const [copied, setCopied] = useState('');
+  async function copy() {
+    try { await navigator.clipboard.writeText(text); setCopied('Copied'); } catch { setCopied('Select it and copy it by hand'); }
+  }
+  return <p className="help-command"><code>{text}</code> <button type="button" onClick={copy}>Copy</button> <small role="status">{copied}</small></p>;
+}
 
 function Walkthrough({ walk, forced, query }) {
   const [open, setOpen] = useState(false);
@@ -22,6 +31,7 @@ function Walkthrough({ walk, forced, query }) {
         {walk.steps.map((step, i) => (
           <li key={i}>
             <p>{step.text}</p>
+            {step.command && <Command text={step.command} />}
             {step.picture && <img src={`/help-pictures/${step.picture}`} alt={step.alt || ''} loading="lazy" />}
           </li>
         ))}
@@ -59,6 +69,13 @@ export default function Help({ staff, proposal }) {
       <div className="help-people">
         <h3>Who to ask</h3>
         <Contacts schedule={schedule.result} error={schedule.error} loading={schedule.loading && !schedule.result} staff={staff} proposal={proposal} />
+        <section className="help-assistant">
+          <h4>Nobody there? Ask the AI assistant</h4>
+          <p>It explains, looks things up and helps with your analysis. In a terminal on this workstation:</p>
+          <Command text="bla --gui opencode2" />
+          <button type="button" className="quiet-link" onClick={() => askHelp('assistant')}>What it can do, and letting it see your data</button>
+          <p><small>In danger, or if something may break: call people, not the assistant.</small></p>
+        </section>
         {schedule.result?.state === 'within' && <Calendar schedule={schedule.result} />}
         {staff && <LoadSchedule done={() => setReload((n) => n + 1)} />}
       </div>

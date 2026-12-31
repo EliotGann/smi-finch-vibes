@@ -41,6 +41,16 @@ export function Shutter({ status, state, post, staff }) {
   </div>;
 }
 
+// For everybody: after a pump-down the detector sometimes does not start by itself.
+export function StartWaxs({ status, state, post }) {
+  const offered = state?.capabilities?.plans?.includes('startWAXS'), pumped = status?.chamber?.state === 'pumped';
+  const mine = state?.command?.plan === 'startWAXS' ? state.command : null, going = mine && BUSY.includes(mine.state);
+  const why = !state?.connected ? 'The queue server is not connected.' : !offered ? 'The worker does not offer startWAXS.' : !pumped ? 'Only while the chamber is pumped.'
+    : going ? 'Starting. This can take two minutes.' : !state.idle || BUSY.includes(state.command?.state) ? 'Wait until nothing runs.' : '';
+  return <div className="start-waxs"><button disabled={Boolean(why)} onClick={() => window.confirm('Restart the WAXS detector?\n\nIt takes up to two minutes. Nothing can be measured or moved meanwhile.')
+    && post('chamber', { action: 'start_waxs' })}>Restart the WAXS detector</button> <small role="status">{why || (mine ? outcome(mine) : '')}</small></div>;
+}
+
 function Chamber({ status, state, staff, post }) {
   const chamber = status?.chamber || {}, active = ['pumping', 'venting'].includes(chamber.state);
   const waiting = state?.running_uid || state?.count > 0;
@@ -67,6 +77,7 @@ function Chamber({ status, state, staff, post }) {
         && post('chamber', { action: 'cancel' })}>Cancel pump</button>}
       {staff && ['failed', 'cancelled'].includes(chamber.state) && <button onClick={() => post('chamber', { action: 'clear' })}>Staff: allow scans again</button>}
     </div>
+    <StartWaxs status={status} state={state} post={post} />
     {command && <small role="status">{command.value}: {outcome(command)}</small>}
   </section>;
 }
