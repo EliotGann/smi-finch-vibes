@@ -145,7 +145,7 @@ export default function StatusBar({ navigate, staff, onExchanger }) {
     {error && <span role="alert">Status unavailable: {error}</span>}
   </div>
   <DirectBeam status={status} queue={queue} staff={staff} request={request} />
-  <ExchangeBanner status={status} navigate={navigate} />
+  <ExchangeBanner status={status} navigate={navigate} staff={staff} />
   <BeamstopReminder status={status} staff={staff} navigate={navigate} />
   <QueueBar state={queue} status={status} navigate={navigate} /></div>;
 }

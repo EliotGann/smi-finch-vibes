@@ -14,11 +14,23 @@ export function itemText(item) {
 }
 
 // What runs, what waits, and how to start and stop it, on every page of Control. Always as high, so that nothing jumps.
+function CutFilm({ state, status }) {
+  const [gone, setGone] = useState(''), [problem, setProblem] = useState(''), last = state.history?.find((i) => i.data);
+  const active = state.running_item || ['executing_queue', 'starting_queue'].includes(state.manager);
+  const cut = last && last.name === 'acquire_from_spec' && ['stopped', 'aborted'].includes(last.outcome) && last.uid !== gone && !active
+    && !(state.queue || []).some((i) => i.data && i.sample === last.sample && i.sample);
+  if (!cut) return null;
+  const name = last.sample || 'The last film';
+  return <div className="cut-film" role="status"><span>Stop now cut {name} in the middle. It was not measured completely and it is not in the queue{status?.shutters?.photon === 'open' ? '. The photon shutter is open' : ''}.</span>
+    <button className="primary" onClick={() => request('queue-repeat', undefined, 'POST', { uid: last.uid, confirmed: true, front: true }).then(() => setGone(last.uid), (err) => setProblem(err.message))}>Put {name} back in front</button>
+    <button className="quiet-link" onClick={() => setGone(last.uid)}>Leave it out</button>{problem && <em className="why bad"> {problem}</em>}</div>;
+}
+
 export default function QueueBar({ state, status, navigate }) {
   const [busy, setBusy] = useState(false), [notice, setNotice] = usePassing(), [asking, setAsking] = useState(false);
   if (!state?.queue_enabled) return null;
   const held = status?.direct_beam; // nothing starts while staff hold the fast shutter open
-  const can = (action) => !busy && !(held && ['start', 'resume'].includes(action)) && !state.errors?.queue && state.queue_actions?.includes(action);
+  const can = (action) => !busy && !(held && ['start', 'resume'].includes(action)) && !(state.exchanging && ['start', 'resume'].includes(action)) && !state.errors?.queue && state.queue_actions?.includes(action);
   async function send(action, question, shutter) {
     setAsking(false);
     if (question && !window.confirm(question)) return;
@@ -54,17 +66,18 @@ export default function QueueBar({ state, status, navigate }) {
   const beamOn = status?.shutters?.photon === 'open' && 'The photon shutter is open.';
   const noBeam = low && 'There is no beam in the ring.';
   // Four places that never move: a press must not land on another button because the text or the scan changed.
-  return <div className={`queue-bar ${paused ? 'paused' : active ? 'running' : waits ? 'waiting' : ''}`} role="group" aria-label="Queue">
+  const exchanging = Boolean(status?.exchange?.exchange), arm = 'The sample exchanger is moving. Hold or Stop it with the buttons at the top of the page: this does not act on the arm.';
+  return <><div className={`queue-bar ${paused ? 'paused' : active ? 'running' : waits ? 'waiting' : ''}`} role="group" aria-label="Queue">
     <div className="queue-buttons">
       {paused ? <button className="primary" disabled={!can('resume')} onClick={() => send('resume', dim && `Continue without beam?\n\n${dim}`)}>Continue</button>
-        : active ? state.pause_pending ? <button disabled={!can('pause-immediate')} onClick={() => send('pause-immediate')} title="Pause now, in the middle of an image if need be">Pause at once</button>
-          : <button disabled={!can('pause-deferred')} title="Pause after the present image. Continue picks up from there" onClick={() => send('pause-deferred')}>Pause</button>
+        : active ? state.pause_pending ? <button disabled={!can('pause-immediate') || exchanging} onClick={() => send('pause-immediate')} title={exchanging ? arm : 'Pause now, in the middle of an image if need be'}>Pause at once</button>
+          : <button disabled={!can('pause-deferred') || exchanging} title={exchanging ? arm : 'Pause after the present image. Continue picks up from there'} onClick={() => send('pause-deferred')}>Pause</button>
           : <button className={waits ? 'primary' : ''} disabled={!can('start')} onClick={() => (stray && !window.confirm(STRAY) ? null : unlit ? setAsking(true) : send('start',
             `Start the queue now?\n\n${more}${waiting[0] ? `\nFirst: ${itemText(waiting[0])}` : ''}\n\nNew data goes to ${status?.proposal || 'an unknown proposal'}.${status && !(status.ring_current > 1) ? '\n\nTHERE IS NO BEAM IN THE RING NOW, so images would be empty.' : ''}`))}>Start</button>}
       {state.stop_pending ? <button disabled={!can('cancel-stop')} onClick={() => send('cancel-stop')}>Carry on instead</button>
         : <button disabled={!can('stop-after')} title="Finish the running scan, then do not start the next" onClick={() => send('stop-after')}>Stop after this</button>}
-      <button className="risky" title="Stop the running scan at once. Images already taken are kept" disabled={!can('stop-plan')} onClick={() => send('stop-plan',
-        `Stop now?\n\n${name}\n\nImages taken so far are kept.${state.count ? ` What is waiting (${more}) stays in the queue and does not start by itself.` : ''}`)}>Stop now…</button>
+      <button className="risky" title={exchanging ? arm : 'Stop the running scan at once. The film in progress is not kept as measured, and it does not stay in the queue'} disabled={!can('stop-plan') || exchanging} onClick={() => send('stop-plan',
+        `Stop now?\n\n${name}\n\nImages taken so far are kept. This film is cut: it is not queued again by itself, and Finch offers to put it back in front.${state.count ? ` What is waiting (${more}) stays in the queue and does not start by itself.` : ''}`)}>Stop now…</button>
       <button onClick={() => navigate('QueueServer')}>Show the queue</button>
       {!active && !waits && last?.run_uids?.[0] && last.outcome === 'completed' && <button className="primary" title="Shows the last scan in the Analysis window" onClick={() => openRun(last.run_uids[0])}>View scan</button>}
     </div>
@@ -73,7 +86,7 @@ export default function QueueBar({ state, status, navigate }) {
         : active ? <><strong>{paused ? 'Paused' : 'Running'}</strong> <span className="queue-now" title={name}>{name || 'going to the next step'}</span></>
           : waits ? <><strong>{state.autostart ? 'Starting' : 'Not running'}</strong> <span className="queue-now">{more}{waiting[0] && ` · next ${itemText(waiting[0])}`}</span></>
             : <span>Nothing is running or waiting.{last && ` Last: ${itemText(last)}, ${last.outcome === 'completed' ? 'done' : `ended with “${last.outcome}”`}${last.finished ? ` at ${new Date(last.finished * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}${last.scan_ids?.length ? `, scan ${last.scan_ids[0]}` : ''}.`}</span>}</div>
-      <div className="second">{waits && state.other_bar && !notice ? <span role="alert">{state.other_bar}. Change it before you press Start.</span> : (notice || dark || noBeam) ? <span role="alert">{(notice.length > 60 ? '' : notice) || dark || noBeam}{(dark || noBeam) && !notice && <HelpLink id="no-beam" title="What to do when there is no beam" />}{active && more && !notice && ` then ${more}`}</span>
+      <div className="second">{state.exchanging && waits && !active && !notice ? <span role="alert">Start waits: {state.idle_blocker}</span> : waits && state.other_bar && !notice ? <span role="alert">{state.other_bar}. Change it before you press Start.</span> : (notice || dark || noBeam) ? <span role="alert">{(notice.length > 60 ? '' : notice) || dark || noBeam}{(dark || noBeam) && !notice && <HelpLink id="no-beam" title="What to do when there is no beam" />}{active && more && !notice && ` then ${more}`}</span>
         : active ? <span>{[running?.points > 1 && (done != null ? `image ${done} of ${running.points}` : `${running.points} images`), running?.seconds > 0 && `at least ${duration(running.seconds)}`,
           more && `then ${more}`, state.pause_pending ? 'pausing after this image…' : state.stop_pending ? 'the queue stops after this' : paused && beamOn].filter(Boolean).join(' · ')}</span>
           : <span>{beamOn}</span>}</div>
@@ -87,5 +100,5 @@ export default function QueueBar({ state, status, navigate }) {
       <button disabled={!can('start')} onClick={() => send('start')}>Start without beam</button>
       <button onClick={() => setAsking(false)}>Do not start</button>
     </div>}
-  </div>;
+  </div><CutFilm state={state} status={status} /></>;
 }

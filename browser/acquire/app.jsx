@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import Alignment from './Alignment';
 import BeamSetup from './BeamSetup';
 import Exchanger from './Exchanger';
-import { HomingAsk, HomingReminder } from './Homing';
+import { HomingAsk, HomingReminder, StageNote } from './Homing';
 import { CheckPositions } from './BarTools';
 import Go from './Go';
 import Next from './Next';
@@ -675,7 +675,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
           {state?.bookmarks_enabled && ['Camera', 'Alignment', 'Environment', 'Experiment', 'QueueServer'].includes(page) && <Next {...{ page, state, bookmarks, usePoll, navigate, measure }} camera={camera} />}
         </div>
         <HomingAsk />
-        {['Camera', 'Samples'].includes(page) && <HomingReminder bookmarks={bookmarks} />}
+        {['Camera', 'Samples'].includes(page) && <><StageNote /><HomingReminder bookmarks={bookmarks} /></>}
         <Go item={state?.running_item} request={request} />
         {receipt && <p role="status">{receipt}</p>}
         {page === 'Camera' && state?.command?.plan === 'load_sample' && state.command.outcome !== 'completed' && !['sending', 'accepted'].includes(state.command.state) && <p role="status">
