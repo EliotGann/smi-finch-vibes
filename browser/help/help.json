@@ -2,8 +2,21 @@
   "walkthroughs": [
     {
       "id": "place-samples",
-      "title": "Place samples on a bar, one by one",
-      "intro": "Tell Finch once where each sample is. After that it can go back to any sample by its name. The pictures come from a practice beamline.",
+      "group": "Your first bar",
+      "title": "Place samples on a bar",
+      "also": [
+        "bar",
+        "holder",
+        "capillaries",
+        "films",
+        "slot",
+        "spacing",
+        "pitch",
+        "click",
+        "position",
+        "where is my sample"
+      ],
+      "intro": "Tell Finch once where each sample is. After that it goes back to any sample by its name. The pictures come from a practice beamline.",
       "steps": [
         {
           "text": "Open Camera and press Add or place samples. A line under the button says what a click will do.",
@@ -11,67 +24,101 @@
           "alt": "The Camera page with the button Add or place samples pressed"
         },
         {
-          "text": "Bring the first sample into the big camera picture. The Stage drop-down above the picture decides what the buttons beside it move. Fine stage (piezo) moves a little, 500 µm a press at first, to centre a sample. Coarse stage (Huber) moves millimetres and is the one to take from one end of a bar to the other: type a step in its box. Focus Z (Up and Down) brings the sample to the right height, which the small top-down picture shows."
+          "text": "Bring the first sample into the big camera picture. The Stage drop-down above the picture says what the buttons beside it move: Fine stage (piezo) for small steps, Coarse stage (Huber) for millimetres, for example along the bar (type a step in its box). Focus Z brings the height right, which the small top-down picture shows."
         },
         {
-          "text": "Click on the sample in the big picture. Clicking the small top-down picture only enlarges it. A small form opens next to the sample.",
+          "text": "Click the sample in the big picture (the small picture only enlarges). A form opens: type the name, choose the bar under Holder or choose New holder, press Save. The sample now has a saved position of both stages.",
           "picture": "place-2-form.webp",
           "alt": "A form with sample name, details and holder, next to the clicked sample"
         },
         {
-          "text": "Type the name of the sample. For Holder choose the bar, or choose New holder and give the bar a name. Press Save. The sample now has a saved position (both stages, the fine and the coarse one), and a ring and its name on the picture.",
+          "text": "Move to the next sample and click again. When the samples are already in the list, the bar says Click and the name of the next one: Skip leaves it, ◀ Back goes to the one before, New one instead adds samples that are not in the list. Back to, below the picture, takes the stage back to an earlier place.",
           "picture": "place-3-saved.webp",
           "alt": "The camera picture with the saved sample marked and named"
         },
         {
-          "text": "If the samples are already in the list (typed in, or from a spreadsheet), the bar says Click and the name of the next sample, and a click saves the position of that sample instead of opening a form. Skip leaves it for later, ◀ Back goes to the sample before, and New one instead goes back to adding samples that are not in the list."
-        },
-        {
-          "text": "Move the stage to the next sample and click again. If you moved the stage the wrong way, Back to, below the picture, takes it back to an earlier place. A small arrow at a sample means that its saved height is above or below the present height: choose the sample to see how far."
-        },
-        {
-          "text": "Have many samples in a row? After two are placed, read Place a whole bar. A list of samples can also come from a spreadsheet: Samples, then Import a spreadsheet."
-        },
-        {
-          "text": "Open Samples and check the list: every sample should show its holder and Saved under Position. Use Edit to fix a name.",
-          "picture": "place-4-list.webp",
-          "alt": "The Samples page with a table of samples and the bar on the stage"
-        }
-      ]
-    },
-    {
-      "id": "place-bar",
-      "title": "Place a whole bar",
-      "intro": "For many samples in a row, such as 30 films on a bar. Finch works out the positions of the others from the ones you placed. This is a good start and not a measurement: look at some of them before you trust them.",
-      "steps": [
-        {
-          "text": "Have all the samples in the list, on the bar that is on the stage. A spreadsheet with a column such as Slot on bar (1, 2, 3 …) does it best: Samples, then Import a spreadsheet."
-        },
-        {
-          "text": "Place the first and the last sample of the bar on the camera, as in Place samples on a bar, one by one. The two that are farthest apart give the best spacing, because a small error grows with the distance."
-        },
-        {
-          "text": "Press Add or place samples. Beside ◀ Back, Click NAME, Skip ▶ and Step to it there is now All N by spacing…; press it. The panel is called Distance from one sample to the next and shows the spacing in each axis and the first positions. Positions from says how Finch counts: Slot on bar takes each sample's number from the spreadsheet times the spacing, so empty slots are right; the order on the holder counts the samples as listed. You can type another spacing, and Use the measured spacing goes back. Samples that would be out of the stage's reach are named and not placed.",
+          "text": "Many in a row? Place the first and the last, then press All N by spacing…. The panel Distance from one sample to the next shows the spacing in each axis and the first positions; Positions from says whether Finch counts by Slot on bar or by the order on the holder. Press Place N samples, to be confirmed.",
           "picture": "place-5-all.webp",
-          "alt": "The panel All others by spacing with the spacing and the first positions"
+          "alt": "The panel Distance from one sample to the next with the spacing and the first positions"
         },
         {
-          "text": "Press Place N samples, to be confirmed. The positions are now worked out, not yet confirmed: the list says To be confirmed and a half-filled circle stands beside the name."
-        },
-        {
-          "text": "Look at some of them: choose a sample and go to it, or press Step to it, and see on the camera that the film is in the beam. Correct one by clicking it in the picture, which saves where you clicked."
-        },
-        {
-          "text": "Open the sample list (Show sample list at the left) and press Confirm all N only after you looked. Measure samples warns as long as positions are not confirmed.",
+          "text": "Worked-out positions are not seen yet: the list says To be confirmed. Go through them on the camera (see Positions from a spreadsheet), and press Confirm all only after you looked.",
           "picture": "place-6-confirm.webp",
           "alt": "The sample list with the note about positions worked out and the button Confirm all"
         }
       ]
     },
     {
+      "id": "positions-table",
+      "group": "Your first bar",
+      "title": "Positions from a spreadsheet",
+      "also": [
+        "spreadsheet",
+        "table",
+        "positions from a table",
+        "import",
+        "excel",
+        "csv",
+        "headings",
+        "columns",
+        "x y z",
+        "hexa",
+        "list of positions",
+        "scripts",
+        "offset",
+        "exposure",
+        "length",
+        "points",
+        "phi",
+        "zero angle",
+        "restart"
+      ],
+      "intro": "If you have a table of names and positions from your own scripts, Finch reads it. Positions from a table are a start: you confirm them on the camera.",
+      "steps": [
+        {
+          "text": "Open Samples and press Import a spreadsheet…. Choose an Excel or CSV file, or paste cells copied from a spreadsheet. One row for each sample, with headings.",
+          "picture": "import-1-columns.webp",
+          "alt": "The import with the columns recognised and the line saying what it would do"
+        },
+        {
+          "text": "Known headings: name or sample; bar, holder or plate; notes; x, y, z in µm for the fine stage; hexa x, hexa y, hexa z (mm) for the coarse stage; and for single samples exposure, length, points, step, offset x, offset y, phi (or rotation, zero angle). A plain x and y with only small numbers are taken as millimetres, the coarse stage. All other columns are kept with the data. Finch asks about each yellow column: Yes, No, or Yes to all."
+        },
+        {
+          "text": "Type the bar the samples are on, and tick It is on the stage now if it is. Read the line under the table: new samples, the holder it creates, how many positions are from the list and to be confirmed, and warnings: positions below 100 that look like millimetres, or out of the stage's reach (those are left out). Press Import N samples."
+        },
+        {
+          "text": "Samples now says Next: nobody has seen N positions. Press Check on the camera: the stage goes to each position and asks Is NAME in the beam? The cross marks the beam. Yes, go to the next; Yes to all the rest… when the first ones were right; No, place it again, and click its right place; Stop.",
+          "picture": "check-1-beam.webp",
+          "alt": "The camera with the question Is Fe-03 in the beam and its buttons"
+        },
+        {
+          "text": "If the whole bar sits differently from the list, do not place every film. Place one sample again and press Shift the other N by the same, or open the sample list and press Shift the whole bar…, type the shift in µm for X and Y and press Shift. Look at the first and the last one afterwards.",
+          "picture": "shift-1-bar.webp",
+          "alt": "The form to shift all positions of a bar by some micrometres"
+        },
+        {
+          "text": "When all are confirmed, Finch says so and offers Measure them…. A corrected list imported again changes only the positions that nobody has seen or confirmed yet."
+        }
+      ]
+    },
+    {
       "id": "measure-all",
+      "group": "Your first bar",
       "title": "Measure all of them",
-      "intro": "One image of every sample on the bar, on both detectors. The same steps work for the other kinds of measurement.",
+      "also": [
+        "background",
+        "offset",
+        "condition",
+        "names of the files",
+        "file names",
+        "bkg",
+        "camera picture",
+        "combine",
+        "start from",
+        "what changes",
+        "calibrant"
+      ],
+      "intro": "One kind of measurement on every sample of the bar. The other how-tos only change what is ticked.",
       "steps": [
         {
           "text": "Look at the status bar first. You want a ring current of about 400 mA, the right proposal, and nothing red. If it says No beam, read What to do when there is no beam. The proposal is where new data go: compare it with the calendar at the top of this page.",
@@ -79,91 +126,505 @@
           "alt": "The status bar and queue bar of the Control window"
         },
         {
-          "text": "Open Experiment, then Measure samples. Under Samples press Choose all, or take a few samples out of the list with the small crosses. If the note says that positions were worked out and not yet confirmed, look at them on the camera first.",
+          "text": "Open Experiment, then Measure samples. Under Samples press Choose all N placed on the bar, or cross out some. Leave out those with… drops samples by a column of your list, such as the thickness. (On Samples, Measure them… and Measure these N… bring you here with the samples chosen.)",
           "picture": "measure-2-samples.webp",
           "alt": "The Experiment page with the samples chosen and the measurement settings"
         },
         {
-          "text": "Under Measurement choose what to do at each sample (one image, images at several WAXS angles, an energy scan, or images at several temperatures), the detectors, and the exposure of each image. Photon shutter: open first and close at the end are both ticked; leave them, and Finch opens the shutter before the first image and closes it after the last."
+          "text": "Start from the kind of experiment: one image, WAXS angles, thin films at grazing incidence, positions, energy, temperatures, rotation series or time. Under What changes, slowest first, tick anything more: all of it is combined, the first ticked is the slowest, and a line says N × M = images of each sample. Choose the Detectors and the exposure of each image."
         },
         {
-          "text": "Press Check the plan. Finch lists every step and says how long it takes at least, not counting moves, readout and heating. Read the red lines: they say what is not certain, such as positions that nobody has looked at. Between samples both stages move to where each sample was saved.",
+          "text": "Under Pictures, background, offset, condition, names: a camera picture of each sample; also a background beside each sample (its name ends _bkg); measure beside the saved positions by some µm; a Condition such as -0.5 V that is kept with the data; text to add to every name, such as _run2. Photon shutter: open first and close at the end are both ticked; leave them."
+        },
+        {
+          "text": "Press Check the plan. Finch shows the scans, the images, the least time, every step, and notes, among them how the images will be named. Red lines say what is not certain, such as positions that nobody has looked at. Between samples both stages move to where each sample was saved.",
           "picture": "measure-3-plan.webp",
           "alt": "The plan with the number of scans, the minimum time and the list of steps"
         },
         {
-          "text": "Add and start now puts the scans in the queue and starts it at once; Add these N scans to the queue only adds them, and you press Start in the queue bar at the top later. Either way Finch asks first, and the question says how many scans wait and to which proposal new data go. Confirm.",
+          "text": "Add and start now puts the scans in the queue and starts it at once; Add these N scans to the queue only adds them, and you press Start later. Either way Finch asks first, and says to which proposal new data go. Confirm.",
           "picture": "measure-4-running.webp",
           "alt": "The queue bar showing a running measurement"
+        }
+      ]
+    },
+    {
+      "id": "grazing-films",
+      "group": "More kinds of measurement",
+      "title": "Films at grazing incidence",
+      "also": [
+        "gisaxs",
+        "giwaxs",
+        "incidence angle",
+        "aligned",
+        "misaligned",
+        "could not be aligned",
+        "not aligned",
+        "alignment",
+        "critical angle",
+        "surface",
+        "height",
+        "films"
+      ],
+      "intro": "Thin films are measured at angles of a fraction of a degree. Finch can align each film first and keeps the result with the sample.",
+      "steps": [
+        {
+          "text": "Place the films (Samples, Camera). In Experiment, Measure samples, choose them and Start from Thin films at grazing incidence. That ticks WAXS angle and Incidence angle: type the Incidence angles (°), such as 0.1, 0.2, and the WAXS angles.",
+          "picture": "grazing-1-films.webp",
+          "alt": "The Experiment page with incidence angle ticked, the alignment choice and the plan"
         },
         {
-          "text": "The queue bar says what runs and what waits. Finished scans are in Analysis, see See and compare the results."
+          "text": "Align the surface: of every sample first, only of samples not aligned yet, again at every temperature, or no, use the saved angles. Under How to align: the method (full takes about 90 s, quick when it is nearly right), the angle of the reflection, and what to do if a sample cannot be aligned: measure it as saved, mark it, go on, or stop the queue. Incidence angles count from the angle saved or aligned with each sample."
+        },
+        {
+          "text": "Check the plan: every film starts with its Align step, and about 90 s are counted for each alignment. Nothing moves a film in Y after its alignment, because Y is the height of the surface. If the choices are greyed out and say that aligning needs an update of the beamline software, choose no, use the saved angles, or ask staff."
+        },
+        {
+          "text": "A film that could not be aligned is measured at its saved position. The sample list says not aligned, the queue says done, but its surface could not be aligned, and the Measured heading counts them. Look at that film on the camera: is it in the beam and lying flat? Then measure it again with Align the surface only of samples not aligned yet."
+        },
+        {
+          "text": "For new spots tick New spots, never the same place twice. For films they are spread along X only. Spots each time, within so many µm, says how many images share the area, and how far apart they are."
         }
       ]
     },
     {
       "id": "energy-scan",
+      "group": "More kinds of measurement",
       "title": "Scan the energy across an absorption edge",
+      "also": [
+        "edge",
+        "tender",
+        "4 keV",
+        "xanes",
+        "resonant",
+        "calibration",
+        "offset",
+        "mirror",
+        "energy"
+      ],
       "intro": "The sample is measured at many X-ray energies around the edge of one element, for example iron at 7.11 keV. Finch stays on one side of 4 keV: an energy scan that crosses 4 keV needs staff, see Tender X-rays and the 4 keV limit.",
       "steps": [
         {
-          "text": "Open Experiment, then Measure samples, and choose the samples as in Measure all of them."
-        },
-        {
-          "text": "At each sample choose Energy scan across an absorption edge. Choose the Edge from the list. Finch scans from 3 % below the edge to 10 % above it, and takes the finest steps within 1 % of the edge.",
+          "text": "In Experiment, Measure samples, choose the samples and Start from Energy scan across an absorption edge. Choose the Edge from the list. Finch scans from 3 % below the edge to 10 % above it, and takes the finest steps within 1 % of the edge.",
           "picture": "energy-1-edge.webp",
           "alt": "The edge list, the number of energies and the energy regions"
         },
         {
-          "text": "The slider Energies sets how many energies are taken, about 80 at first. More energies take longer and show finer detail. You can change the regions: where they start and end and how large the steps are, and add a region."
+          "text": "The slider Energies sets how many energies are taken, about 80 at first. You can change the regions: where they start and end and how large the steps are, and add a region."
         },
         {
-          "text": "Choose the Direction. Tick Repeat each scan backwards if you want to check that the beam did not change the sample, or A new spot for each energy if the sample is large enough (it is greyed out, with the reason, when the beamline cannot do it now). Leave Go back to the present energy at the end ticked unless you want to stay at the last energy.",
+          "text": "If the edge of your sample lies a few eV beside its book value, type Move all of them by N eV: the whole list moves by that."
+        },
+        {
+          "text": "Choose the Direction. Tick Repeat each scan backwards to check that the beam did not change the sample. Tick New spots, never the same place twice, if each energy should have its own spot. Leave Go back to the present energy at the end ticked unless you want to stay at the last energy.",
           "picture": "energy-2-options.webp",
-          "alt": "The options for direction, repeating backwards and a new spot for each energy"
+          "alt": "The options for direction, repeating backwards and new spots"
         },
         {
-          "text": "Press Check the plan and read the time. Then Add and start now, or Add these scans to the queue and Start, as before. With Repeat each scan backwards, each sample is two rows in the queue: the scan and the scan backwards."
+          "text": "Press Check the plan and read the time. With Repeat each scan backwards, each sample is two rows in the queue: the scan and the scan backwards."
         }
       ]
     },
     {
-      "id": "heat-series",
-      "title": "Measure at several temperatures, and vent",
-      "intro": "For samples on the heating stage (Linkam). The heater is part of the queue: it goes to a temperature, waits, and the samples are measured.",
+      "id": "heat-spots",
+      "group": "More kinds of measurement",
+      "title": "Heat, and measure fresh spots at every temperature",
+      "also": [
+        "temperature",
+        "linkam",
+        "heater",
+        "ramp",
+        "melt",
+        "anneal",
+        "hold",
+        "wait",
+        "soak",
+        "fresh spots",
+        "new spots",
+        "vent",
+        "potentiostat"
+      ],
+      "intro": "For samples on the heating stage (Linkam). The heater is part of the queue: it goes to a temperature, waits, and the samples are measured, each on new spots if you want.",
       "steps": [
         {
-          "text": "The heating stage must be connected: the status bar then shows Heater and its temperature. Check on Environment that the chamber says Ready for scans if the measurement needs vacuum."
+          "text": "The heating stage must be connected: the status bar then shows Heater and its temperature. In Experiment, Measure samples, choose the samples and Start from Images at several temperatures. If the heating stage is not connected the choice is greyed out and says so."
         },
         {
-          "text": "Open Experiment, then Measure samples, choose the samples, and at each sample choose Images at several temperatures. If the heating stage is not connected the choice is greyed out and says so.",
+          "text": "Under Temperatures (°C) type a list such as 30, 60, 90, or a range 30 to 90 by 10, or up and down: 30, 60, 30. A longer wait at one of them goes in brackets, in seconds: 50 (1800) means 1800 s at 50 °C. Under Once it is there within 1 °C, wait type the wait for the others. Afterwards: turn the heater off, or stay at the last temperature.",
           "picture": "heat-1-temperatures.webp",
-          "alt": "The Experiment page with the temperatures and the waiting time"
+          "alt": "The temperatures, the waiting time and the new spots"
         },
         {
-          "text": "Under Temperatures (°C) type the list, such as 30, 60, 90. Under Wait at each temperature type the seconds: the heater goes to the temperature, waits until it is within 1 °C, then waits this long before the first image. The order stays as you typed it. Every chosen sample is measured at one temperature before the heater goes on, and Finch reverses the sample order every second time to save moves."
+          "text": "Tick New spots, never the same place twice, and set Spots each time, for example 3, within so many µm. The spots never repeat, also not at the next temperature, and they keep away from places where the queue measured that sample before."
         },
         {
-          "text": "Press Check the plan. The red lines say that the heater stays at the last temperature afterwards and that the time to heat and cool is not counted in the total. Press Add and start now, or add the scans to the queue and press Start."
+          "text": "Press Check the plan. All samples are measured at one temperature before the next, and every second time in the other order. The time to heat and cool is not counted. The measured temperature is recorded with every image."
         },
         {
-          "text": "Afterwards the heater stays at the last temperature. Turn it off when you do not need it: Environment, Heating stage, Turn off.",
+          "text": "By hand, on Environment: type a Temperature and a Rate (°C/min). Set now sets the target and returns at once and does not wait; Add to queue puts it between scans; Turn off stops the heater.",
           "picture": "heat-2-heater.webp",
           "alt": "The Environment page with the sample chamber and the heating stage"
         },
         {
-          "text": "By hand: on Environment type a Temperature and a Rate (°C/min). Set now sets the target and returns at once: it does not wait for the temperature. Add to queue does the same as a queue step, between scans. The status bar shows the heater as the temperature now and the target."
-        },
-        {
-          "text": "To change samples, let the heater cool or turn it off, then press Vent now on Environment (the red button). It asks you to check that the sample and the heater are safe for air. When a queue is waiting there is also Vent after the queue, then pause. Pump now asks you to check that the chamber door is closed. Moves of the stages stay possible meanwhile; changes of energy and angle wait.",
+          "text": "To change samples, let the heater cool or turn it off, then press Vent now (red). It asks you to check that the sample and heater are safe for air. Pump now asks you to check that the chamber door is closed.",
           "picture": "heat-3-vent.webp",
           "alt": "The sample chamber with the buttons Vent now and Pump now"
         }
       ]
     },
     {
+      "id": "rotation-series",
+      "group": "More kinds of measurement",
+      "title": "A rotation series (CD-SAXS)",
+      "also": [
+        "phi",
+        "rotation",
+        "cd-saxs",
+        "cdsaxs",
+        "gratings",
+        "tomography",
+        "dies",
+        "reference image",
+        "zero angle",
+        "turn"
+      ],
+      "intro": "The sample is turned in the beam, for gratings, CD-SAXS or tomography, with an image at every angle.",
+      "steps": [
+        {
+          "text": "In Experiment, Measure samples, choose the samples and Start from Rotation series (gratings, CD-SAXS, tomography). Type the angles: From, to and every, in degrees. These are the angles that the stage shows (phi).",
+          "picture": "rotation-1-series.webp",
+          "alt": "The rotation angles and the reference images"
+        },
+        {
+          "text": "If a sample faces the beam at an angle other than 0°, move the whole range by it. For single samples put it in the spreadsheet, in a column named phi, rotation or zero angle: the page then says for how many samples their own zero angle is used."
+        },
+        {
+          "text": "A reference image before and after, at 0° (or your reference angle), is ticked: comparing the two shows whether the beam changed the sample."
+        },
+        {
+          "text": "Tick more under What changes if you need it, for example the WAXS angle or the temperature. Choose the Detectors you need."
+        },
+        {
+          "text": "Press Check the plan: the images of each sample are counted, and so is the time. If Finch cannot read the rotation of the stage it cannot promise to return it: it refuses the plan and says so, then ask staff."
+        }
+      ]
+    },
+    {
+      "id": "follow-time",
+      "group": "More kinds of measurement",
+      "title": "Follow something in time",
+      "also": [
+        "potentiostat",
+        "electrochemistry",
+        "echem",
+        "kinetics",
+        "time series",
+        "timelapse",
+        "voltage",
+        "humidity",
+        "condition",
+        "live"
+      ],
+      "intro": "The same image again and again while something changes in or around the sample.",
+      "steps": [
+        {
+          "text": "In Experiment, Measure samples, choose the sample (or Only where the stage is now) and Start from Images again and again over time. Type how many images and the seconds between them: the page says about how many minutes that is.",
+          "picture": "follow-1-time.webp",
+          "alt": "The time series with the number of images and the condition"
+        },
+        {
+          "text": "Finch does not control a potentiostat, a lamp or a pump: set them on their own instrument. To keep what you set with the data, type it under Pictures, background, offset, condition, names, Condition (such as -0.5 V, 80 % humidity). It is stored with every scan and can be searched for."
+        },
+        {
+          "text": "Time is the fastest change. Tick the temperature or the WAXS angle as well, and the time series is repeated for each of them."
+        },
+        {
+          "text": "Press Check the plan, then Add and start now. Every image has its time. You can stop at any moment and keep what was taken."
+        },
+        {
+          "text": "Look at the result in Analysis while it runs: the queue bar says which image the scan is at."
+        }
+      ]
+    },
+    {
+      "id": "well-plate",
+      "group": "More kinds of measurement",
+      "title": "A well plate",
+      "also": [
+        "plate",
+        "wells",
+        "well",
+        "384",
+        "96",
+        "48",
+        "24",
+        "rows",
+        "columns",
+        "a1",
+        "b12",
+        "tray",
+        "grid",
+        "corners",
+        "blank",
+        "empty well"
+      ],
+      "intro": "A plate has rows and columns of wells named like A1 or B12. Finch fills in all wells from three or more that you place, also when the plate is turned.",
+      "steps": [
+        {
+          "text": "Put the wells in the list with names such as A1, A2 … H12, in the name column or in a column of their own (Samples, Import a spreadsheet…), on the bar that carries the plate."
+        },
+        {
+          "text": "On Camera press Add or place samples and place three wells at the corners, for example A1, A12 and H1: click each on the picture."
+        },
+        {
+          "text": "Press All N by spacing…. The panel is now called The wells of the plate. Positions from: the names, as wells of a plate (A1, B2 …), or the column with the wells. It says how many wells it worked from, the spacing from column to column and from row to row, and how well they fit. A fourth corner placed shows the fit; a miss of more than 100 µm is flagged: look again at the placed wells."
+        },
+        {
+          "text": "Press Place N samples, to be confirmed. Check some of them on the camera (Samples, Next: Check on the camera)."
+        },
+        {
+          "text": "Choose all and measure. The order of the plan is the order of the chosen samples: press ↑ beside a sample to measure it earlier, for example an empty well for the background. Also a background beside each sample is under Pictures, background, offset, condition, names."
+        },
+        {
+          "text": "If the plate was pushed, place one well again and press Shift the other N by the same."
+        }
+      ]
+    },
+    {
+      "id": "several-bars",
+      "group": "More kinds of measurement",
+      "title": "Several bars in one night",
+      "also": [
+        "bar",
+        "bars",
+        "exchange",
+        "exchanger",
+        "tray",
+        "holder",
+        "change",
+        "swap",
+        "several holders",
+        "overnight",
+        "night"
+      ],
+      "intro": "Samples of more than one bar can be in one plan. They are measured bar by bar, the one on the stage first.",
+      "steps": [
+        {
+          "text": "Have the samples of every bar in the list with positions, each on its own bar (Samples). Bars whose samples have no positions yet are not offered."
+        },
+        {
+          "text": "In Experiment, Measure samples, press Choose all N placed on the bar on the stage, then Also all N on BAR for each other bar. A line says Samples on 2 bars."
+        },
+        {
+          "text": "Check the plan: it shows what happens at each bar change. With a sample exchanger it brings the next bar by itself. Without one the shutter closes and the queue stops, and the step says: Put BAR on the stage, say so under On the stage, and press Start."
+        },
+        {
+          "text": "At the stop, change the bar by hand, choose it under On the stage (in the sample list, or Samples), and press Start. A queue does not start while another bar is on the stage: Finch says which one is expected."
+        },
+        {
+          "text": "An alignment of films belongs to the bar's mounting: when the bar is put on the stage again, it ends, and the films are aligned again the next time. Plan only as many bars as you can attend without an exchanger."
+        }
+      ]
+    },
+    {
+      "id": "stop-safely",
+      "group": "While it runs, and afterwards",
+      "title": "Stop safely",
+      "also": [
+        "stop",
+        "pause",
+        "abort",
+        "cancel",
+        "emergency"
+      ],
+      "intro": "Stopping never loses the images already taken. Choose the gentlest button that is enough.",
+      "steps": [
+        {
+          "text": "Stop after this lets the present scan finish, then the queue stops. Nothing is cut short. Use it when you just want to end the run. The button then reads Carry on instead, if you change your mind.",
+          "picture": "stop-1-bar.webp",
+          "alt": "The queue bar with Pause, Stop after this and Stop now"
+        },
+        {
+          "text": "Pause stops at the end of the present image. Continue goes on from there."
+        },
+        {
+          "text": "Stop now asks first. It ends the running scan at once. The images taken so far are kept, and the scan is called stopped, not failed. What was waiting stays in the queue and does not start by itself."
+        },
+        {
+          "text": "Closing a shutter never asks. If something is wrong at the sample, press Close shutter on the Camera page first, then stop the queue."
+        },
+        {
+          "text": "If you are not sure, press Pause, close the shutter and call the local contact, see the top of this page. To measure again what was cut, see Carry on after a stop."
+        }
+      ]
+    },
+    {
+      "id": "carry-on",
+      "group": "While it runs, and afterwards",
+      "title": "Carry on after a stop",
+      "also": [
+        "resume",
+        "restart",
+        "repeat",
+        "redo",
+        "carry on",
+        "continue",
+        "did not work",
+        "failed",
+        "start from sample",
+        "skip sample",
+        "rerun",
+        "re-run",
+        "_rerun",
+        "missing"
+      ],
+      "intro": "After a stop, a failure, a night without beam: measure again only what is missing.",
+      "steps": [
+        {
+          "text": "Open Queue. Under Measured every step shows how it ended: done, stopped, failed, without beam or not aligned. On Samples the Measured column says the same for each sample: measured, waiting, failed, without beam."
+        },
+        {
+          "text": "Press Repeat the N that did not work… to add all of those again; Finch lists them first. A scan that you repeated and that worked is not offered again. Repeat beside one row repeats only that one, at the sample's present position. A repeated scan goes in before the step that closes the shutter at the end of the queue."
+        },
+        {
+          "text": "To carry on with the rest of a batch instead: in Experiment, Measure samples keep the same settings (they are remembered), press Choose all, then Leave out the N measured or waiting already. Only what is left is planned."
+        },
+        {
+          "text": "A scan that stops the queue by an error leaves the photon shutter open: close it on the Camera page if you do not go on at once."
+        },
+        {
+          "text": "Press Check the plan again, then Add and start now."
+        }
+      ]
+    },
+    {
+      "id": "hand-over",
+      "group": "While it runs, and afterwards",
+      "title": "Hand over to the next shift",
+      "also": [
+        "shift change",
+        "next person",
+        "end of beam time",
+        "finish"
+      ],
+      "intro": "A few minutes at the end of your beam time. Everything the next person needs is on the Queue page.",
+      "steps": [
+        {
+          "text": "Open Queue. Under Waiting you see what is still to do and for how long; Remove all… empties it if it should not run. The queue bar at the top says what runs now."
+        },
+        {
+          "text": "Under Measured, newest first, every step shows when it ended, the sample, what was done and its Result: done, stopped, failed, without beam and why, or not aligned. The heading counts the ones that were not done. View opens a scan in Analysis; Repeat adds it again.",
+          "picture": "handover-1-queue.webp",
+          "alt": "The Queue page with Waiting and Measured, each step with its result and a Repeat button"
+        },
+        {
+          "text": "Tell the next person which proposal is active (status bar), whether the heater is on and at what temperature, whether the photon shutter is open, and which bar is on the stage. Close what you do not need: the shutter, and the heater (Environment, Turn off)."
+        }
+      ]
+    },
+    {
+      "id": "no-beam",
+      "group": "While it runs, and afterwards",
+      "title": "What to do when there is no beam",
+      "also": [
+        "beam",
+        "ring",
+        "dump",
+        "shutter",
+        "empty images",
+        "no data",
+        "without beam",
+        "refill"
+      ],
+      "intro": "X-rays need the storage ring to hold beam and the photon shutter to be open. Finch shows both at the left of the status bar.",
+      "steps": [
+        {
+          "text": "Look at the status bar. Its first item shows the ring current in mA, about 400 when all is well. No beam in red means the ring has lost it. A closed photon shutter also gives no X-rays.",
+          "picture": "nobeam-1-status.webp",
+          "alt": "The status bar showing No beam and a closed photon shutter"
+        },
+        {
+          "text": "Check the calendar at the top of this page. On days of maintenance, machine studies or interlock tests there is no beam for users, whatever the ring shows."
+        },
+        {
+          "text": "Check the plan and the Start question say that there is no beam in the ring now. While a scan runs and the ring loses the beam, what runs waits and carries on by itself 10 minutes after the ring is back above 350 mA; the queue bar says so. If it says the automatic pause is switched off, images taken now are empty.",
+          "picture": "nobeam-2-queue.webp",
+          "alt": "The queue bar saying that there is no beam in the ring"
+        },
+        {
+          "text": "Nothing in Finch brings the beam back. Do not start the queue again and again. Stop what runs (Stop now) if you do not want to wait, and call the local contact, see the top of this page."
+        },
+        {
+          "text": "When the beam is back: press Open shutter on the Camera page if the photon shutter is closed, take one image with Quick scan, Measure now, to see that the detector shows scattering, then carry on."
+        },
+        {
+          "text": "To find the scans taken without beam open Queue. Under Measured the heading counts them and their Result says without beam and why. Press Repeat the N that did not work…, or Repeat beside one of them, and then Start.",
+          "picture": "handover-1-queue.webp",
+          "alt": "The Queue page with Waiting and Measured, each step with its result and a Repeat button"
+        }
+      ]
+    },
+    {
+      "id": "see-results",
+      "group": "While it runs, and afterwards",
+      "title": "See and compare the results, and find your data",
+      "also": [
+        "where are my data",
+        "data",
+        "files",
+        "names of the files",
+        "file names",
+        "folder",
+        "download",
+        "export",
+        "results",
+        "tiled",
+        "path",
+        "analysis",
+        "scans not found",
+        "calibrant",
+        "background"
+      ],
+      "intro": "Results are in the Analysis window. Finch needs your data reading login there, which is separate from the data taking login in Control.",
+      "steps": [
+        {
+          "text": "Your data are saved while you measure, under the proposal that is active (status bar). They are not files that you pick: read them in Analysis. Press Open Analysis window in the Control window, or open Finch's Analysis address, and log in for data reading if the header asks you. Check Cycle and Proposal in the Scans panel: if your newest scans are not there, press Refresh data and look at the cycle.",
+          "picture": "results-1-scans.webp",
+          "alt": "The Analysis window with the scan search and the page list"
+        },
+        {
+          "text": "Overview shows a proposal as a table with one row for each sample: how many scans, how many measurements, SAXS and WAXS, when it was last taken, and how many succeeded, were stopped, failed or have no end. Click a sample to see its newest scans in Explore. Tick Only measurements to leave out alignment and test shots. Or find a scan in the Scans panel by sample name (a part of it is enough) or scan number."
+        },
+        {
+          "text": "Explore shows the detector pictures, SAXS and WAXS. Detector, Log, Grey out mask, the Frame slider and Image number are in one row: step through the images of a scan with the slider or by typing an Image number. Colours, range and tools (press to unfold) holds the colour scale and the other tools. Drag or scroll on the picture to zoom, double click shows it whole. Grey pixels are masked or negative."
+        },
+        {
+          "text": "Process data, view Process, turns the pictures into curves of intensity against q: press Process primary scan, or Batch process N selected for several scans. The line under the buttons says the expected time, such as about 20 s for one image; 800 images take about ten minutes. Fill gaps between pixels, under Reduction parameters, is on by default."
+        },
+        {
+          "text": "Compare I(q) puts several samples, or several energies, in one plot. Tick several scans in the Scans panel and their I(q) appear in one plot. A scan is calculated first (the button says how long). You can subtract or shift curves and download the data or the picture. See I(q) in the words below for the unit."
+        },
+        {
+          "text": "To take files with you: Process data, view Export, Download to this computer; Write to the proposal folder is a separate choice. The plan of a measurement says how its images will be named, for example Fe-01_16100.00eV_wa00.0_ai0.100."
+        }
+      ]
+    },
+    {
       "id": "align-edge",
+      "group": "Alignment and staff",
       "title": "Align an edge on the Alignment page",
+      "also": [
+        "alignment",
+        "align",
+        "edge",
+        "peak",
+        "scan a motor",
+        "slit",
+        "diode",
+        "beam monitor",
+        "centre",
+        "center"
+      ],
       "intro": "Find where an edge or a peak is by scanning one motor and reading a beam monitor, the pin diode or a detector, then move there.",
       "steps": [
         {
@@ -188,111 +649,15 @@
       ]
     },
     {
-      "id": "stop-safely",
-      "title": "Stop safely",
-      "intro": "Stopping never loses the images already taken. Choose the gentlest button that is enough.",
-      "steps": [
-        {
-          "text": "Stop after this lets the present scan finish, then the queue stops. Nothing is cut short. Use it when you just want to end the run. The button then reads Carry on instead, if you change your mind.",
-          "picture": "stop-1-bar.webp",
-          "alt": "The queue bar with Pause, Stop after this and Stop now"
-        },
-        {
-          "text": "Pause stops at the end of the present image. Continue goes on from there."
-        },
-        {
-          "text": "Stop now asks first. It ends the running scan at once. The images taken so far are kept, and the scan is called stopped, not failed. What was waiting stays in the queue and does not start by itself."
-        },
-        {
-          "text": "Afterwards open Queue: under Measured every step is listed with its Result: done, stopped or failed. Beside a measurement made from Experiment there is Repeat, which adds the same measurement again at the sample's present position, and View, which opens its scan in Analysis."
-        },
-        {
-          "text": "Closing a shutter never asks. If something is wrong at the sample, press Close shutter on the Camera page first, then stop the queue."
-        },
-        {
-          "text": "If you are not sure, press Pause, close the shutter and call the local contact, see the top of this page."
-        }
-      ]
-    },
-    {
-      "id": "hand-over",
-      "title": "Hand over to the next shift",
-      "intro": "A few minutes at the end of your beam time. Everything the next person needs is on the Queue page.",
-      "steps": [
-        {
-          "text": "Open Queue. Under Waiting you see what is still to do and for how long; Remove all… empties it if it should not run. The queue bar at the top says what runs now."
-        },
-        {
-          "text": "Under Measured, newest first, every step shows when it ended, the sample, what was done and its Result: done, stopped, failed, or without beam and why. The heading counts the ones that were not done. View opens a scan in Analysis; Repeat adds it again.",
-          "picture": "handover-1-queue.webp",
-          "alt": "The Queue page with Waiting and Measured, each step with its result and a Repeat button"
-        },
-        {
-          "text": "Tell the next person which proposal is active (status bar), whether the heater is on and at what temperature, whether the photon shutter is open, and which bar is on the stage. Close what you do not need: the shutter, and the heater (Environment, Turn off)."
-        }
-      ]
-    },
-    {
-      "id": "see-results",
-      "title": "See and compare the results",
-      "intro": "Results are in the Analysis window. Finch needs your data reading login there, which is separate from the data taking login in Control.",
-      "steps": [
-        {
-          "text": "Press Open Analysis window in the Control window, or open Finch's Analysis address. Log in for data reading if the header asks you to. Check Cycle and Proposal in the Scans panel: if your newest scans are not there, press Refresh data and look at the cycle.",
-          "picture": "results-1-scans.webp",
-          "alt": "The Analysis window with the scan search and the page list"
-        },
-        {
-          "text": "Overview shows a proposal as a table with one row for each sample: how many scans, how many measurements, SAXS and WAXS, when it was last taken, and how many succeeded, were stopped, failed or have no end. Click a sample to see its newest scans in Explore. Tick Only measurements to leave out alignment and test shots."
-        },
-        {
-          "text": "Or find a scan in the Scans panel by sample name (a part of the name is enough) or scan number, and click it."
-        },
-        {
-          "text": "Explore shows the detector pictures, SAXS and WAXS. Detector, Log, Grey out mask, the Frame slider and Image number are in one row: step through the images of a scan with the slider or by typing an Image number. Colours, range and tools (press to unfold) holds the colour scale and the other tools. Drag or scroll on the picture to zoom, double click shows it whole. Grey pixels are masked or negative."
-        },
-        {
-          "text": "Process data, view Process, turns the pictures into curves of intensity against q: press Process primary scan, or Batch process N selected for several scans. The line under the buttons says the expected time, such as about 20 s for one image; 800 images take about ten minutes. Fill gaps between pixels, under Reduction parameters, is on by default."
-        },
-        {
-          "text": "Compare I(q) puts several samples, or several energies, in one plot. Tick several scans in the Scans panel and their I(q) appear in one plot. A scan is calculated first (the button says how long, about 20 s for a small one). You can subtract or shift curves and download the data or the picture. See I(q) in the words below for the unit."
-        }
-      ]
-    },
-    {
-      "id": "no-beam",
-      "title": "What to do when there is no beam",
-      "intro": "X-rays need the storage ring to hold beam and the photon shutter to be open. Finch shows both at the left of the status bar.",
-      "steps": [
-        {
-          "text": "Look at the status bar. Its first item shows the ring current in mA, about 400 when all is well. No beam in red means the ring has lost it. A closed photon shutter also gives no X-rays.",
-          "picture": "nobeam-1-status.webp",
-          "alt": "The status bar showing No beam and a closed photon shutter"
-        },
-        {
-          "text": "Check the calendar at the top of this page. On days of maintenance, machine studies or interlock tests there is no beam for users, whatever the ring shows."
-        },
-        {
-          "text": "Check the plan says that there is no beam in the ring now, the Start question says so too, and the queue bar says it in red. A running scan waits by itself, and carries on 10 minutes after the ring is back above 350 mA. If the bar says that the automatic pause is switched off, images taken now are empty.",
-          "picture": "nobeam-2-queue.webp",
-          "alt": "The queue bar warning that there is no beam in the ring"
-        },
-        {
-          "text": "Nothing in Finch brings the beam back. Leave the queue as it is: it carries on by itself. If the ring is back for more than 15 minutes and nothing moves, call the local contact, see the top of this page."
-        },
-        {
-          "text": "When the beam is back: press Open shutter on the Camera page if the photon shutter is closed, take one image with Quick scan, Measure now, to see that the detector shows scattering, then carry on."
-        },
-        {
-          "text": "To find the scans taken without beam open Queue. Under Measured the heading counts them (for example 2 without beam) and their Result says without beam and why. Press Repeat beside each of them: Finch adds the same measurement again at the sample's present position, and asks first if something looks wrong. Then press Start.",
-          "picture": "handover-1-queue.webp",
-          "alt": "The Queue page with Waiting and Measured, each step with its result and a Repeat button"
-        }
-      ]
-    },
-    {
       "id": "direct-beam-mode",
+      "group": "Alignment and staff",
       "title": "Staff: look at the direct beam",
+      "also": [
+        "direct beam",
+        "fast shutter",
+        "yag",
+        "staff"
+      ],
       "intro": "Only for beamline staff, to align with the direct beam. The fast shutter is held open by hand, which can damage a sample or a detector.",
       "steps": [
         {
@@ -401,10 +766,9 @@
       "term": "Transmission and grazing incidence",
       "also": [
         "GISAXS",
-        "GIWAXS",
-        "incident angle"
+        "GIWAXS"
       ],
-      "text": "In transmission the beam goes through the sample, which is thin or weakly absorbing. In grazing incidence it meets a flat surface at a very small angle, a fraction of a degree, and shows the structure of a thin film on it."
+      "text": "In transmission the beam goes through the sample, which is thin or weakly absorbing. In grazing incidence it meets a flat surface at a very small angle, a fraction of a degree, and shows the structure of a thin film on it. See Incidence angle and Alignment."
     },
     {
       "id": "holder",
@@ -437,6 +801,8 @@
       "id": "coarse-stage",
       "term": "Coarse stage (Huber)",
       "also": [
+        "hexa",
+        "hexapod",
         "huber",
         "stage"
       ],
@@ -450,7 +816,7 @@
         "temperature",
         "heater"
       ],
-      "text": "A small oven, and cooler, that holds the sample at a set temperature while it is measured. Its controls are on the Environment page, and Measure samples can take a series of temperatures. It stays at the last temperature until you turn it off."
+      "text": "A small oven, and cooler, that holds the sample at a set temperature while it is measured. Its controls are on the Environment page, and Measure samples can take a series of temperatures. By default the heater goes off at the end of such a plan; you can choose to stay at the last temperature."
     },
     {
       "id": "chamber",
@@ -540,9 +906,11 @@
         "start",
         "pause",
         "waiting",
-        "measured"
+        "measured",
+        "resume",
+        "restart"
       ],
-      "text": "The list of moves and measurements that Finch will do, one after the other. The queue bar at the top of Control shows what runs and what waits, with Start, Pause, Stop after this and Stop now. The Queue page shows Waiting, and below it Measured, with the result of each step. Experiment, Quick scan and Custom scan add to the queue."
+      "text": "The list of moves and measurements that Finch will do, one after the other. The queue bar at the top of Control shows what runs and what waits, with Start, Pause, Stop after this and Stop now. The Queue page shows Waiting, and below it Measured, with the result of each step. Experiment, Quick scan and Custom scan add to the queue. If the ring loses the beam, what runs waits and carries on by itself 10 minutes after the ring is back above 350 mA."
     },
     {
       "id": "quick-scan",
@@ -552,7 +920,12 @@
     {
       "id": "exposure",
       "term": "Exposure",
-      "text": "The time in seconds that the detector collects X-rays for one image. Longer is less noisy but takes longer and puts more dose on the sample."
+      "text": "The time in seconds that the detector collects X-rays for one image. Longer is less noisy but takes longer and puts more dose on the sample. A spreadsheet column named exposure sets it for single samples.",
+      "also": [
+        "seconds",
+        "time per image",
+        "dose"
+      ]
     },
     {
       "id": "proposal",
@@ -623,11 +996,13 @@
         "confirm",
         "half circle",
         "worked out",
-        "place all by spacing"
+        "place all by spacing",
+        "check positions",
+        "is it in the beam"
       ],
       "text": [
-        "A position that Finch calculated from other samples (All others by spacing) and that nobody has looked at yet. The list shows To be confirmed and a half-filled circle; a position you saved by clicking on the camera is confirmed.",
-        "Look at some on the camera. Correct a wrong one by clicking it in the picture. Then press Confirm all in the sample list. A scan at a position that is not confirmed may miss the film, and Measure samples says so."
+        "A position that Finch calculated (All N by spacing…, wells of a plate) or read from a spreadsheet, and that nobody has looked at yet. The list shows To be confirmed and a half-filled circle; a position you saved by clicking on the camera is confirmed.",
+        "On Samples, Next: Check on the camera goes through them: Is NAME in the beam? Yes, go to the next; Yes to all the rest…; No, place it again. Or press Confirm all in the sample list after looking at some. A scan at a position that is not confirmed may miss the film, and Measure samples says so."
       ]
     },
     {
@@ -685,14 +1060,18 @@
     },
     {
       "id": "stopped",
-      "term": "Stopped and failed",
+      "term": "Stopped, failed, not aligned",
       "also": [
         "failed",
         "no end",
-        "unfinished"
+        "unfinished",
+        "repeat",
+        "resume",
+        "not aligned"
       ],
       "text": [
-        "In the scan lists and in Overview, stopped means that someone ended the scan early; what was measured until then is kept. Failed means that the scan ended by an error. No end means that it is still running or its end was never recorded."
+        "In the scan lists, in Overview and in Measured: stopped means that someone ended the scan early; what was measured until then is kept. Failed means that the scan ended by an error. No end means that it is still running or its end was never recorded. Not aligned: done, but its surface could not be aligned.",
+        "Repeat the N that did not work… adds those again."
       ]
     },
     {
@@ -738,11 +1117,197 @@
     {
       "id": "without-beam",
       "term": "Without beam",
-      "text": "In the Measured table of the Queue page, a Result that says without beam, and why (no beam in the ring, or the photon shutter closed), marks a scan that had no beam for at least half of its time. Its images are mostly empty. Finch can only tell while it is running, so a scan from a time when Finch was off is not marked. Press Repeat to measure it again.",
+      "text": "In the Measured table of the Queue page, a Result that says without beam, and why (no beam in the ring, or the photon shutter closed), marks a scan that had no beam for at least half of its time. Its images are mostly empty. Finch can only tell while it is running. Press Repeat the N that did not work…, or Repeat beside the row.",
       "also": [
         "no beam",
         "empty images",
-        "repeat"
+        "repeat",
+        "resume"
+      ]
+    },
+    {
+      "id": "incidence-angle",
+      "term": "Incidence angle",
+      "text": "The angle between the beam and the surface of a film, a fraction of a degree such as 0.1° or 0.2°. In Finch the angles count from the angle that was saved or aligned with each sample, so 0.1° means 0.1° above where that film lies flat in the beam.",
+      "also": [
+        "incident angle",
+        "ai",
+        "critical angle",
+        "grazing"
+      ]
+    },
+    {
+      "id": "alignment",
+      "term": "Alignment of a film",
+      "text": "Before grazing-incidence measurements each film is aligned: Finch scans for the height of its surface and the angle at which it lies flat in the beam (about 90 s for each film). The result is kept with the sample; the sample list says aligned or not aligned. A film that could not be aligned is measured at its saved position and marked. Nothing moves a film in Y after its alignment, because Y is its height. An alignment ends when its bar is put on the stage again.",
+      "also": [
+        "aligned",
+        "misaligned",
+        "not aligned",
+        "could not be aligned",
+        "align",
+        "surface height"
+      ]
+    },
+    {
+      "id": "rotation",
+      "term": "Rotation (phi)",
+      "text": "Turning the sample about the vertical axis in the beam, as in CD-SAXS of gratings or in tomography. The angles are the ones the stage shows (phi). If a sample faces the beam at an angle other than 0°, that is its zero angle, and the whole series is moved by it. A reference image before and after, at the reference angle, shows whether the beam changed the sample.",
+      "also": [
+        "phi",
+        "zero angle",
+        "cd-saxs",
+        "cdsaxs",
+        "gratings",
+        "tomography",
+        "turn"
+      ]
+    },
+    {
+      "id": "plate",
+      "term": "Well plate",
+      "text": "A flat holder with wells in rows and columns, named like A1, B12. Finch can place every well from three or more that you placed, also on a turned plate, and says how well they fit. See A well plate.",
+      "also": [
+        "wells",
+        "well",
+        "plate",
+        "tray",
+        "96",
+        "384",
+        "grid",
+        "corners"
+      ]
+    },
+    {
+      "id": "condition",
+      "term": "Condition",
+      "text": "A text you type for a measurement, such as -0.5 V or 80 % humidity (Experiment, Pictures, background, offset, condition, names). It is kept with the data of every scan, so that you can search for it later. Finch does not set it: the voltage or the humidity are set on their own instrument.",
+      "also": [
+        "potentiostat",
+        "voltage",
+        "humidity",
+        "echem",
+        "electrochemistry",
+        "annealing",
+        "anneal"
+      ]
+    },
+    {
+      "id": "background",
+      "term": "Background",
+      "text": "A measurement of nothing but what surrounds the sample: an empty place beside it (tick Also a background beside each sample; its name ends _bkg and you choose the distance in µm), or an empty well or capillary listed as a sample. Subtract it in Compare I(q).",
+      "also": [
+        "bkg",
+        "blank",
+        "empty",
+        "dark",
+        "subtract"
+      ]
+    },
+    {
+      "id": "new-spots",
+      "term": "New spots",
+      "text": "The beam damages many samples, so every image can be taken on a place that was not hit before. Tick New spots, never the same place twice: the spots are spread over an area around the saved position, also at the next temperature or angle, and keep away from places where the queue measured the sample before. For films they are spread along X only, because Y is the height of the surface. You can type the distance between the spots.",
+      "also": [
+        "fresh spots",
+        "fresh",
+        "raster",
+        "spots each time",
+        "damage",
+        "dose"
+      ]
+    },
+    {
+      "id": "offset",
+      "term": "Offset and shifts",
+      "text": "Four different shifts. Measure beside the saved positions by so many µm (Experiment) moves every image off the saved place. The columns offset x and offset y of a spreadsheet do it for single samples. Move all of them by N eV shifts a whole energy list when the edge lies off its book value. Shift the whole bar… (or Shift the other N by the same) moves every saved position of a bar.",
+      "also": [
+        "shift",
+        "move beside",
+        "offset x",
+        "offset y",
+        "edge calibration",
+        "pitch",
+        "bar sits differently"
+      ]
+    },
+    {
+      "id": "image-names",
+      "term": "Names of the images",
+      "text": "The plan says how the images will be named, for example Fe-01_16100.00eV_wa00.0_ai0.100: the sample name, then the energy, the WAXS angle and the incidence angle that apply. Add to every name (such as _run2) tells a repeat from the first time. Names of samples must differ.",
+      "also": [
+        "file names",
+        "names of the files",
+        "filename",
+        "_run2",
+        "suffix",
+        "naming"
+      ]
+    },
+    {
+      "id": "where-data",
+      "term": "Where are my data",
+      "text": "Every measurement is saved at once as a run under the active proposal (shown in the status bar) and read in the Analysis window; the scan number finds it. There is no file to pick on this computer: Process data, Export, Download to this computer writes files when you want them. See See and compare the results.",
+      "also": [
+        "data",
+        "results",
+        "files",
+        "folder",
+        "path",
+        "download",
+        "export"
+      ]
+    },
+    {
+      "id": "calibrant",
+      "term": "Calibrant and calibration",
+      "text": "Finch has no calibration page. Measure a calibrant like any other sample: put it on the bar, give it a name that says what it is, measure it with SAXS and WAXS. Which calibration applies when the images are processed, ask beamline staff.",
+      "also": [
+        "calibration",
+        "silver behenate",
+        "agbh",
+        "lab6",
+        "beam centre",
+        "standard"
+      ]
+    },
+    {
+      "id": "potentiostat",
+      "term": "Potentiostat and other instruments",
+      "text": "Finch does not control a potentiostat, a lamp, a pump or a humidity cell. Set them on their own instrument, and type what you set under Condition so that it is kept with the data. For a change in time use Follow something in time.",
+      "also": [
+        "electrochemistry",
+        "echem",
+        "voltage",
+        "instrument",
+        "humidity"
+      ]
+    },
+    {
+      "id": "start-from",
+      "term": "Start from, and what changes",
+      "text": "In Experiment, Start from ticks what usually changes in that kind of experiment; you can tick more under What changes, slowest first. Temperature, WAXS angle, rotation, energy, incidence angle, position and time are combined: the first one ticked is the slowest, and for each of its values all the later ones run through. The page says N × M = images of each sample.",
+      "also": [
+        "combine",
+        "slowest first",
+        "nested",
+        "several things"
+      ]
+    },
+    {
+      "id": "import",
+      "term": "Spreadsheet import",
+      "text": "Samples, Import a spreadsheet… reads an Excel or CSV file or pasted cells, one row for each sample. Known headings: name or sample; bar, holder or plate; notes; x, y, z (µm, fine stage); hexa x, hexa y, hexa z (mm, coarse stage); exposure, length, points, step, offset x, offset y, phi (single samples). All other columns are kept with the data. Positions are to be confirmed on the camera.",
+      "also": [
+        "spreadsheet",
+        "table",
+        "csv",
+        "excel",
+        "headings",
+        "columns",
+        "positions from a table",
+        "list of positions",
+        "import table"
       ]
     }
   ]

@@ -161,7 +161,7 @@ opening a scan opens one.
 
 **Help** is in both windows (`help/Help.jsx`). Its words and how-tos are in `help/help.json`, which staff may edit: each
 word has an `id`, a `term`, an optional list `also` of other words people search for, and a `text`; each how-to has an `id`, a
-`title`, an `intro` and `steps`, each with a `text`, and optionally a `picture` (a file in `help/pictures/`) and its `alt`.
+`group` (the heading it is listed under), a `title`, `also` (more words that find it in the search), an `intro` and `steps`, each with a `text`, and optionally a `picture` (a file in `help/pictures/`) and its `alt`.
 The server reads the file for every request, so a reload of the page shows an edit. A small "?" button elsewhere
 (`HelpLink` in `help/topic.jsx`) opens the entry with the `id` it names.
 
@@ -171,8 +171,8 @@ The pictures are made, not drawn: from `browser/help`, with the practice beamlin
 FINCH_DIR=$PWD/.. bash /home/xf12id/agent/ui-deep-clean/practice/run.sh make-pictures.py [GROUP ...] [--shots DIR]
 ```
 
-It writes `pictures/*.webp` (together about 300 kB). Groups are `place`, `align`, `measure` (also the Queue picture), `energy`, `heat`,
-`direct`, `nobeam` and `results`. No picture shows real data: the simulation has an invented proposal, and the one Analysis picture
+It writes `pictures/*.webp` (together about 300 kB). Groups are `place` (also the shift, check and import pictures), `align`, `measure` (also the Queue picture), `energy`, `grazing`,
+`heat`, `rotation`, `follow`, `direct`, `nobeam` and `results`. No picture shows real data: the simulation has an invented proposal, and the one Analysis picture
 shows only the search panel and the page list, with no scan in it. Never add a picture of a real detector image or scan list to
 this public repository.
 `--shots`
