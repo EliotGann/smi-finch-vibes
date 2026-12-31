@@ -75,7 +75,7 @@ def check_setpoint(device, value, current):
         if current is None:
             raise Refused("The present energy is unknown, so this change cannot be checked")
         if value == MIRROR_CHANGE_EV or (value > MIRROR_CHANGE_EV) != (current > MIRROR_CHANGE_EV):
-            raise Refused("Crossing 4 keV needs mirror changes. Ask beamline staff")
+            raise Refused("Energies below and above 4 keV need different mirrors, and only staff can change them. Call the local contact of today: the Help page has the number. Your settings here stay")
 
 
 def device_names(tree, prefix=""):

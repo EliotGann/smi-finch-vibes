@@ -312,6 +312,23 @@ def axes_of(m, energies, arc, center, shift=(0, 0), exposure=None):
     return [a for a, _ in found], [w for _, w in found if w]
 
 
+def example_name(spec, energy):
+    """How the first image will be called, as smi-plans and the beamline build it, without the detector distance."""
+    first, shown = {a.get('name') if a['type'] == 'motor' else a['type']: a for a in spec['axes']}, []
+    value = lambda kind: first[kind]['values'][0]
+    if 'energy' in first or energy is not None:
+        shown.append(f"{value('energy') if 'energy' in first else energy:.2f}eV")
+    if 'arc' in first:
+        shown.append(f"wa{value('arc'):04.1f}")
+    shown += [text for kind, text in (('temperature', '{:.1f}C'), ('phi', 'phi{:.2f}'), ('incidence', 'ai{:.3f}')) if kind in first
+              for text in [text.format(value(kind))]]
+    if 'spatial' in first:
+        shown += [f'{k}{first["spatial"][k][0] - first["spatial"]["center"][i]:.0f}' for i, k in enumerate('xy') if first['spatial'].get(k)]
+    if 'time' in first:
+        shown.append('n00000')
+    return '_'.join([spec['name'], *shown])
+
+
 def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=None, home=None, aligned=(), phi_now=None):
     """Queue items for the whole batch, and the same in words. Each sample's data goes to its own proposal.
 
@@ -445,6 +462,8 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
         notes.append('Every other sample takes the WAXS angles the other way round, which saves a move of the detector. To have one order for all, tick “All samples at one angle”.')
     if len(offsets or ()) > 1:
         notes.append(f'Every image gets its own spot, {apart:.3g} µm from the next. The beam should be smaller than that.')
+    scan = next(i['args'][0] for i in items if i['name'] == 'acquire_from_spec')
+    notes.append(f'The images are named like {example_name(scan, energy_now)}.')
     if len([w for w in words if w]) > 1:
         notes.append('The changes named first are the slowest: for each of them, all the later ones run through.')
     special = sum(bool(p.exposure or (m.pattern and p.pattern) or (m.rotation and p.turn)) for p in m.samples)

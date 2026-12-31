@@ -270,3 +270,8 @@ def test_each_fibre_has_its_own_line_and_each_die_its_own_zero():
     assert a['axes'][1]['y'] == [90, 100, 110] and len(b['axes'][1]['y']) == 11 and b['axes'][1]['y'][0] == 50 and b['exposure_s'] == 3
     assert a['axes'][0]['values'] == [0, -1, 0, 1, 0] and b['axes'][0]['values'] == [-2, -3, -2, -1, -2]
     assert plan['images'] == 15 + 55 and plan['seconds'] == 15 + 165 and any('1 of 2 samples have settings of their own' in n for n in plan['notes'])
+
+
+def test_the_plan_shows_how_images_are_named():
+    plan, _ = films(1, arc=[0, 20], incidence=[0.1, 0.2], pattern=dict(width=100, nx=3), suffix='_run2')
+    assert 'The images are named like film0_run2_16100.00eV_wa00.0_ai0.100_x-50.' in plan['notes']
