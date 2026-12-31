@@ -1588,3 +1588,10 @@ button.urgent { background: #b3261e; border-color: #b3261e; color: white; animat
 .sheet-bars th, .sheet-bars td { border: 1px solid #8a8d8f; padding: .15rem .5rem; text-align: left; }
 .sheet-bars tr.gone td { text-decoration: line-through; }
 @media print { body * { visibility: hidden; } .loading-sheet, .loading-sheet * { visibility: visible; } .loading-sheet { position: absolute; padding: 0; } .loading-sheet .sheet-buttons { display: none; } }
+.night-plan { display: grid; gap: .3rem; margin: .3rem 0; }
+.night-plan p { margin: 0; }
+.night-plan .costly { color: #8a5a00; font-weight: 600; }
+.night-bars { margin: .2rem 0; padding-left: 1.4rem; }
+.night-bars button { padding: .05rem .4rem; margin-left: .3rem; }
+.night-plan input[type=number] { width: 4.5rem; }
+.queue-bars button { padding: .05rem .5rem; margin-right: .2rem; }

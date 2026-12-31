@@ -145,6 +145,15 @@ opening a scan opens one.
   can keep a slot on each bar, and the first bars can go into the free places of the exchanger. The **loading sheet** (`LoadingSheet.jsx`) prints, or is saved as CSV.
   **This bar is the other way round** swaps the ends of worked-out positions and keeps the names (`spread.mirror`); **fell off** (`md.gone`) leaves the slot empty,
   renumbers nothing, and the plan refuses the sample.
+- **The plan of a night** (`acquire/night.py`, `planner.measure_bars`, `acquire/NightPlan.jsx`): the plan says how many exchanges it needs (each 3 minutes,
+  `EXCHANGE_SECONDS`), the alignment and the exposure, and the earliest end as a clock time (moves and readout are not counted). By default each bar is visited
+  once, the one on the stage first, which is the fewest exchanges; a bar that the queue that waits already ends on counts as the one on the stage
+  (`night.last_bar`). The order of the bars can be changed, and the first N chosen samples can be measured first on whatever bar they are: a bar with both
+  is visited twice, and the plan says how many exchanges more that costs. **Stop at the first sample of each bar** (`check_first`, on by itself once bars were ticked in the garage list)
+  puts `load_sample` and `queue_stop` after each exchange. One number counts scans everywhere (`state.scans`).
+- **Bars in the waiting queue** (`acquire/QueueBars.jsx`, `acquire/fates.py`): the monitor splits the whole queue into blocks, one for each exchange (`state.blocks`), so that
+  **Next**, up and down move a bar with all its steps by `queue-edit`, also when the queue is longer than the hundred items that the page lists. What runs or is done stays,
+  the bar on the stage stays first, and the steps that tidy up at the end stay at the end.
 - **Energy scans** (`acquire/edges.js`, `planner.measure`): from 3 % below the edge to 10 % above with steps of 5 : 1 : 3, finest
   within 1 %, about 80 energies. Always up or in turn, again backwards to check for damage, and a new spot for each energy.
   The last needs `energy_path` from smi-plans in the worker, and is greyed out without it.

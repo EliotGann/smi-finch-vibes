@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from redis.exceptions import RedisError
 from tornado.httpclient import HTTPClientError
 
-from . import alignment, bars_many, beam_setup, exchanger, overlays, planner
+from . import alignment, bars_many, beam_setup, exchanger, night, overlays, planner
 from .beamline_status import HEATERS_USED, StatusStore, beamline_status, direct_beam, login_records, use_heater
 from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, check_setpoint, idle_blocker, pose_key
 from .lights import Lights
@@ -322,6 +322,9 @@ class Acquisition:
         for item in state["history"]:
             if item.get("data") and "dark" not in item:
                 item["dark"] = self.lights.dark(item.get("started"), item.get("finished"))
+        bars = {h["id"]: h["name"] for h in catalogue.get("holders", [])}
+        for block in state.get("blocks", []):
+            block["name"] = bars.get(block["holder_id"], "a bar that is no longer listed") if block["holder_id"] else "the bar on the stage"
 
     async def proposal(self):
         return (await self.beamline_state(max_age=5)).get("proposal")
@@ -752,8 +755,13 @@ class Acquisition:
         holders = await asyncio.to_thread(self.samples().bars) if draft.samples else dict(mounted=None, names={})
         if draft.samples and (gone := await asyncio.to_thread(self.samples().fallen, [s.id for s in draft.samples])):
             raise Refused(f"{', '.join(gone[:4])}{f' and {len(gone) - 4} more' if len(gone) > 4 else ''} fell off {'its bar' if len(gone) == 1 else 'their bars'}. Leave {'it' if len(gone) == 1 else 'them'} out")
+        # What waits in the queue ends on some bar: the new batch starts from that one, not from the one on the stage now.
+        try:
+            queued_end = night.last_bar((await self.backend.get("queue/get"))["items"]) if draft.samples else None
+        except Exception:
+            queued_end = None
         plan = await asyncio.to_thread(partial(
-            planner.measure_bars, draft, cap, proposals, active, mounted=holders["mounted"], bars=holders["names"],
+            planner.measure_bars, draft, cap, proposals, active, mounted=queued_end if queued_end in holders["names"] else holders["mounted"], bars=holders["names"],
             exchange="exchange_holder" in caps["plans"], places=holders.get("places"), energy_now=energy, home=home, aligned=aligned, phi_now=phi, limits=limits, used=used, batch="align_samples" in caps["plans"]))
         missing = {i["name"] for i in plan["items"] if i["item_type"] == "plan"} - set(caps["plans"])
         if missing:

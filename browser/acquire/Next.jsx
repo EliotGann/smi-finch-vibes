@@ -19,7 +19,7 @@ export default function Next({ page, state, bookmarks, usePoll, navigate, camera
   const { samples, holders = [], mounted } = bookmarks, fates = fatesOf(state);
   const list = samples.filter((s) => s.holder_id === mounted), placed = list.filter(hasPosition), left = placed.filter((s) => !fates[s.id] && !s.md?.gone);
   const step = nextStep({
-    page, idle: state.idle, paused: state.re === 'paused', waiting: state.count, chamber: status.chamber?.state, samples: samples.length, bar: holders.find((h) => h.id === mounted)?.name,
+    page, idle: state.idle, paused: state.re === 'paused', waiting: state.count ? state.scans || state.count : 0, chamber: status.chamber?.state, samples: samples.length, bar: holders.find((h) => h.id === mounted)?.name,
     listed: list.length, placed: placed.length, unsure: placed.filter((s) => s.md?.to_confirm).length, left: left.length, problems: problemsOf(list, state).length });
   if (!step) return null;
   const go = { place: () => camera('place'), check: () => camera('check'), measure: () => measure(left), analysis: () => openWindow('analysis') }[step.go] || (() => navigate(step.go));
