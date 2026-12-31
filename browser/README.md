@@ -157,6 +157,22 @@ opening a scan opens one.
   turns by more than 1° clicks are refused until it is calibrated again. For a camera other than SMI's, add a `top_camera` section to
   the camera settings with the same fields as `epics`.
 
+## Beam setup (staff)
+
+The page **Beam setup** is visible only with Staff tools on (`acquire/BeamSetup.jsx`, `SetupSteps.jsx`, `SetupPicture.jsx`, service
+side in `acquire/beam_setup.py`). The steps are a guide: any can be used at any time. The plans and functions are the worker's
+(`setup_*`, `feedback_on`, `feedback_off`, `snapshot_save`); a button whose plan the worker does not list is greyed out with a line
+that says so. The worker publishes its state and the last picture of each detector in Redis db 3 (`swaxsstatus:setup`,
+`swaxsstatus:setup:image:<det>`), Finch only reads them. Setup places (YAG, AgB, blank, ...) are kept in Redis db 2, not tied to a
+holder. The optional address names `xbpm2_sum`, `xbpm3_sum`, `feedback_pitch`, `feedback_roll` (0 is on), `saxs_z` and `saxs_moving`
+(the done-moving flag, 0 is moving) go into the private table.
+
+**Reminder after a long move of the 2M.** When `saxs_z` differs by more than `CHECK_MM` (1 mm, in `beam_setup.py`) from the Z of
+the last saved beamstop position (the worker's records, kept in Redis db 2 so that they outlive its list of ten) or of the last
+"It is fine here", every page of the Control window shows it, and it is among the questions of Add and start now. It never blocks.
+It stays until the detector is within 0.8 × the limit, so that a flickering readback cannot switch it on and off. It is not shown
+while the detector moves, when nothing was ever saved, or when the distance cannot be read.
+
 ## Help page and the SMI calendar
 
 **Help** is in both windows (`help/Help.jsx`). Its words and how-tos are in `help/help.json`, which staff may edit: each

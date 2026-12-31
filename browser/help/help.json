@@ -701,6 +701,52 @@
           "text": "Close it with Close the fast shutter in the banner as soon as you are done. 30 more minutes renews the time. It closes by itself when the time is over and when Staff tools hide. If the banner says it should have closed, close it in Phoebus, the staff screens."
         }
       ]
+    },
+    {
+      "id": "beam-setup",
+      "group": "Alignment and staff",
+      "title": "Staff: set up the beam (Beam setup)",
+      "also": [
+        "beam setup",
+        "beamstop",
+        "direct beam",
+        "attenuation",
+        "foils",
+        "yag",
+        "agb",
+        "olog",
+        "snapshot",
+        "reminder",
+        "2M",
+        "distance"
+      ],
+      "intro": "Only for beamline staff: the first day of beam, step by step. The steps follow the usual order, but you can use any of them at any time and fold the ones you do not need. Switch Staff tools on; Beam setup appears in the list of pages. Back to measuring is always at the top right: it puts the beamstop in, checks it, and takes the foils out.",
+      "steps": [
+        {
+          "text": "Steps 1, 2, 4 and 5 are done in Phoebus or in the hall: the page only says so. The strip at the top shows what you need to look at: ring, energy, beam monitors 2 and 3, feedback, shutters, attenuation, beamstop and the WAXS arc."
+        },
+        {
+          "text": "Step 3 sets the energy with the feedback off, because there is no beam to follow yet. Step 6 switches the feedback of both loops on or off."
+        },
+        {
+          "text": "Step 7: on the On-axis camera click the YAG, then click it again (or press Move here) to bring it to the beam. Save the place as YAG. Places keep the positions of both stages under a name, for everybody. Go there moves both stages and asks nothing."
+        },
+        {
+          "text": "Steps 9 and 10: choose an attenuation (1e6 first) and go to a blank place or AgB. Take a picture of SAXS, WAXS or both. The result gives the peak in counts per pixel and second: it turns yellow from 1e5 and red from 1e6. The page predicts the peak at the next lower attenuation from the last picture, and One step less, then a picture takes that step only if the worker would allow it."
+        },
+        {
+          "text": "Step 11: move the beamstop left or right by the step you type, or Scan across the beam and Move there. Save this position keeps it, Undo the last save takes the last save back, once. Clicking in a SAXS or WAXS picture only proposes a place: nothing moves until you accept it under the picture."
+        },
+        {
+          "text": "Step 12: the direct beam picture takes the beamstop out for one image and puts it back. Under it, Save as the direct beam shows what will be stored (beam centre, distance, beamstop, energy) next to what is stored now. You can type the centre."
+        },
+        {
+          "text": "Step 13 does the same for WAXS, and The beamstop is right here changes the offset of the WAXS beamstop so that it is right at every angle. Step 15 saves a beam position snapshot and gives a text for the Olog, to copy."
+        },
+        {
+          "text": "After the 2M moved in Z by more than 1 mm from where the beamstop was last set, every page of the Control window says so, and Add and start now asks about it. It never blocks. With Staff tools, Check the beamstop leads to step 11, and It is fine here ends the reminder for this distance (the record keeps who and when). Saving the beamstop at the new distance ends it too."
+        }
+      ]
     }
   ],
   "words": [
