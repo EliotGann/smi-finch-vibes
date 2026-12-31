@@ -4,7 +4,7 @@ import { palettes } from '../contrast';
 import { DetectorPicture, SetupCamera } from './SetupPicture';
 import { Steps } from './SetupSteps';
 import { usePersisted } from './usePersisted';
-import { factorName, feedbackWords, measuredCentre, mm, rate, shadowToMm } from './setupLogic';
+import { beamstopNow, factorName, feedbackWords, measuredCentre, mm, rate, shadowToMm } from './setupLogic';
 
 const BUSY = ['sending', 'accepted', 'unknown'];
 const PLAN_STEP = { setup_energy: 'energy', feedback_on: 'feedback', feedback_off: 'feedback', move_stages: 'places', setup_shot: 'shot', setup_move: 'beamstop', setup_scan_beamstop: 'beamstop', setup_back: 'back' };
@@ -38,7 +38,7 @@ function Strip({ status, setup }) {
 
 export default function BeamSetup({ state }) {
   const [status] = usePoll('beamline-status', 2000), [data] = usePoll('setup-state', 2000);
-  const setup = data?.published, places = data?.places || [];
+  const setup = data?.published && { ...data.published, beamstop: beamstopNow(data.published.beamstop) }, places = data?.places || [];
   const [tab, setTab] = usePersisted('smi.setup.tab', 'camera'), [stack, setStack] = usePersisted('smi.setup.stack', 'huber');
   const [open, setOpen] = usePersisted('smi.setup.open', {}), [exposure, setExposure] = usePersisted('smi.setup.exposure', '1');
   const [log, setLog] = usePersisted('smi.setup.log', true), [scale, setScale] = usePersisted('smi.setup.scale', 'Viridis'), [limits, setLimits] = useState(null);

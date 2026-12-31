@@ -34,6 +34,16 @@ export function predict(last, status, bs, next) {
 }
 
 // Where the last direct beam shot found the beam, if it did.
+// The worker names the beamstop that is in ("rod"), or says "rod_removed", "displaced" or "none". Up to 2 mm beside the
+// saved place it still takes pictures, for centring the beamstop; it checks that itself.
+export function beamstopNow(published) {
+  if (!published || published.error) return null;
+  const { kind, state, x, saved_x: saved } = published, off = Math.abs(x - saved);
+  const now = state === 'rod' || state === 'pin' || (state === 'displaced' && off <= 2) ? 'in' : /_removed$/.test(state) ? 'out'
+    : state === 'displaced' ? (off > 2 ? 'not at its saved place' : 'not in') : 'not in';
+  return { ...published, kind: kind && kind !== 'none' ? kind : 'beamstop', state: now };
+}
+
 export const measuredCentre = (last) => (last?.direct ? last.centroid || (last.analysis?.centre_x != null ? [last.analysis.centre_x, last.analysis.centre_y] : null) : null);
 
 export function when(at, now = Date.now()) {

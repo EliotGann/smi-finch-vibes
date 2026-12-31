@@ -1,5 +1,6 @@
 import asyncio
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import zlib
@@ -344,3 +345,17 @@ def test_staff_can_say_that_it_is_fine_here_and_it_is_kept_with_who(rig, monkeyp
     status.update(saxs_moving=True)
     with pytest.raises(Refused, match="moving"):
         run(rig.post("setup", dict(action="beamstop_fine")))
+
+
+def test_the_page_understands_the_words_of_the_worker_for_the_beamstop(tmp_path):
+    """The worker says "rod" when the rod is in, which the page once took for "not in"."""
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    (tmp_path / "logic.mjs").write_text((Path(__file__).parents[1] / "setupLogic.js").read_text())
+    cases = [("rod", 6.8, "in"), ("pin", 6.8, "in"), ("rod_removed", 11.8, "out"), ("displaced", 7.6, "in"), ("displaced", 9.9, "not at its saved place"), ("none", 0, "not in")]
+    (tmp_path / "run.mjs").write_text("import { beamstopNow } from './logic.mjs';\nconsole.log(JSON.stringify([" + ",".join(
+        f"beamstopNow({{kind: 'rod', state: '{s}', x: {x}, saved_x: 6.8}}).state" for s, x, _ in cases) + ", beamstopNow({error: 'x'}), beamstopNow(undefined)]));\n")
+    out = json.loads(subprocess.run(["node", "run.mjs"], cwd=tmp_path, check=True, capture_output=True, text=True).stdout)
+    assert out == [w for *_, w in cases] + [None, None]

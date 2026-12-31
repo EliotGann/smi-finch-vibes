@@ -49,7 +49,7 @@ def test_beam_setup_page(monkeypatch, tmp_path, firefox):  # noqa: F811
     store.data[f"{PUBLISHED}:image:saxs"] = zlib.compress(image.tobytes())
     store.data[f"{PUBLISHED}:image:saxs:info"] = json.dumps(dict(shape=[60, 80], dtype="int32", uid="u1", at=1.0))
     store.data[PUBLISHED] = json.dumps(dict(
-        beamstop=dict(kind="rod", state="in", x=4.5, y=0, saved_x=3.2), waxs_beamstop=dict(x=11.2, y=0, expected_x=8.0, arc=0.0),
+        beamstop=dict(kind="rod", state="rod", x=4.5, y=0, saved_x=3.2), waxs_beamstop=dict(x=11.2, y=0, expected_x=8.0, arc=0.0),
         centre=dict(saxs=[41.0, 29.0]), last=dict(saxs=dict(uid="u1", scan_id=9, at=1.0, exposure=1.0, attenuation=1e6, peak_rate=1.5e5, peak=[40, 30],
                                                            centroid=None, label="blank", direct=False, energy=16100.0, arc=0.0, stop_x=4.5)),
         scan=None, saved=[dict(what="beamstop", at=10.0, z=5000.0, by="staff", undone=False)], problem=""))
