@@ -321,6 +321,10 @@ def test_native_walkthrough(monkeypatch, tmp_path, firefox, record_property):
             assert in_queue('return ![...doc.querySelectorAll("button")].some(b=>b.textContent==="Close worker environment");')
             js('document.querySelector(".staff-switch").click()')
             firefox('AcceptAlert', {})
+            # Staff land on the messages, which take at least 45 % of the window.
+            until(lambda: in_queue('return doc?.querySelector("[role=tab][aria-selected=true]")?.textContent === "RunEngine";'))
+            until(lambda: in_queue('return Math.max(0, ...[...(doc?.querySelectorAll("[role=tabpanel]:not([hidden]) .console-tail") || [])].map(e => e.getBoundingClientRect().height)) > 0.4 * innerHeight;'))
+            in_queue('[...doc.querySelectorAll("[role=tab]")].find(b=>b.textContent==="Add Item").click()')
             until(lambda: in_queue('return doc?.querySelector("[role=tab][aria-selected=true]")?.textContent === "Add Item";'))
             assert in_queue('return [...doc.querySelectorAll("button")].find(b=>b.textContent==="Close worker environment").disabled;')
             assert in_queue('''const frame=document.querySelector("iframe"), main=doc.querySelector(".queue-layout");

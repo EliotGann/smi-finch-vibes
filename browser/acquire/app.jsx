@@ -630,6 +630,8 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
   const selected = catalog.samples?.find(s => s.id === selectedId) || null;
   const [measuring, setMeasuring] = useState(0); // how often samples were sent here to be measured
   const [wish, setWish] = useState(null); // what the Camera page should open with
+  const [adding, setAdding] = useState(false); // the Queue page opens on Add Item, not on the messages
+  useEffect(() => { if (page !== 'QueueServer') setAdding(false); }, [page]);
   const [draftSample, setDraftSample] = useState(null), [receipt, setReceipt] = useState('');
   const queueFrame = useRef(null);
   function publishQueueState() {
@@ -676,7 +678,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
           {`The stage did not go to the sample: ${state.command.message || state.command.outcome || state.command.state}`}</p>}
         {(page === 'QueueServer' || page === 'Samples') && state?.bookmarks_enabled && <Problems bookmarks={bookmarks} state={state} request={request} why={placing.list.some(hasPosition) ? recallBlocker(state, placing.list.find(hasPosition), bookmarks.mounted) : 'No sample on the stage has a position.'}
           goto={async (s) => { select(s.id); navigate('Camera'); await request('bookmark', undefined, 'POST', { op: 'goto', holder_id: s.holder_id, sample_id: s.id, updated: s.updated }); }} />}
-        {page === 'QueueServer' && <iframe ref={queueFrame} onLoad={publishQueueState} title="Live Finch QueueServer controls" src="/qserver" className="qserver-frame" />}
+        {page === 'QueueServer' && <iframe ref={queueFrame} onLoad={publishQueueState} title="Live Finch QueueServer controls" src={adding ? '/qserver#add' : '/qserver'} className="qserver-frame" />}
         {page === 'Control help' && <Help staff={staff} proposal={helpStatus?.proposal} />}
         <div className="acquisition" hidden={page === 'QueueServer' || page === 'Control help'}>
           {(staff || !state?.connected || Object.keys(state?.errors || {}).length > 0) && (page !== 'Beam setup' || !state?.connected) && <div className="status" role="status">
@@ -688,7 +690,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
             ))}
           </div>}
           <div hidden={page !== 'Experiment'}>
-            <Guard name={page}><Experiment state={state} measuring={measuring} draftSample={draftSample} openAddItem={() => navigate('QueueServer')} bookmarks={bookmarks} acquire={request} /></Guard>
+            <Guard name={page}><Experiment state={state} measuring={measuring} draftSample={draftSample} openAddItem={() => { setAdding(true); navigate('QueueServer'); }} bookmarks={bookmarks} acquire={request} /></Guard>
           </div>
           <div hidden={page !== 'Alignment'}>
             <Guard name={page}><Alignment state={state} bookmarks={bookmarks} staff={staff} active={page === 'Alignment'} request={request} usePoll={usePoll} /></Guard>
