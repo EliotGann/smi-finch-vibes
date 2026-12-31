@@ -26,7 +26,7 @@ function energyOf(axes = {}) {
 
 // I(q) of the selected scans in one plot, processed here if needed. The results stay on this computer.
 export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
-  const [view, setView] = useState(() => ({ part: 'I', mode: 'all', typed: '', offset: 0, log: true, background: '', scale: '1', ...kept() }));
+  const [view, setView] = useState(() => ({ part: 'I', mode: 'all', typed: '', offset: 0, log: true, background: '', scale: '1', raw: false, ...kept() }));
   const [from, setFrom] = useState(0), [every, setEvery] = useState(1);
   const { part, mode, typed, offset, log, scale } = view, background = uids.includes(view.background) ? view.background : '';
   const set = (key) => (value) => setView((v) => ({ ...v, [key]: value }));
@@ -37,7 +37,8 @@ export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
   const wanted = typed.split(/[\s,;]+/).map(Number).filter((e) => e >= 1000), several = mode === 'energies', each = mode === 'each' && uids.length === 1;
   // Curves appear as each scan is done, not only when all are.
   const begun = job?.state === 'running' ? job.stages?.filter((s) => s.stage.startsWith('Scan ')).length || 0 : 0;
-  const found = useData('overlay', { uids, parts: true, summary_axes: true }, `${rev}:${begun}`);
+  const raw = view.raw && mode === 'all';
+  const found = useData('overlay', { uids, parts: true, summary_axes: true, ...(raw ? { raw: true, part } : {}) }, `${rev}:${begun}`);
   // Apart from the rest and a moment later, so that typing is not disturbed.
   const chosen = useData(several && wanted.length ? 'overlay' : null, { uids, parts: true, summary_axes: true, energies: wanted }, rev, 0, 600);
   const series = useData(each ? 'frame-curves' : null, { uid: uids[0], offset: from, step: every }, rev);
@@ -49,9 +50,12 @@ export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
     ? (series.result?.intensities || []).map((y, i) => ({ id: `image ${series.result.indices[i] + 1}`, x: series.result.q, y, label: series.result.labels?.[i] ? `image ${series.result.indices[i] + 1}: ${series.result.labels[i]}` : energies ? `${Number(energies[i]).toFixed(1)} eV` : `image ${series.result.indices[i] + 1}` }))
     : several ? ready.flatMap((u, n) => (chosen.result?.[u]?.series || []).map((c, i, all) => ({ ...c, id: `${u} ${i}`,
       label: `${scanLabel(u)}, ${c.energy.toFixed(1)} eV`, ...(ready.length > 1 ? { color: COLORS[n % COLORS.length], fade: 1 - (.7 * i) / Math.max(1, all.length - 1) } : {}) })))
-    : ready.filter((u) => u !== background && found.result[u].parts?.[part]).map((u) => {
+    : ready.filter((u) => u !== background && found.result[u].parts?.[part]).flatMap((u) => {
       const [low, high] = (found.result[u].ends || []).map(energyOf), kev = (e) => e.toFixed(1);
-      return { id: u, ...found.result[u].parts[part], label: `${scanLabel(u)}${found.result[u].merged ? `, ${found.result[u].merged}` : !low ? '' : high - low > 1 ? `, ${kev(low)} to ${kev(high)} eV` : `, ${kev(low)} eV`}` };
+      const name = `${scanLabel(u)}${found.result[u].merged ? `, ${found.result[u].merged}` : !low ? '' : high - low > 1 ? `, ${kev(low)} to ${kev(high)} eV` : `, ${kev(low)} eV`}`;
+      return raw && Object.keys(found.result[u].images || {}).length
+        ? Object.entries(found.result[u].images).map(([image, line]) => ({ id: u, ...line, label: `${scanLabel(u)} ${image}` }))
+        : [{ id: u, ...found.result[u].parts[part], label: name }];
     });
   const empty = mode !== 'all' ? null : background && found.result?.[background]?.parts?.[part];
   const factor = Number(scale.replace(',', '.'));
@@ -85,6 +89,11 @@ export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
     {found.result && noImages.length > 0 && <p role="status">No SAXS or WAXS images in {noImages.map(scanLabel).join(', ')}. That is not an error: there is nothing to calculate, for example in an alignment.</p>}
     {Object.entries(failures).filter(([u]) => uids.includes(u)).map(([u, why]) => <p key={u} role="alert">{scanLabel(u)}: {why}</p>)}
     {ready.length > 0 && <div className="actions">
+      {mode === 'all' && ready.some((u) => found.result[u].images > 1) && <fieldset className="splice">
+        <legend>Curve of a scan</legend>
+        <label><input type="radio" name="iq-splice" checked={!view.raw} onChange={() => set('raw')(false)} /> spliced</label>
+        <label><input type="radio" name="iq-splice" checked={view.raw} onChange={() => set('raw')(true)} /> the single images, not spliced</label>
+      </fieldset>}
       {ready.some((u) => found.result[u].images > 1) && <label>Show <select value={mode} onChange={(e) => setMode(e.target.value)}>
         <option value="all">one curve for each scan</option>
         {uids.length === 1 && <option value="each">each image, or every 10th or so</option>}

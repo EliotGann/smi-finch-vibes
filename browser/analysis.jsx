@@ -1222,12 +1222,12 @@ function StandardProcess({
     json = recipe[geometry];
   const setJson = (text) => setRecipe((prev) => ({ ...prev, [geometry]: text }));
   const [frame, setFrame] = useState('');
-  const [picks, setPicks] = useState({});
+  const [picks, setPicks] = useState({}), [raw, setRaw] = useState(false);
   useEffect(() => setPicks({}), [uid]);
   const scanAxes = useData('scan-axes', { uid }, rev).result;
   const data = useFrameData(
     'products',
-    { uid },
+    { uid, ...(raw ? { raw: true } : {}) },
     { frame: frame === '' ? null : Number(frame) },
     rev,
   );
@@ -1516,6 +1516,8 @@ function StandardProcess({
         <>
           <Waterfall uid={uid} rev={rev} />
           <ResultPlots
+            raw={raw}
+            setRaw={setRaw}
             source={{ uid, frame: data.displayed.frame, rev }}
             data={data.result}
             frames={{
@@ -1790,7 +1792,7 @@ function StandardProcess({
   );
 }
 
-function ResultPlots({ data, frames, onBand, settings, source }) {
+function ResultPlots({ data, frames, onBand, settings, source, raw, setRaw }) {
   const [power, setPower] = useState(0),
     [logX, setLogX] = useState(false),
     [logY, setLogY] = useState(false);
@@ -1811,6 +1813,13 @@ function ResultPlots({ data, frames, onBand, settings, source }) {
       )}
       {traces.length > 0 && (
         <>
+          {setRaw && frames?.count > 1 && source.frame == null && (
+            <fieldset className="splice">
+              <legend>I(q) curve</legend>
+              <label><input type="radio" name="splice" checked={!raw} onChange={() => setRaw(false)} /> spliced: the images joined into one curve</label>
+              <label><input type="radio" name="splice" checked={Boolean(raw)} onChange={() => setRaw(true)} /> the single images, not spliced</label>
+            </fieldset>
+          )}
           <label>
             q exponent{' '}
             <input
@@ -1976,7 +1985,7 @@ function PublishedResult({ uid, group, revision }) {
   </>;
 }
 
-const FORMATS = { h5: 'HDF5 (everything)', raw: 'Raw images', csv_scalars: 'Table of readings (CSV)', csv_baseline: 'Positions before and after (CSV)', csv_iq: 'I(q) (CSV)', metadata_txt: 'Metadata (text)',
+const FORMATS = { h5: 'HDF5 (everything)', raw: 'Raw images', csv_scalars: 'Table of readings (CSV)', csv_baseline: 'Positions before and after (CSV)', csv_iq: 'I(q), spliced (CSV)', csv_iq_images: 'I(q) of the single images, not spliced (CSV)', metadata_txt: 'Metadata (text)',
   png_iq: 'I(q) plot (PNG)', png_2d: '2D pictures (PNG)', png_peaks: 'Peak plots (PNG)', png_linecuts: 'Line cuts (PNG)' };
 
 export function Export({ uids, stream, collection = false, labels, notify, reduce, start }) {
@@ -1988,6 +1997,7 @@ export function Export({ uids, stream, collection = false, labels, notify, reduc
         'csv_scalars',
         'csv_baseline',
         'csv_iq',
+        'csv_iq_images',
         'metadata_txt',
         'png_iq',
         'png_2d',

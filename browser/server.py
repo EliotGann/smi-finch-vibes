@@ -385,6 +385,9 @@ class Workstation:
                 if curve is not None:
                     curve["unit"] = sci.intensity_unit(result[1], result[0])
                     curve["merged"] = sci.merged_text(sci.merged_frames(result[0], result[1]))
+                    if data.get("raw"):
+                        axes = self.backend.axes(result[0], self.cat()[uid], uid)
+                        curve["images"] = self.backend.raw_curves(result[0], axes, data.get("part") or "I")
                     if data.get("summary_axes"):
                         axes = self.backend.axes(result[0], self.cat()[uid], uid)
                         curve["axes"] = axes.median().to_dict()
@@ -717,10 +720,13 @@ class Workstation:
             if not self.restore(uid):
                 raise ValueError("Process this scan first")
             result, params = self.results[uid]
-            return dict(
+            shown = dict(
                 **self.backend.products(result, data.get("frame"), params),
                 parameters=params,
             )
+            if data.get("raw") and data.get("frame") is None and getattr(result, "per_frame_iq", None) is not None:
+                shown["curves"] = self.backend.raw_curves(result, self.backend.axes(result, self.cat()[uid], uid))
+            return shown
         if action == "frame-iq":
             stored = self.restore(uid)
             if not stored:

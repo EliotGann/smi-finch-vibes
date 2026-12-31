@@ -384,6 +384,21 @@ def series_axis(axes):
     return next((n for n in ("elapsed", "frame") if n in named), None)
 
 
+def single_image_files(result, table, folder):
+    """The curves of the single images, not spliced, as one table: q and a column for each image, named by what it is."""
+    stack = getattr(result, "per_frame_iq", None)
+    if stack is None or "I" not in stack:
+        return []
+    labels = scan_axes(table)["labels"] if len(table) == stack.sizes["frame"] else [""] * stack.sizes["frame"]
+    columns = {"q (1/nm)": stack.q.values}
+    for part, words in (("I", "I"), ("saxs_I", "SAXS"), ("waxs_I", "WAXS")):
+        if part in stack and (part == "I" or np.isfinite(stack[part].values).any()):
+            for i in range(stack.sizes["frame"]):
+                columns[f"{words} image {i + 1}" + (f": {labels[i]}" if labels[i] else "")] = stack[part].isel(frame=i).values
+    pd.DataFrame(columns).to_csv(folder / "iq_single_images_not_spliced.csv", index=False)
+    return ["iq_single_images_not_spliced.csv"]
+
+
 def with_varied(result, table):
     """The result with what the scan varied beside each per-image curve, and the names of those columns: the files then
     say which image is which, also for a result that was read back from the cache."""
@@ -1051,6 +1066,8 @@ def export_zip(
                     formats=formats,
                     frame_label_col=label_columns,
                 )
+                if "csv_iq_images" in formats and result is not None and not gi:
+                    written_files += single_image_files(result, df, written_dir)
                 for filename in written_files:
                     if filename.endswith(".h5"):
                         import h5py

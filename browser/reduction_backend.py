@@ -91,6 +91,24 @@ class SmiTiledBackend:
                 found[name] = dict(x=iq.q.values, y=iq[name].values)
         return dict(parts=found, images=0 if stack is None else stack.sizes["frame"])
 
+    def merged_images(self, result):
+        """The numbers of the images the joined curve and maps hold."""
+        n = result.per_frame_iq.sizes["frame"]
+        found = science.merged_frames(result) or {}
+        return list(range(n)) if found.get("frames") is None else found["frames"]
+
+    def raw_curves(self, result, axes, part="I", limit=48):
+        """I(q) of the single images the joined curve is made of, not spliced, each named by what it is: at most
+        `limit`, evenly spread."""
+        stack = getattr(result, "per_frame_iq", None)
+        if stack is None or part not in stack:
+            return {}
+        images = self.merged_images(result)
+        images = images[:: -(-len(images) // limit)] if len(images) > limit else images
+        labels = science.scan_axes(axes)["labels"]
+        return {f"image {i + 1}" + (f": {labels[i]}" if labels[i] else ""): dict(x=stack.q.values, y=stack[part].isel(frame=i).values)
+                for i in images}
+
     def waterfall(self, result, axes, axis=None, max_images=300, max_q=600):
         """The curves of a scan against one thing it varied (the time of a series by default), as an image and as
         offset curves: the images of the joined curve's other choices, ordered by that axis, one arm angle."""
