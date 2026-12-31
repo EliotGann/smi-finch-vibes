@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from redis.exceptions import RedisError
 from tornado.httpclient import HTTPClientError
 
-from . import alignment, bar_photo, bars_many, beam_setup, exchanger, night, night_check, overlays, planner
+from . import alignment, bar_photo, bars_many, beam_setup, exchanger, going_home, night, night_check, overlays, planner
 from .beamline_status import HEATERS_USED, StatusStore, beamline_status, direct_beam, login_records, use_heater
 from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, check_setpoint, idle_blocker, pose_key
 from .lights import Lights
@@ -67,6 +67,7 @@ class Acquisition:
         self.cleanup.callback(self.close_top)
         self.place_book, self.pictures, self.kept_reference, self.reminding = None, beam_setup.Pictures(), None, None
         self.exchange_notes_book, self.tracker, self.exchange_seen, self.exchange_time = None, exchanger.Tracker(), None, -math.inf
+        self.handover_book, self.home, self.home_task = None, None, None
         self.store = self.controls = self.settings = self.access = None
         self.notes = Notes(self)
         self.login = Login()
@@ -224,6 +225,11 @@ class Acquisition:
             self.bookmarks = SampleBook(redis_client(2))
             self.cleanup.callback(self.bookmarks.close)
         return self.bookmarks
+
+    def handover(self):
+        if self.handover_book is None:
+            self.handover_book = going_home.Handover(self.samples().client)
+        return self.handover_book
 
     def photos(self):
         if self.photo_book is None:
@@ -497,6 +503,8 @@ class Acquisition:
             return await alignment.read(self, resource)
         if resource == "exchanger-state":
             return await exchanger.state(self)
+        if resource == "handover-state":
+            return await going_home.state(self)
         if resource in ("setup-state", "setup-image"):
             return await beam_setup.read(self, resource, params)
         if resource == "note-state":
@@ -1063,6 +1071,8 @@ class Acquisition:
             return await self.fill_bar(body)
         if resource == "bars-many":
             return await self.many_bars(body)
+        if resource == "going-home":
+            return await going_home.act(self, body)
         if resource == "night-check":
             action = body.get("action", "summary")
             if action not in ("summary", "tour", "stops") or not self.backend.queue_controls or self.add_batch is None:

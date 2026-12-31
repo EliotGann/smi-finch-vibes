@@ -1725,3 +1725,7 @@ button.urgent { background: #b3261e; border-color: #b3261e; color: white; animat
 .start-check { display: grid; gap: .5rem; }
 .start-check input[type=number], .check-wait input[type=number] { width: 4.5rem; }
 .check-wait { display: grid; gap: .2rem; }
+.morning-note { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; margin: .3rem 0; padding: .4rem .6rem; background: #fff8e1; border-left: .3rem solid #e0a100; }
+.going-home { display: grid; gap: .3rem; margin-bottom: .6rem; }
+.going-home textarea { width: min(100%, 36rem); }
+.going-home ul { margin: 0; padding-left: 1.2rem; }

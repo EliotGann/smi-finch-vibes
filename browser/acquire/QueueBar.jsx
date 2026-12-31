@@ -81,6 +81,7 @@ export default function QueueBar({ state, status, navigate, staff }) {
       <button className="risky" title={exchanging ? arm : 'Stop the running scan at once. The film in progress is not kept as measured, and it does not stay in the queue'} disabled={!can('stop-plan') || exchanging} onClick={() => send('stop-plan',
         `Stop now?\n\n${name}\n\nImages taken so far are kept. This film is cut: it is not queued again by itself, and Finch offers to put it back in front.${state.count ? ` What is waiting (${more}) stays in the queue and does not start by itself.` : ''}`)}>Stop now…</button>
       <button onClick={() => navigate('QueueServer')}>Show the queue</button>
+      <button className="quiet-link" title="Stop, close the shutter, bring the bar back and leave a note for the morning" onClick={() => navigate('QueueServer')}>Going home…</button>
       {!active && !waits && last?.run_uids?.[0] && last.outcome === 'completed' && <button className="primary" title="Shows the last scan in the Analysis window" onClick={() => openRun(last.run_uids[0])}>View scan</button>}
     </div>
     <div className="queue-text">

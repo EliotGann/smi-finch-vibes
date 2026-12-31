@@ -7,6 +7,7 @@ import Exchanger from './Exchanger';
 import { HomingAsk, HomingReminder, StageNote } from './Homing';
 import { CheckPositions } from './BarTools';
 import { TurnBar } from './BarMany';
+import { MorningNote } from './GoingHome';
 import FindBar from './FindBar';
 import Go from './Go';
 import Next from './Next';
@@ -690,6 +691,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
       <main>
         <div className="page-title">
           <h2>{{ Camera: 'Cameras and sample position', Samples: 'Samples and holders', Environment: 'Chamber and heating', QueueServer: 'Queue', 'Control help': 'Help' }[page] || page}{HELP_FOR[page] && <HelpLink {...HELP_FOR[page]} />}</h2>
+          {state?.bookmarks_enabled && <MorningNote request={request} />}
           {state?.bookmarks_enabled && ['Camera', 'Alignment', 'Environment', 'Experiment', 'QueueServer'].includes(page) && <Next {...{ page, state, bookmarks, usePoll, navigate, measure }} camera={camera} />}
         </div>
         <HomingAsk />
