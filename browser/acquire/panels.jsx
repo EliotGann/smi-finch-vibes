@@ -11,7 +11,9 @@ function outcome(command) {
 }
 
 export function Shutter({ status, state, post, staff }) {
-  const [asking, setAsking] = useState(false), [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false), [busy, setBusy] = useState(false), [problem, setProblem] = useState('');
+  // The plans show how new the worker is: move_stages came after the direct beam mode, whose functions it does not list.
+  const old = Boolean(state?.capabilities?.plans) && !state.capabilities.plans.includes('move_stages');
   const position = status?.shutters?.photon, controls = state?.controls;
   const running = state?.running_uid && state.re !== 'paused';
   async function send(body) {
@@ -31,8 +33,10 @@ export function Shutter({ status, state, post, staff }) {
       <button onClick={() => send({ action: 'close', when: 'after', expected: asking })}>After this step, and pause the scan</button>
       <button onClick={() => setAsking(false)}>Keep open</button>
     </>}
-    {staff && !status?.direct_beam && <button className="risky" disabled={busy || !state?.connected || !state.idle}
-      title={state?.idle ? 'Hold the fast shutter open to see the direct beam' : 'Stop the scan first'} onClick={() => openFastShutter(post, setBusy)}>Open the fast shutter…</button>}
+    {staff && !status?.direct_beam && <button className="risky" disabled={busy || old || !state?.connected || !state.idle}
+      title={old ? 'The worker runs an older profile without this' : state?.idle ? 'Hold the fast shutter open to see the direct beam' : 'Stop the scan first'} onClick={() => openFastShutter(post, setBusy, setProblem)}>Open the fast shutter…</button>}
+    {staff && old && <small>The fast shutter cannot be opened from here yet: the worker needs the new profile.</small>}
+    {problem && <span role="alert">{problem}</span>}
     <small role="status">{busy ? 'Working…' : controls?.closing ? 'Closing after this step…' : controls?.message}</small>
   </div>;
 }

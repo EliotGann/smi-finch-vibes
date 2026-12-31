@@ -2,12 +2,14 @@ import React, { useEffect, useState } from 'react';
 
 const renewStaff = () => window.dispatchEvent(new Event('smi:staff-renew'));
 
-export async function openFastShutter(post, setBusy) {
+export async function openFastShutter(post, setBusy, setProblem) {
   if (!window.confirm('Is the YAG in, or is the beamline otherwise safe for the direct beam?\n\nThe fast shutter stays open until you close it, or for 30 minutes. '
     + 'Until then there are no SAXS or WAXS images, the queue does not start and no sample is moved into the beam. Moving the stages by hand still works.')) return;
   setBusy(true);
   renewStaff();
-  await post('direct-beam', { action: 'open', confirmed: true });
+  setProblem('');
+  const problem = await post('direct-beam', { action: 'open', confirmed: true });
+  if (problem) setProblem(`The fast shutter was not opened: ${problem}`);
   setBusy(false);
 }
 

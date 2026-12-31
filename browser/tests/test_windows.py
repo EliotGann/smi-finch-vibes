@@ -52,7 +52,7 @@ class Beamline:
                  *(f"stage_{a}" for a in ("x", "y", "z", "theta", "chi")),
                  "waxs", "energy", "attenuation", "oav_acquire_time", "oav2_acquire_time", "pil2M", "pil900KW"]
         plans = ("mv", "mvr", "count", "load_sample", "move_piezo_xy", "move_piezo_xz", "acquire_from_spec", "shopen", "shclose",
-                 "start_pump", "start_vent", "linkam_set", "linkam_off", "camera_snapshot")
+                 "start_pump", "start_vent", "linkam_set", "linkam_off", "camera_snapshot", "move_stages")
         self.allowed = {
             "plans/allowed": {"plans_allowed": {p: {"name": p} for p in plans}},
             "devices/allowed": {"devices_allowed": {n: {"is_movable": True} for n in names}},

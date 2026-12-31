@@ -403,8 +403,10 @@ function Camera({ state, bookmarks, staff, placing, wish }) {
         try {
           await request(path, undefined, 'POST', body);
           setMessage('');
+          return '';
         } catch (err) {
-          setMessage(err.message);
+          if (path !== 'direct-beam') setMessage(err.message);
+          return err.message;
         }
       }} />
         {state?.bookmarks_enabled && (bookmarks.holders || []).length > 1 && <label title="The bar or holder that carries the samples now in the beam">On the stage{' '}
