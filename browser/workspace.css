@@ -1595,3 +1595,9 @@ button.urgent { background: #b3261e; border-color: #b3261e; color: white; animat
 .night-bars button { padding: .05rem .4rem; margin-left: .3rem; }
 .night-plan input[type=number] { width: 4.5rem; }
 .queue-bars button { padding: .05rem .5rem; margin-right: .2rem; }
+.bar-places { margin-top: .5rem; }
+.bar-places h3 { margin: .5rem 0 .2rem; }
+.garage-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
+.garage-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem 1rem; padding: .15rem .3rem; }
+.garage-list li.odd { background: #fff8e1; }
+.garage-list label { flex: 1 1 30rem; }

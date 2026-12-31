@@ -154,6 +154,11 @@ opening a scan opens one.
 - **Bars in the waiting queue** (`acquire/QueueBars.jsx`, `acquire/fates.py`): the monitor splits the whole queue into blocks, one for each exchange (`state.blocks`), so that
   **Next**, up and down move a bar with all its steps by `queue-edit`, also when the queue is longer than the hundred items that the page lists. What runs or is done stays,
   the bar on the stage stays first, and the steps that tidy up at the end stay at the end.
+- **Bars into places, and the garage list** (`acquire/BarPlaces.jsx`, on the Sample exchanger page; op `places` of `acquire/bars_many.py`): the bars with samples as a list, in the
+  order wished, and one button that puts the first 8 into places 1 to 8 in one transaction; bars that are pushed out are named. Below it a list for loading by hand, place
+  by place (“Place 2: Bar B, first sample …, 12 samples, marked end to the left”) with a tick for each, compared with what the exchanger sees of the place (full, empty,
+  not known). Finch cannot see which bar is in a place, and says so. The ticks stay in the browser (`smi.garage`); with a tick, "stop at the first sample of each bar" is on by itself.
+  The loading sheet of the places can be printed or saved as CSV. `MARK_SIDE` (`useMany.js`) is the side to which the marked end of a bar is put.
 - **Energy scans** (`acquire/edges.js`, `planner.measure`): from 3 % below the edge to 10 % above with steps of 5 : 1 : 3, finest
   within 1 %, about 80 energies. Always up or in turn, again backwards to check for damage, and a new spot for each energy.
   The last needs `energy_path` from smi-plans in the worker, and is greyed out without it.

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { request, usePoll } from './app';
 import { hasPosition } from './sampleData';
 import { when } from './setupLogic';
+import BarPlaces from './BarPlaces';
 
 const MOVING = ['loading', 'returning', 'held'];
 const SEEN = { full: 'Full', empty: 'Empty', unknown: 'Not known' };
@@ -100,6 +101,7 @@ export default function Exchanger({ state, staff, bookmarks }) {
     </div>
     {Object.entries(notes).filter(([k, v]) => v && k.startsWith('place')).map(([k, v]) => <p key={k} className="why bad" role="alert">{v}</p>)}
     {view.mismatches.length > 0 && <ul className="exchange-odd">{view.mismatches.map((m) => <li key={m}>{m}</li>)}</ul>}
+    <BarPlaces bookmarks={bookmarks} view={view} />
     {bars.some((b) => !b.place) && <small>Not in a place: {bars.filter((b) => !b.place).map((b) => b.name).join(', ')}. A bar in no place cannot be loaded by the exchanger.</small>}
   </section>;
 }
