@@ -1601,3 +1601,7 @@ button.urgent { background: #b3261e; border-color: #b3261e; color: white; animat
 .garage-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem 1rem; padding: .15rem .3rem; }
 .garage-list li.odd { background: #fff8e1; }
 .garage-list label { flex: 1 1 30rem; }
+.done-overview { display: grid; gap: .5rem; padding: .5rem; background: #eef4f6; border-left: .3rem solid #318344; }
+.done-overview .sample-table td, .done-overview .sample-table th { white-space: nowrap; }
+.done-overview tr.sub td { background: #f7fafb; padding-left: 1.5rem; }
+.done-overview .sample-table { max-height: 20rem; }

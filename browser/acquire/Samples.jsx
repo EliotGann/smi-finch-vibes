@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { HolderOptions, putOnStage } from './Bookmarks';
 import ImportSamples from './ImportSamples';
 import SpreadBars from './SpreadBars';
+import DoneOverview from './DoneOverview';
 import { BarTurn, Fallen } from './BarMany';
 import { useMany } from './useMany';
 import { useData } from '../ui';
@@ -82,7 +83,7 @@ export default function Samples({ bookmarks, request, enabled, measure, camera }
   const [everyone, setEveryone] = useState(false), [show, setShow] = useState(ALL), [filter, setFilter] = useState('');
   const [picked, setPicked] = useState(() => new Set()), [limit, setLimit] = useState(STEP);
   const [importing, setImporting] = useState(false), [editing, setEditing] = useState(null), [open, setOpen] = useState(null);
-  const [spreading, setSpreading] = useState(false), [spreadSoon, setSpreadSoon] = useState(false), many = useMany(request, bookmarks);
+  const [spreading, setSpreading] = useState(false), [showDone, setShowDone] = useState(false), [spreadSoon, setSpreadSoon] = useState(false), many = useMany(request, bookmarks);
   const [newName, setNewName] = useState(''), [newHolder, setNewHolder] = useState('');
   const [notice, setNotice] = useState(''), [problem, setProblem] = useState('');
   const anchor = useRef(null);
@@ -144,6 +145,7 @@ export default function Samples({ bookmarks, request, enabled, measure, camera }
     <fieldset className="samples-tools" disabled={!enabled}>
       <button aria-expanded={importing} onClick={() => setImporting(!importing)}>Import a spreadsheet…</button>
       <button aria-expanded={spreading} disabled={!loose} title={loose ? 'Deals the samples that are on no bar out over new bars' : 'Every sample is on a bar already'} onClick={() => setSpreading(!spreading)}>Spread over bars…</button>
+      <button aria-expanded={showDone} disabled={!own.length} title={own.length ? 'Which samples are done, failed, waiting or never planned, on every bar' : 'There are no samples yet'} onClick={() => setShowDone(!showDone)}>What is done…</button>
       <form onSubmit={(e) => {
         e.preventDefault();
         act(async () => {
@@ -157,6 +159,7 @@ export default function Samples({ bookmarks, request, enabled, measure, camera }
     {importing && <ImportSamples request={request} edit={edit} proposal={proposal} holders={bookmarks.holders} mounted={bookmarks.mounted} close={() => setImporting(false)}
       done={(message, others) => { if (others) setEveryone(true); setImporting(false); setNotice(message); setShow(ALL); setSpreadSoon(true); }} />}
     {spreading && <SpreadBars samples={own} chosen={chosen} columns={columns} many={many} close={() => setSpreading(false)} done={setNotice} />}
+    {showDone && <DoneOverview samples={own} holders={ownHolders} fates={bookmarks.fates} scans={scans} measure={measure} close={() => setShowDone(false)} />}
     {(problem || bookmarks.error) && <p role="alert">{problem || bookmarks.error}</p>}
     <output role="status">{notice}</output>
     {enabled && !importing && <NextStep {...{ bookmarks, measure, camera, act }} holders={ownHolders} />}

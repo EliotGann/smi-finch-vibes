@@ -159,6 +159,10 @@ opening a scan opens one.
   by place (“Place 2: Bar B, first sample …, 12 samples, marked end to the left”) with a tick for each, compared with what the exchanger sees of the place (full, empty,
   not known). Finch cannot see which bar is in a place, and says so. The ticks stay in the browser (`smi.garage`); with a tick, "stop at the first sample of each bar" is on by itself.
   The loading sheet of the places can be printed or saved as CSV. `MARK_SIDE` (`useMany.js`) is the side to which the marked end of a bar is put.
+- **What is done** (`acquire/DoneOverview.jsx`, `acquire/fates.py`): **What is done…** on Samples counts, for every bar, the samples that are done, failed, stopped, not aligned, without beam,
+  running, waiting or never planned (and those that fell off). It reads the whole history and the whole queue, not only the hundred items that the pages list (`state.fates`,
+  `state.waiting_ids`, used by `fatesOf`), and the scans that the catalog has for a sample when it was measured before. **Only what is still to do** hides the rest;
+  **Add what is missing to the queue…** chooses the samples that have a position and are not done, waiting or running, and opens the plan with the settings used last.
 - **Energy scans** (`acquire/edges.js`, `planner.measure`): from 3 % below the edge to 10 % above with steps of 5 : 1 : 3, finest
   within 1 %, about 80 energies. Always up or in turn, again backwards to check for damage, and a new spot for each energy.
   The last needs `energy_path` from smi-plans in the worker, and is greyed out without it.

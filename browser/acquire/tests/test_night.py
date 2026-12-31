@@ -78,3 +78,9 @@ def test_the_bars_that_wait_in_the_queue_move_as_blocks_and_the_tidying_up_stays
     assert [i["name"] for i in items if i["item_uid"] == blocks[1]["uids"][0]] == ["exchange_holder"] and blocks[0]["uids"][0] == "u0"
     assert blocks_of(items[:3], [describe(i) for i in items[:3]]) == []
 
+
+def test_the_fate_of_a_sample_is_the_last_that_ended_whatever_the_age():
+    from acquire.fates import fates_of
+    done = [dict(sample_id="a1", data=True, outcome="failed", finished=1, uid="x"), dict(sample_id="a1", data=True, outcome="completed", finished=2, uid="y", run_uids=["r"]),
+            dict(sample_id=None, data=False, outcome="completed", finished=3, uid="z")]
+    assert fates_of(done) == dict(a1=dict(outcome="completed", at=2, uid="y", run="r"))

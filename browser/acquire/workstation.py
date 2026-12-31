@@ -14,7 +14,7 @@ from tornado.httpclient import AsyncHTTPClient, HTTPRequest, HTTPClientError
 from .addresses import BOOK
 from .commissioning import Refused, Rejected, idle_blocker, reason
 from .describe import describe
-from .fates import blocks_of
+from .fates import blocks_of, fates_of
 from .progress import Progress
 from .queue_controls import available
 
@@ -134,6 +134,8 @@ class QueueMonitor:
                 items = data["items"]
                 if name == "history" and self.controls:
                     self.controls.reconcile(items)
+                if name == "history":
+                    state["fates"] = fates_of([summarize(i) for i in items])
                 state[name] = [
                     summarize(i)
                     for i in (items[:100] if name == "queue" else reversed(items[-100:]))
@@ -142,7 +144,7 @@ class QueueMonitor:
                     # The list is cut, the numbers are not.
                     known = [describe(i) for i in items]
                     state.update(scans=sum(bool(d["data"]) for d in known), scan_seconds=sum(d["seconds"] or 0 for d in known),
-                                 blocks=blocks_of(items, known))
+                                 blocks=blocks_of(items, known), waiting_ids=[d["sample_id"] for d in known if d["data"] and d["sample_id"]])
                     running = data.get("running_item") or {}
                     # Bind buttons to the list actually displayed, not a newer status poll.
                     state.update(

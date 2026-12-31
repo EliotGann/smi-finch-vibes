@@ -23,3 +23,11 @@ def blocks_of(items, known):
         tail.append(last["uids"].pop())
     return blocks if len(blocks) > 1 else []
 
+
+def fates_of(done):
+    """{sample id: how its last scan ended} from finished items, oldest first, in the form of `summarize`."""
+    found = {}
+    for item in done:
+        if item.get("data") and item.get("sample_id"):
+            found[item["sample_id"]] = dict(outcome=item["outcome"], at=item["finished"], uid=item["uid"], run=(item.get("run_uids") or [None])[0])
+    return found
