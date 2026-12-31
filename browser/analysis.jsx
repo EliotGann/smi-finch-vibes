@@ -466,7 +466,9 @@ export function Explore({
   const field = fields.includes(choice) ? choice : fields[0],
     n = (live ? reported.count : 0) || images[field]?.[0] || 1;
   const [gridPage, setGridPage] = useState(0),
-    [label, setLabel] = useState('frame');
+    [picked, setLabel] = useState(null);
+  const scanValues = useData(grid ? 'scan-axes' : null, { uid: uids[0] }, rev).result?.labels;
+  const label = picked ?? (scanValues?.some(Boolean) ? 'Scan values' : 'frame');
   const [tileCount, setTileCount] = useState(8),
     [overlay, setOverlay] = useState(''),
     [expanded, expand] = useState(false);
@@ -911,7 +913,7 @@ export function Explore({
           >
             Next frames
           </button>
-          <Select label="Frame label" options={Object.keys(columns)} value={label} set={setLabel} />
+          <Select label="Frame label" options={[...(scanValues?.some(Boolean) ? ['Scan values'] : []), ...Object.keys(columns)]} value={label} set={setLabel} />
           <label>
             Grid page{' '}
             <input
@@ -937,7 +939,7 @@ export function Explore({
             {grid && (
               <b>
                 {label}:{' '}
-                {(uid === uids[0] ? columns[label]?.[i] : others.result?.[uid]?.labels[i]) ?? '—'}
+                {(uid === uids[0] ? (label === 'Scan values' ? scanValues?.[i] : columns[label]?.[i]) : others.result?.[uid]?.labels[i]) ?? '—'}
               </b>
             )}
             <Visible first={uid === cells[0][0] && i === cells[0][1]} onSeen={() => setLoaded((prev) => (prev[`${uid}/${i}`] ? prev : { ...prev, [`${uid}/${i}`]: 1 }))}>
@@ -1219,6 +1221,9 @@ function StandardProcess({
     json = recipe[geometry];
   const setJson = (text) => setRecipe((prev) => ({ ...prev, [geometry]: text }));
   const [frame, setFrame] = useState('');
+  const [picks, setPicks] = useState({});
+  useEffect(() => setPicks({}), [uid]);
+  const scanAxes = useData('scan-axes', { uid }, rev).result;
   const data = useFrameData(
     'products',
     { uid },
@@ -1291,7 +1296,7 @@ function StandardProcess({
         uids: all ? uids : [uid],
         geometry,
         ...(all ? batchOptions : {}),
-        settings: { ...selectedMasks, ...JSON.parse(json) },
+        settings: { ...selectedMasks, ...JSON.parse(json), ...(Object.keys(picks).length ? { select: picks } : {}) },
       });
     } catch (e) {
       notify(e.message);
@@ -1432,6 +1437,25 @@ function StandardProcess({
           <button onClick={() => setMasks({})}>Restore default masks</button>
         </p>
       )}
+      {scanAxes?.axes.length > 0 && (
+        <fieldset className="actions">
+          <legend>What the joined curve and maps hold</legend>
+          <p>
+            This scan changes {scanAxes.axes.map((a) => a.label.toLowerCase()).join(', ')}. The joined curve and maps hold one value of
+            {scanAxes.axes.length > 1 ? ' each' : ' it'}; WAXS arc angles are always joined, and every image keeps its own curve. Choose,
+            then process. A batch uses the same choice for each scan.
+          </p>
+          {scanAxes.axes.map((a) => (
+            <Select
+              key={a.name}
+              label={a.label}
+              value={String(picks[a.name] ?? a.first)}
+              options={[...a.values.map((v) => [String(v), `${+v.toPrecision(6)}${a.unit === '°' ? a.unit : a.unit ? ' ' + a.unit : ''}`]), ['all', 'average of all']]}
+              set={(v) => setPicks({ ...picks, [a.name]: v === 'all' ? 'all' : Number(v) })}
+            />
+          ))}
+        </fieldset>
+      )}
       <button disabled={!settings} onClick={() => process(false)}>
         Process primary scan
       </button>{' '}
@@ -1497,6 +1521,7 @@ function StandardProcess({
               value: frame === '' ? -1 : Number(frame),
               displayed: data.displayed.frame ?? -1,
               set: (i) => setFrame(i < 0 ? '' : String(i)),
+              text: frame === '' ? (data.result.merged ? `Merged: ${data.result.merged}` : '') : scanAxes?.labels?.[frame] || '',
             }}
             settings={settings}
             onBand={(name, band, s) => {

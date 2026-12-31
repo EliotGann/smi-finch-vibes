@@ -46,12 +46,12 @@ export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
   const busy = job?.state === 'running', failures = job?.label === 'Reduction' && job.state !== 'running' ? job.result?.failures || {} : {};
   const energies = each ? series.result?.axes?.energy_ev || series.result?.axes?.energy_energy : null;
   const shown = each
-    ? (series.result?.intensities || []).map((y, i) => ({ id: `image ${series.result.indices[i] + 1}`, x: series.result.q, y, label: energies ? `${Number(energies[i]).toFixed(1)} eV` : `image ${series.result.indices[i] + 1}` }))
+    ? (series.result?.intensities || []).map((y, i) => ({ id: `image ${series.result.indices[i] + 1}`, x: series.result.q, y, label: series.result.labels?.[i] ? `image ${series.result.indices[i] + 1}: ${series.result.labels[i]}` : energies ? `${Number(energies[i]).toFixed(1)} eV` : `image ${series.result.indices[i] + 1}` }))
     : several ? ready.flatMap((u, n) => (chosen.result?.[u]?.series || []).map((c, i, all) => ({ ...c, id: `${u} ${i}`,
       label: `${scanLabel(u)}, ${c.energy.toFixed(1)} eV`, ...(ready.length > 1 ? { color: COLORS[n % COLORS.length], fade: 1 - (.7 * i) / Math.max(1, all.length - 1) } : {}) })))
     : ready.filter((u) => u !== background && found.result[u].parts?.[part]).map((u) => {
       const [low, high] = (found.result[u].ends || []).map(energyOf), kev = (e) => e.toFixed(1);
-      return { id: u, ...found.result[u].parts[part], label: `${scanLabel(u)}${!low ? '' : high - low > 1 ? `, ${kev(low)} to ${kev(high)} eV` : `, ${kev(low)} eV`}` };
+      return { id: u, ...found.result[u].parts[part], label: `${scanLabel(u)}${found.result[u].merged ? `, ${found.result[u].merged}` : !low ? '' : high - low > 1 ? `, ${kev(low)} to ${kev(high)} eV` : `, ${kev(low)} eV`}` };
     });
   const empty = mode !== 'all' ? null : background && found.result?.[background]?.parts?.[part];
   const factor = Number(scale.replace(',', '.'));

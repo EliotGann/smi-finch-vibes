@@ -31,7 +31,7 @@ def test_what_a_scan_varies_in_words():
     found = sci.scan_axes(pd.DataFrame(TABLE))
     assert [a["name"] for a in found["axes"]] == ["incident_angle"]  # the arm angle is joined, not offered
     assert found["axes"][0] == dict(name="incident_angle", label="Incidence angle", unit="°", values=[0.1, 0.2, 0.3], first=0.1)
-    assert found["labels"][3] == "WAXS arc 40 °, Incidence angle 0.2 °"  # the image number is on screen already
+    assert found["labels"][3] == "WAXS arc 40°, Incidence angle 0.2°"  # the image number is on screen already
     assert sci.scan_axes(pd.DataFrame(dict(seq_num=[1, 2], frame=[0, 1])))["labels"] == ["", ""]
 
 
@@ -57,13 +57,13 @@ def test_the_choice_reaches_the_reduction_and_the_result_says_what_it_holds(work
     call("reduce", uids=["fixture-a"], geometry="transmission", settings={"select": {"incident_angle": 0.2}})
     finish(call)
     assert asked == [{"incident_angle": 0.2}]
-    assert call("products", uid="fixture-a")["merged"] == "2 of 3 images: Incidence angle 0.2 °"
+    assert call("products", uid="fixture-a")["merged"] == "2 of 3 images: Incidence angle 0.2°"
     ws.results.clear()  # and after a restart
-    assert call("products", uid="fixture-a")["merged"] == "2 of 3 images: Incidence angle 0.2 °"
-    assert call("overlay", uids=["fixture-a"])["fixture-a"]["merged"] == "2 of 3 images: Incidence angle 0.2 °"
+    assert call("products", uid="fixture-a")["merged"] == "2 of 3 images: Incidence angle 0.2°"
+    assert call("overlay", uids=["fixture-a"])["fixture-a"]["merged"] == "2 of 3 images: Incidence angle 0.2°"
     curves = call("frame-curves", uid="fixture-a")
-    assert curves["labels"] == ["WAXS arc 20 °, Incidence angle 0.1 °", "WAXS arc 40 °, Incidence angle 0.1 °",
-                                "WAXS arc 20 °, Incidence angle 0.2 °"]
+    assert curves["labels"] == ["WAXS arc 20°, Incidence angle 0.1°", "WAXS arc 40°, Incidence angle 0.1°",
+                                "WAXS arc 20°, Incidence angle 0.2°"]
 
 
 def test_a_choice_must_be_an_object():
@@ -102,7 +102,7 @@ def test_one_value_of_each_axis_through_the_real_reduction(monkeypatch):
     first, third = reduce(), reduce(incident_angle=0.3)
     low, high = (np.nanmin(r.merged_iq.I.values) for r in (first, third)), (np.nanmax(r.merged_iq.I.values) for r in (first, third))
     assert list(low) == [10.0, 50.0] and list(high) == [20.0, 60.0]
-    assert sci.merged_text(sci.merged_frames(third)) == "2 of 6 images: Incidence angle 0.3 °"
+    assert sci.merged_text(sci.merged_frames(third)) == "2 of 6 images: Incidence angle 0.3°"
     assert sci.merged_text(sci.merged_frames(reduce(incident_angle="all"))) == "6 of 6 images: Incidence angle averaged"
     with pytest.raises(ValueError, match="No image has incidence angle 0.25"):
         reduce(incident_angle=0.25)

@@ -5,6 +5,9 @@ const OWN = {
   frame: 'Image number', seq_num: 'Point number', time: 'Time', energy_energy: 'Energy (eV)', energy_energy_setpoint: 'Energy asked for (eV)',
   energy_bragg: 'Monochromator angle', energy_ivugap: 'Undulator gap', energy_harmonic: 'Undulator harmonic', waxs_arc: 'WAXS arc angle',
   waxs_bsx: 'WAXS beamstop X', waxs_bsy: 'WAXS beamstop Y',
+  energy_set: 'Energy asked for (eV)', incident_angle: 'Incidence angle (°)', stage_phi: 'Sample rotation (Coarse stage φ)',
+  x: 'Position X, from the centre', y: 'Position Y, from the centre', elapsed: 'Elapsed time (s)', image_number: 'Image count',
+  linkam_temperature: 'Temperature (Heating stage)', linkam_temperature_current: 'Temperature (Heating stage)',
 };
 // A recorded signal in words; names that are not known stay as they are.
 export function columnName(key) {

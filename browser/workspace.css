@@ -776,6 +776,11 @@ main:has(> .qserver-frame:not([hidden])) {
   margin-bottom: 0.5rem;
   font-variant-numeric: tabular-nums;
 }
+.frame-strip .frame-text {
+  flex-basis: 100%;
+  min-height: 1.3em;
+  overflow-wrap: anywhere;
+}
 .frame-strip input[type='range'],
 .cut-options input[type='range'] {
   accent-color: #105c78;

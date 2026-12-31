@@ -47,6 +47,7 @@ export function FrameStrip({
   set,
   merged = true,
   label = 'Frame',
+  text = '',
 }) {
   if (!count) return null;
   const min = merged ? -1 : 0;
@@ -84,6 +85,7 @@ export function FrameStrip({
         }}
       />
       <span>/ {count - 1}</span>
+      {text && <span className="frame-text" role="status">{text}</span>}
     </div>
   );
 }
