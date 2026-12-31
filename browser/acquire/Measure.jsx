@@ -55,12 +55,15 @@ export default function Measure({ state, bookmarks, request }) {
   const fresh = state?.capabilities?.fresh_spots, counts = imagesOf(settings);
   const caps = { align: state?.capabilities?.plans?.includes('align_sample') };
   const stage = holders.find(h => h.id === mounted)?.name;
-  const strays = !here && chosen.some(s => s.holder_id !== mounted);
+  const strays = !here && chosen.some(s => s.holder_id !== mounted), loose = !here && chosen.some(s => !s.holder_id);
+  // Other bars with samples that have positions: they can be planned now and are measured one bar after the other.
+  const others = holders.filter(h => h.id !== mounted).map(h => ({ ...h, placed: samples.filter(s => s.holder_id === h.id && hasPosition(s)) })).filter(h => h.placed.length);
+  const bars = new Set(chosen.map(s => s.holder_id)).size, exchanger = state?.capabilities?.plans?.includes('exchange_holder');
   const key = JSON.stringify(draft), current = plan?.key === key ? plan : null;
   const problem = !state?.connected ? 'Waiting for the queue connection.'
     : here ? (!name.trim() ? 'Enter a name for this measurement.' : on.includes('incidence') || settings.beside ? 'Incidence angles and backgrounds need samples from the list.' : problemOf(settings))
       : !chosen.length ? 'Choose samples first, or measure where the stage is now.'
-        : strays ? 'Some of these samples are not on the bar or holder that is on the stage.'
+        : loose ? 'Some of these samples are on no bar or holder.'
           : chosen.some(s => !hasPosition(s)) ? 'Some checked samples have no position yet. Place them on the Camera page.'
             : on.includes('incidence') && settings.align !== 'no' && !caps.align ? 'Aligning in the queue needs an update of the beamline software. Choose “no, use the saved angles”, or ask staff.' : problemOf(settings);
   // Nothing else waits, so what starts is the plan on this page.
@@ -87,6 +90,9 @@ export default function Measure({ state, bookmarks, request }) {
       {!here && <>
         <button type="button" className={strays || !chosen.length ? 'primary' : ''} disabled={!onHolder.length || (chosen.length === onHolder.length && !strays)} onClick={() => setMarked(onHolder)}>
           {strays ? 'Use instead' : 'Choose'} all {onHolder.length} placed on {stage || 'the bar or holder on the stage'}</button>
+        {others.map(h => { const have = h.placed.every(s => marked.some(m => m.id === s.id)); return <button type="button" key={h.id} disabled={have}
+          title={exchanger ? 'The sample exchanger brings it' : 'The queue stops when the bar has to be changed'} onClick={() => setMarked([...marked, ...h.placed.filter(s => !marked.some(m => m.id === s.id))])}>Also all {h.placed.length} on {h.name}</button>; })}
+        {strays && !loose && <small role="status">{bars > 1 ? `Samples on ${bars} bars. ` : 'These are not on the bar that is on the stage. '}{exchanger ? 'The sample exchanger changes them.' : 'The queue stops when the bar has to be changed, and waits for you.'}</small>}
         {!onHolder.length && <small>{!stage ? 'First say which bar or holder is on the stage: open Samples, then the bar or holder.' : `No sample on ${stage} has a position yet. Place them on the Camera page.`}</small>}
         {chosen.some(s => s.md?.to_confirm) && <small role="status">◐ {chosen.filter(s => s.md?.to_confirm).length} positions were worked out and not yet confirmed. Look at them on the camera first, or the scan may miss the film.</small>}
         {chosen.length > 0 && <ol className="measure-samples">{chosen.map(s => <li key={s.id} className={s.holder_id === mounted ? '' : 'stray'}>{s.name}{s.holder_id !== mounted && ` (on ${s.holder || 'no holder'})`}

@@ -171,3 +171,32 @@ def test_energies_inside_other_changes_run_back_every_other_time():
 def test_combinations_that_make_no_sense_are_refused(more):
     with pytest.raises(ValueError):
         films(**more)
+
+
+def test_several_bars_one_after_the_other():
+    from acquire.planner import Measurement, measure_bars
+
+    places = [dict(id=f's{i}', holder_id='ab'[i % 2], updated=1.0, name=f'film{i}', at=(i, 7)) for i in range(4)]
+    ask = Measurement(samples=places, exposure=1, open_shutter=True, close_shutter=True)
+    known = dict(mounted='b', bars=dict(a='Bar A', b='Bar B'), energy_now=16100)
+    plan = measure_bars(ask, 1e4, {'s1': 'pass-2'}, 'pass-1', **known)
+    names = [i['name'] for i in plan['items']]
+    one = ['shopen', 'load_sample', 'acquire_from_spec', 'load_sample', 'acquire_from_spec', 'shclose']
+    assert names == [*one, 'queue_stop', *one] and [i['args'][1] for i in plan['items'] if i['name'] == 'load_sample'] == ['s1', 's3', 's0', 's2']
+    assert plan['items'][6]['item_type'] == 'instruction' and any('Put Bar A on the stage' in s for s in plan['steps'])
+    assert (plan['runs'], plan['images'], plan['bars']) == (4, 4, 2)
+    plan = measure_bars(ask, 1e4, exchange=True, **known)
+    assert plan['items'][6] == dict(item_type='plan', name='exchange_holder', args=['a'])
+    alone = measure_bars(ask.model_copy(update=dict(samples=ask.samples[:1])), 1e4, **known)
+    assert alone['items'][0]['name'] == 'queue_stop'
+    assert 'bars' not in measure_bars(ask.model_copy(update=dict(samples=ask.samples[1:2])), 1e4, **known)
+
+
+def test_a_queue_for_another_bar_does_not_start():
+    from acquire.service import Acquisition
+
+    holders = dict(mounted='b', names=dict(a='Bar A', b='Bar B'))
+    go = lambda h: dict(name='load_sample', holder_id=h)
+    assert 'on Bar A. Bar B is on the stage' in Acquisition.other_bar([dict(name='shopen'), go('a')], holders)
+    for fine in ([go('b'), go('a')], [dict(name='queue_stop'), go('a')], [dict(name='exchange_holder'), go('a')], []):
+        assert Acquisition.other_bar(fine, holders) == ''

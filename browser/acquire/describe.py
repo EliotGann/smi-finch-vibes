@@ -9,7 +9,7 @@ AXES = {**{f"sample_piezo_{a}": (a.upper(), "µm") for a in "xyz"}, "sample_piez
 MOVES = {"waxs": "WAXS arc", "energy": "energy", "attenuation": "attenuation", "oav_acquire_time": "camera exposure",
          "oav2_acquire_time": "camera exposure"}
 SIMPLE = {"shopen": "Open the shutter", "shclose": "Close the shutter", "start_pump": "Pump the chamber", "start_vent": "Vent the chamber",
-          "linkam_off": "Turn the heater off", "camera_snapshot": "Camera pictures", "queue_stop": "Pause the queue here",
+          "linkam_off": "Turn the heater off", "camera_snapshot": "Camera pictures", "queue_stop": "The queue stops here",
           "move_piezo_xy": "Move the sample", "move_piezo_xz": "Move the sample", "move_huber_xy": "Move the stage", "move_huber_xz": "Move the stage"}
 
 
@@ -59,9 +59,11 @@ def words(item):
         return dict(sample=spec.get("name"), sample_id=(spec.get("md") or {}).get("sample_id"), data=True, points=points,
                     what=f"{detectors(spec.get('detectors') or [])} · {text or 'one image'}", seconds=points * float(spec.get("exposure_s") or 0) + waits, **({"again": True} if spec.get("scan_name") == "energy_scan_back" else {}))
     if name == "load_sample":
-        return dict(sample_id=args[1], what="Go to the sample", goes=True)
+        return dict(sample_id=args[1], holder_id=args[0], what="Go to the sample", goes=True)
     if name == "align_sample":
-        return dict(sample_id=args[1], what=f"Align the surface at {args[5]:g}°", goes=True)
+        return dict(sample_id=args[1], holder_id=args[0], what=f"Align the surface at {args[5]:g}°", goes=True)
+    if name == "exchange_holder":
+        return dict(what="Change the bar")
     if name == "move_stages":
         return dict(goes=True, what="Move to " + ", ".join(f"{k.replace('piezo_', '').replace('stage_', 'coarse ').upper() if k.startswith('piezo') else k.replace('stage_', 'coarse stage ')} {v:.6g}" for k, v in args[0].items()))
     if name in ("mv", "mvr"):

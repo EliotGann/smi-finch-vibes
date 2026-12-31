@@ -437,6 +437,42 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
     return dict(items=items, steps=steps, warnings=warnings, notes=notes, runs=scans, images=images, seconds=seconds, each=each, order=words)
 
 
+STOP = dict(item_type='instruction', name='queue_stop')
+
+
+def measure_bars(m: Measurement, reach_um, proposals=None, active=None, *, mounted=None, bars=None, exchange=False, **rest):
+    """The same for samples on one or more bars, the one on the stage first.
+
+    Between bars the sample exchanger changes them if the worker has a plan for it. Otherwise the photon shutter closes and
+    the queue stops, and somebody changes the bar, says so in Finch and presses Start.
+    """
+    bars, groups = bars or {}, {}
+    for place in sorted(m.samples, key=lambda s: s.holder_id != mounted):
+        groups.setdefault(place.holder_id, []).append(place)
+    if len(groups) < 2 and (not groups or mounted in (None, *groups)):
+        return measure(m, reach_um, proposals, active, **rest)
+    whole = dict(items=[], steps=[], warnings=[], notes=[], runs=0, images=0, seconds=0)
+    present, going = mounted, active
+    for i, (holder, places) in enumerate(groups.items()):
+        name, final = bars.get(holder, 'the next bar'), i == len(groups) - 1
+        if holder != present:
+            whole['items'].append(dict(item_type='plan', name='exchange_holder', args=[holder]) if exchange else dict(STOP))
+            whole['steps'].append(f'The sample exchanger brings {name}' if exchange else f'The queue stops. Put {name} on the stage, say so under “On the stage”, and press Start')
+            present = holder
+        part = m.model_copy(update=dict(samples=places, energy_back=m.energy_back and final, close_shutter=m.close_shutter if final else m.open_shutter))
+        plan = measure(part, reach_um, proposals, going, **rest)
+        going = next((proposals[p.id] for p in reversed(places) if (proposals or {}).get(p.id)), going)
+        for key in ('items', 'steps'):
+            whole[key] += plan[key]
+        for key in ('warnings', 'notes'):
+            whole[key] += [w for w in plan[key] if w not in whole[key] and (final or not w.startswith('Afterwards'))]
+        for key in ('runs', 'images', 'seconds'):
+            whole[key] += plan[key]
+    if not exchange:
+        whole['notes'].insert(0, 'Bars are changed by hand here. Afterwards look at the first and the last sample of the new bar on the camera before you press Start: a bar never sits exactly as before.')
+    return dict(whole, bars=len(groups), each=plan['each'], order=plan['order'])
+
+
 class Target(Place):
     at: tuple[float, float]
 

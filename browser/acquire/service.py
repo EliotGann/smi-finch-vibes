@@ -419,8 +419,11 @@ class Acquisition:
                     self.state_time = time.monotonic()
                 rbv = self.exposure if time.monotonic() - self.exposure_time < 4 else None
                 self.name_samples()
+                catalogue = getattr(self.bookmarks, "catalogue", None)
                 return dict(
                     backend.state,
+                    other_bar=self.other_bar(backend.state["queue"], dict(
+                        mounted=catalogue["mounted"], names={h["id"]: h["name"] for h in catalogue["holders"]})) if catalogue else "",
                     capabilities=ctrl.caps,
                     command=ctrl.command,
                     exposure_rbv=rbv,
@@ -521,6 +524,28 @@ class Acquisition:
                         f"{'was' if len(guessed) == 1 else 'were'} worked out, and nobody has looked at {'it' if len(guessed) == 1 else 'them'} yet")
         return asks
 
+    async def refuse_other_bar(self):
+        """A queue that would stop at once, because its next samples are not on the stage, does not start."""
+        if self.bookmarks is None:
+            return
+        waiting = (await self.backend.get("queue/get"))["items"]
+        wrong = self.other_bar([dict(name=i.get("name"), holder_id=(i.get("args") or [None])[0]) for i in waiting], await asyncio.to_thread(self.samples().bars))
+        if wrong:
+            raise Refused(f"{wrong}. Put the right one there and choose it under “On the stage”, or remove those steps")
+
+    @staticmethod
+    def other_bar(items, holders):
+        for item in items:
+            if item.get("name") in ("queue_stop", "exchange_holder"):
+                return ""
+            if item.get("name") in ("load_sample", "align_sample"):
+                holder = item["holder_id"]
+                if holder == holders["mounted"]:
+                    return ""
+                return (f"The next samples are on {holders['names'].get(holder, 'a bar that is no longer listed')}. "
+                        f"{holders['names'].get(holders['mounted'], 'No bar')} is on the stage")
+        return ""
+
     async def enqueue(self, items):
         """Add to the back, but before a last step that closes the photon shutter, unless these open it themselves."""
         place = {"pos": "back"}
@@ -570,8 +595,11 @@ class Acquisition:
             asks_angle = [s.name for s in draft.samples if s.id not in aligned]
         if draft.temperatures and not isinstance((now.get("linkam") or {}).get("temperature"), (int, float)):
             raise Refused("The heating stage (Linkam) reports no temperature, so it is not connected")
-        plan = await asyncio.to_thread(planner.measure, draft, cap, proposals, active, energy, home, aligned, phi)
-        missing = {i["name"] for i in plan["items"]} - set(caps["plans"])
+        holders = await asyncio.to_thread(self.samples().bars) if draft.samples else dict(mounted=None, names={})
+        plan = await asyncio.to_thread(partial(
+            planner.measure_bars, draft, cap, proposals, active, mounted=holders["mounted"], bars=holders["names"],
+            exchange="exchange_holder" in caps["plans"], energy_now=energy, home=home, aligned=aligned, phi_now=phi))
+        missing = {i["name"] for i in plan["items"] if i["item_type"] == "plan"} - set(caps["plans"])
         if missing:
             raise Refused(f"The worker does not offer {', '.join(sorted(missing))}")
         items = plan.pop("items")
@@ -750,6 +778,8 @@ class Acquisition:
         if resource == "queue-action" and backend.queue_controls:
             if body["action"] in ("start", "resume", "reload"):
                 await self.refuse_direct_beam()
+            if body["action"] == "start":
+                await self.refuse_other_bar()
             return {"message": await backend.queue_controls.run(body["action"], body["expected"], body.get("shutter"))}
         if resource == "click-move" and self.review:
             if set(body) - {"camera"} != {"move_id"}:

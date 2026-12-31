@@ -65,6 +65,9 @@ def test_unusable_measurements_are_refused(change):
 
 
 class Book:
+    def bars(self):
+        return dict(mounted="h", names=dict(h="Bar"))
+
     def __init__(self, **own):
         self.own, self.stages, self.guessed = own, {}, set()
 

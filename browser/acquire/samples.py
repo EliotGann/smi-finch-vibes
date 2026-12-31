@@ -350,6 +350,13 @@ class SampleBook:
             return None
         return dict(holder_id=mounted, updated=s["updated"], at=[pose["piezo_x"], pose["piezo_y"]])
 
+    def bars(self):
+        """Which holder is on the stage, and all names."""
+        with self.lock:
+            if self.catalogue is None or time.monotonic() - self.read_at > 2:
+                self.load()
+            return dict(mounted=self.catalogue["mounted"], names={h["id"]: h["name"] for h in self.catalogue["holders"]})
+
     def aligned(self):
         """The samples whose surface was aligned at their present position."""
         with self.lock:
