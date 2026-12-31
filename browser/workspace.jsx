@@ -29,7 +29,7 @@ import Overview from './Overview';
 import { learn } from './estimate';
 import { kindOf } from './scanKinds';
 import IqCompare from './IqCompare';
-import { filterText, known, plainName, QuickFilters, scanLabel, ScanRow, SelectedScans } from './scans';
+import { filterText, known, plainName, QuickFilters, scanLabel, ScanRow, SelectedScans, setLinks } from './scans';
 import { useStaff } from './staff';
 import { CatalogActivity, ErrorText, request, Select, Table, Tree, useData, useLive } from './ui';
 import { Baselines, Collection, Explore, Export, TiledExport, Published, Primary, Process } from './analysis';
@@ -662,7 +662,10 @@ function Workspace({ lock }) {
   });
   const uid = uids[0];
   const session = useData('session', {}, sessionRev),
-    meta = useData(uid ? 'metadata' : null, { uid }, revision);
+    meta = useData(uid ? 'metadata' : null, { uid }, revision),
+    [linkRev, setLinkRev] = useState(0),
+    connections = useData(role === 'control' ? null : 'references', {}, `${revision}:${linkRev}`);
+  setLinks(connections.result);
   if (meta.result && known.get(uid)?.scan_id == null) // opened from elsewhere, so no list has shown it
     known.set(uid, { uid, ...['scan_id', 'sample_name'].reduce((row, key) => ({ ...row, [key]: meta.result.metadata?.start?.[key] }), {}) });
   const streams = (meta.result?.streams || []).filter((s) => s !== 'baseline');
@@ -1108,7 +1111,7 @@ function Workspace({ lock }) {
                   }}
                 />
               )}
-              {page === 'Compare I(q)' && <IqCompare uids={uids} rev={revision} start={start} job={job} recipe={recipe} notify={notify} />}
+              {page === 'Compare I(q)' && <IqCompare uids={uids} rev={`${revision}:${linkRev}`} start={start} job={job} recipe={recipe} notify={notify} changed={() => setLinkRev((n) => n + 1)} />}
               {page === 'Export' && (
                 <>
                   <Export uids={uids} stream={stream} notify={notify} />

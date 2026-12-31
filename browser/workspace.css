@@ -1340,9 +1340,6 @@ html { scrollbar-gutter: stable; }
 .problems .actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 .problems small { display: inline; }
 
-details.waterfall {
-  margin-block: 0.5rem;
-}
 fieldset.splice {
   display: flex;
   flex-wrap: wrap;
@@ -1357,4 +1354,15 @@ fieldset.splice legend {
   padding: 0;
   margin-right: 0.6rem;
   font-weight: 600;
+}
+.background-tag {
+  color: #105c78;
+  font-style: italic;
+}
+details.backgrounds,
+details.waterfall {
+  margin-block: 0.5rem;
+}
+.background-row {
+  align-items: center;
 }

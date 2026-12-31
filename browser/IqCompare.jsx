@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ErrorText, Plot, download, useData } from './ui';
-import { known, measured, scanLabel } from './scans';
+import { known, linkText, links, measured, scanLabel } from './scans';
+import Backgrounds from './Backgrounds';
 import { seconds, words } from './estimate';
 
 const PARTS = { I: 'SAXS and WAXS joined', saxs_I: 'SAXS only', waxs_I: 'WAXS only' };
@@ -25,8 +26,8 @@ function energyOf(axes = {}) {
 }
 
 // I(q) of the selected scans in one plot, processed here if needed. The results stay on this computer.
-export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
-  const [view, setView] = useState(() => ({ part: 'I', mode: 'all', typed: '', offset: 0, log: true, background: '', scale: '1', raw: false, ...kept() }));
+export default function IqCompare({ uids, rev, start, job, recipe, notify, changed = () => {} }) {
+  const [view, setView] = useState(() => ({ part: 'I', mode: 'all', typed: '', offset: 0, log: true, background: '', scale: '1', raw: false, connected: true, ...kept() }));
   const [from, setFrom] = useState(0), [every, setEvery] = useState(1);
   const { part, mode, typed, offset, log, scale } = view, background = uids.includes(view.background) ? view.background : '';
   const set = (key) => (value) => setView((v) => ({ ...v, [key]: value }));
@@ -37,12 +38,13 @@ export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
   const wanted = typed.split(/[\s,;]+/).map(Number).filter((e) => e >= 1000), several = mode === 'energies', each = mode === 'each' && uids.length === 1;
   // Curves appear as each scan is done, not only when all are.
   const begun = job?.state === 'running' ? job.stages?.filter((s) => s.stage.startsWith('Scan ')).length || 0 : 0;
-  const raw = view.raw && mode === 'all';
-  const found = useData('overlay', { uids, parts: true, summary_axes: true, ...(raw ? { raw: true, part } : {}) }, `${rev}:${begun}`);
+  const joined = view.connected && mode === 'all', raw = view.raw && mode === 'all';
+  const asked = [...new Set([...uids, ...(joined ? uids.map((u) => links.get(u)?.reference).filter(Boolean) : [])])];
+  const found = useData('overlay', { uids: asked, parts: true, summary_axes: true, ...(raw ? { raw: true, part } : {}) }, `${rev}:${begun}`);
   // Apart from the rest and a moment later, so that typing is not disturbed.
   const chosen = useData(several && wanted.length ? 'overlay' : null, { uids, parts: true, summary_axes: true, energies: wanted }, rev, 0, 600);
   const series = useData(each ? 'frame-curves' : null, { uid: uids[0], offset: from, step: every }, rev);
-  const ready = uids.filter((u) => found.result?.[u]), notReady = uids.filter((u) => !found.result?.[u]);
+  const ready = uids.filter((u) => found.result?.[u]), notReady = asked.filter((u) => !found.result?.[u]);
   const noImages = notReady.filter((u) => known.get(u)?.detectors != null && !/SAXS|WAXS/.test(measured(known.get(u).detectors))), missing = notReady.filter((u) => !noImages.includes(u));
   const busy = job?.state === 'running', failures = job?.label === 'Reduction' && job.state !== 'running' ? job.result?.failures || {} : {};
   const energies = each ? series.result?.axes?.energy_ev || series.result?.axes?.energy_energy : null;
@@ -52,17 +54,21 @@ export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
       label: `${scanLabel(u)}, ${c.energy.toFixed(1)} eV`, ...(ready.length > 1 ? { color: COLORS[n % COLORS.length], fade: 1 - (.7 * i) / Math.max(1, all.length - 1) } : {}) })))
     : ready.filter((u) => u !== background && found.result[u].parts?.[part]).flatMap((u) => {
       const [low, high] = (found.result[u].ends || []).map(energyOf), kev = (e) => e.toFixed(1);
-      const name = `${scanLabel(u)}${found.result[u].merged ? `, ${found.result[u].merged}` : !low ? '' : high - low > 1 ? `, ${kev(low)} to ${kev(high)} eV` : `, ${kev(low)} eV`}`;
+      const name = `${scanLabel(u)}${found.result[u].merged ? `, ${found.result[u].merged}` : !low ? '' : high - low > 1 ? `, ${kev(low)} to ${kev(high)} eV` : `, ${kev(low)} eV`}${linkText(u) === 'is a background' ? ' (a background)' : ''}`;
       return raw && Object.keys(found.result[u].images || {}).length
         ? Object.entries(found.result[u].images).map(([image, line]) => ({ id: u, ...line, label: `${scanLabel(u)} ${image}` }))
         : [{ id: u, ...found.result[u].parts[part], label: name }];
     });
   const empty = mode !== 'all' ? null : background && found.result?.[background]?.parts?.[part];
   const factor = Number(scale.replace(',', '.'));
-  const curves = shown.map((c, i) => ({ ...c, y: c.y.map((v, j) => {
-    const below = empty ? at(empty.x, empty.y, c.x[j]) : 0;
-    return v == null || below == null || !Number.isFinite(factor) ? null : (v - (empty ? factor * below : 0)) * 10 ** (offset * i);
-  }) }));
+  // A connected background is subtracted by its own factor; the one chosen below only for scans that have none.
+  const curves = shown.map((c, i) => {
+    const link = joined ? links.get(c.id) : null, own = link ? found.result?.[link.reference]?.parts?.[part] : empty, f = link ? link.factor : factor;
+    return { ...c, ...(link && own ? { label: `${c.label}, minus ${f} × ${link.reference_name || 'its background'}` } : {}), y: c.y.map((v, j) => {
+      const below = own ? at(own.x, own.y, c.x[j]) : 0;
+      return v == null || below == null || !Number.isFinite(f) ? null : (v - (own ? f * below : 0)) * 10 ** (offset * i);
+    }) };
+  });
   const without = mode !== 'all' ? [] : ready.filter((u) => u !== background && !found.result[u].parts?.[part]);
   async function process(list) {
     try {
@@ -106,12 +112,14 @@ export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
       </span>}
       {several && <label>Energies (eV) <input type="text" inputMode="decimal" autoFocus placeholder="7100, 7112, 7130" value={typed} onChange={(e) => setTyped(e.target.value)} /></label>}
       {mode === 'all' && <label>Detector <select value={part} onChange={(e) => setPart(e.target.value)}>{Object.entries(PARTS).map(([k, text]) => <option key={k} value={k}>{text}</option>)}</select></label>}
+      {joined && uids.some((u) => links.has(u)) && <label className="check"><input type="checkbox" checked={view.connected} onChange={(e) => set('connected')(e.target.checked)} /> Subtract the connected backgrounds</label>}
       <label className="check"><input type="checkbox" checked={log} onChange={(e) => setLog(e.target.checked)} /> Log scales</label>
       <label>Shift curves apart <input type="range" min="0" max="1.5" step=".1" value={offset} onChange={(e) => setOffset(+e.target.value)} />{offset > 0 && ` × ${(10 ** offset).toFixed(1)} each`}</label>
       {mode === 'all' && ready.length > 1 && <label>Subtract <select value={background} onChange={(e) => setBackground(e.target.value)}><option value="">nothing</option>
         {ready.map((u) => <option key={u} value={u}>{scanLabel(u)}</option>)}</select></label>}
       {mode === 'all' && background && <label>times <input type="text" inputMode="decimal" size="5" aria-label="Background factor" aria-invalid={!Number.isFinite(factor)} value={scale} onChange={(e) => setScale(e.target.value)} /></label>}
     </div>}
+    {uids.length > 0 && <Backgrounds uids={uids} changed={changed} />}
     {without.length > 0 && <p role="status">No {part === 'waxs_I' ? 'WAXS' : part === 'saxs_I' ? 'SAXS' : ''} curve for {without.map(scanLabel).join(', ')}: that detector was not used, or nothing could be calculated.</p>}
     {several && wanted.length > 0 && chosen.result && !curves.length && <p role="status">These scans have no images at different energies.</p>}
     {several && curves.length > 0 && <small>The nearest measured energy is shown in each name. {ready.length > 1 && 'One colour for each scan, paler with energy.'}</small>}
@@ -119,7 +127,7 @@ export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
       <Plot traces={curves.map((c, i) => ({ x: c.x, y: c.y, name: c.label, type: 'scatter', mode: 'lines',
         opacity: c.fade || 1, line: { color: c.color || (each ? `hsl(${240 - (240 * i) / Math.max(1, curves.length - 1)}, 75%, 42%)` : COLORS[i % COLORS.length]), width: 1.8, ...(each || c.fade ? {} : { dash: DASHES[i % DASHES.length] }) } }))}
         layout={{ height: 560, showlegend: true, legend: { orientation: 'h', y: -0.16 }, xaxis: { type: log ? 'log' : 'linear', title: { text: 'q (nm⁻¹)' } },
-          yaxis: { type: log ? 'log' : 'linear', title: { text: `Intensity (${series.result?.unit || (ready[0] && found.result[ready[0]].unit) || 'arbitrary units'}${offset ? ', shifted' : ''}${empty ? `, minus ${factor} × #${known.get(background)?.scan_id ?? 'background'}` : ''})` } } }} />
+          yaxis: { type: log ? 'log' : 'linear', title: { text: `Intensity (${series.result?.unit || (ready[0] && found.result[ready[0]].unit) || 'arbitrary units'}${offset ? ', shifted' : ''}${joined && uids.some((u) => links.has(u)) ? ', backgrounds subtracted' : ''}${empty ? `, minus ${factor} × #${known.get(background)?.scan_id ?? 'background'}` : ''})` } } }} />
       <div className="actions">
         <button onClick={table}>Download table (CSV)</button>
         <button onClick={(e) => window.Plotly.downloadImage(e.currentTarget.closest('.iq-compare').querySelector('.js-plotly-plot'), { format: 'png', width: 1600, height: 1000, filename: 'iq' }).then(() => setSaved('Saved iq.png in the downloads of this browser.'))}>Download picture (PNG)</button>

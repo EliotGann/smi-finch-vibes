@@ -399,6 +399,24 @@ def single_image_files(result, table, folder):
     return ["iq_single_images_not_spliced.csv"]
 
 
+def background_files(result, link, other, folder):
+    """What went into the export about the background of a scan: who it is, the factor, and the subtraction."""
+    if not link:
+        return []
+    note = dict(background_scan_id=link.get("reference_name"), background_uid=link["reference"], factor=link["factor"],
+                made=link.get("made"), subtracted=f"I - factor * I_background, on the q of the scan; the raw data are not changed")
+    iq, other_iq = getattr(result, "merged_iq", None), getattr(other, "merged_iq", None)
+    files = ["background.json"]
+    if iq is not None and other_iq is not None:
+        q, y = iq.q.values, iq.I.values
+        below = np.interp(q, other_iq.q.values, other_iq.I.values, left=np.nan, right=np.nan)
+        pd.DataFrame({"q (1/nm)": q, "I": y, "I_background": below, f"I - {link['factor']:g} x I_background": y - link["factor"] * below}
+                     ).to_csv(folder / "iq_background_subtracted.csv", index=False)
+        files.append("iq_background_subtracted.csv")
+    (folder / "background.json").write_text(json.dumps(note, indent=1))
+    return files
+
+
 def with_varied(result, table):
     """The result with what the scan varied beside each per-image curve, and the names of those columns: the files then
     say which image is which, also for a result that was read back from the cache."""
@@ -1068,6 +1086,9 @@ def export_zip(
                 )
                 if "csv_iq_images" in formats and result is not None and not gi:
                     written_files += single_image_files(result, df, written_dir)
+                link = (settings.get("references") or {}).get(uid)
+                if link:
+                    written_files += background_files(result, link, (results.get(link["reference"]) or (None,))[0], written_dir)
                 for filename in written_files:
                     if filename.endswith(".h5"):
                         import h5py
