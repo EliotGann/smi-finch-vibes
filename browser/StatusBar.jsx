@@ -144,5 +144,5 @@ export default function StatusBar({ navigate, staff }) {
   </div>
   <DirectBeam status={status} queue={queue} staff={staff} request={request} />
   <BeamstopReminder status={status} staff={staff} navigate={navigate} />
-  <QueueBar state={queue} status={status} navigate={navigate} /></div>;
+  <QueueBar state={queue} status={status} navigate={navigate} staff={staff} /></div>;
 }

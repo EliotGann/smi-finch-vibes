@@ -1259,7 +1259,7 @@
     {
       "id": "condition",
       "term": "Condition",
-      "text": "A text you type for a measurement, such as -0.5 V or 80 % humidity (Experiment, Pictures, background, offset, condition, names). It is kept with the data of every scan, so that you can search for it later. Finch does not set it: the voltage or the humidity are set on their own instrument.",
+      "text": "A text you type for a measurement, such as -0.5 V or 80 % humidity (Experiment, Pictures, background, offset, condition, names). It is kept with the data of the scans you add, so that you can search for it later. Finch does not set it: the voltage or the humidity are set on their own instrument. For what is true right now, also for scans that are already waiting, use Note in the bar at the top.",
       "also": [
         "potentiostat",
         "voltage",
@@ -1268,6 +1268,19 @@
         "electrochemistry",
         "annealing",
         "anneal"
+      ]
+    },
+    {
+      "id": "note",
+      "term": "Note",
+      "text": "The Note button in the bar at the top (every Control page) keeps what happens around the scans. A remark is written once, with the time and your name: \"the film delaminated now\", \"started the syringe pump\", \"looking for flux on XBPM2\". It is kept with the scan that runs now, or with the next one when nothing runs or only an alignment or setup runs. A condition is what is true now, such as -0.5 V; it stays until you change or end it and goes with every scan from then on, also scans already waiting in the queue. The Condition under Experiment is different: it is what you plan for the scans you add. The button is there only while the notes recorder runs.",
+      "also": [
+        "remark",
+        "log",
+        "comment",
+        "logbook",
+        "voltage",
+        "humidity"
       ]
     },
     {
