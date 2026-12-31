@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { HolderOptions, putOnStage } from './Bookmarks';
 import ImportSamples from './ImportSamples';
 import { useData } from '../ui';
+import Realign from './Realign';
 import SampleEditor from './SampleEditor';
 import { hasPosition, version, poseOf } from './sampleData';
 import { swapPositions } from './swap';
@@ -21,7 +22,7 @@ function HolderCard({ holder, samples, mounted, count, open, toggle, put, act, b
     onDrop={(e) => { e.preventDefault(); setOver(false); put(holder.id); }}>
     <div className="holder-head">
       <button className="scan" aria-expanded={open} onClick={toggle}><b>{open ? '▾' : '▸'} {holder.name}</b></button>
-      <span>{samples.length ? `${placed} of ${samples.length} placed` : 'Empty'}</span>
+      <span>{samples.length ? `${placed} of ${samples.length} placed${samples.some((x) => x.aligned?.ok) ? `, ${samples.filter((x) => x.aligned?.ok).length} aligned` : ''}` : 'Empty'}</span>
       {onStage && <strong>On the stage</strong>}
       {count > 0 && <button className="put" onClick={() => put(holder.id)}>Put {count} here</button>}
     </div>
@@ -35,6 +36,7 @@ function HolderCard({ holder, samples, mounted, count, open, toggle, put, act, b
       </li>)}</ol>
       <div className="actions">
         {!onStage && <button onClick={() => act(() => putOnStage(bookmarks, holder))}>This is on the stage…</button>}
+        <Realign holder={holder} samples={samples} edit={bookmarks.edit} act={act} />
         {name === null ? <button onClick={() => setName(holder.name)}>Rename</button> : <form onSubmit={(e) => {
           e.preventDefault();
           act(() => bookmarks.edit({ op: 'rename_holder', holder_id: holder.id, name })).then(() => setName(null));
@@ -161,6 +163,7 @@ export default function Samples({ bookmarks, request, enabled, measure, camera }
             <select aria-label="Put chosen samples on" value="" onChange={(e) => put(e.target.value)}>
               <option value="">Put on…</option><HolderOptions holders={ownHolders} proposal={proposal} /></select>
             {chosen.some((s) => s.holder_id) && <button onClick={() => put(null)}>Take off holder</button>}
+            {chosen.some((s) => s.aligned) && <button title="Their stored alignment no longer counts" onClick={() => act(() => edit({ op: 'realign', samples: chosen.map((s) => s.id) }), 'They count as not aligned.')}>Need new alignment</button>}
             {chosen.length === 2 && <button onClick={() => swapPositions(chosen, act, edit)}>Swap positions…</button>}
             <button onClick={() => window.confirm(`Delete ${chosen.length} ${chosen.length === 1 ? 'sample' : 'samples'}? They disappear for everyone.`)
               && act(async () => {

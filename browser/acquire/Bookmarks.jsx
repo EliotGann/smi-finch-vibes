@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import SampleEditor from './SampleEditor';
 import SampleRuns from './SampleRuns';
 import ShiftBar from './BarTools';
+import Realign from './Realign';
 import { FillBar } from './FillBar';
 import { swapPositions } from './swap';
 import { elsewhere, hasPosition, huberMoved, poseOf, version } from './sampleData';
@@ -26,9 +27,7 @@ export function HolderOptions({ holders, proposal }) {
 // Only one holder can be on the stage, so choosing one here is a statement about the real one.
 export async function putOnStage(bookmarks, holder) {
   const left = bookmarks.queued ? `\n\n${bookmarks.queued} ${bookmarks.queued === 1 ? 'sample' : 'samples'} of the present one still wait in the queue. The queue stops at the first of them, because it is no longer on the stage. Remove them first, or let them finish.` : '';
-  const aligned = (bookmarks.samples || []).filter((s) => s.holder_id === holder.id && s.aligned).length;
-  const again = aligned ? `\n\n${aligned} of its samples were aligned when it was on the stage before. That no longer counts, because a bar never sits exactly as before.` : '';
-  if (!window.confirm(`Is ${holder.name} on the stage now? Finch records it as the bar or holder being measured. Nothing moves.${left}${again}`)) return;
+  if (!window.confirm(`Is ${holder.name} on the stage now? Finch records it as the bar or holder being measured. Nothing moves.${left}`)) return;
   await bookmarks.edit({ op: 'mount', holder_id: holder.id, previous: bookmarks.mounted });
 }
 
@@ -97,6 +96,7 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
     {samples && <small role="status">{list.length - placing.left} of {list.length} placed</small>}
     <FillBar fill={placing.fill} edit={bookmarks.edit} holder={holder?.name} />
     {holder && enabled && <ShiftBar list={list} holder={holder.name} edit={bookmarks.edit} />}
+    {holder && enabled && <Realign holder={holder} samples={list} edit={bookmarks.edit} act={act} />}
     {list.length > 12 && <input type="search" aria-label="Find a sample on this holder" placeholder="Find…" value={filter} onChange={(e) => setFilter(e.target.value)} />}
     {samples && holder && !list.length && <small>No samples on {holder.name} yet. Shift+click the camera image to add one, or put listed samples on it under Samples and holders.</small>}
     <ol className="bookmark-list" aria-label="Samples on the stage">{listed.map((s) => {
@@ -120,7 +120,7 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
       {hasPosition(selected) && <small title="A saved position is both stages, X, Y and Z">Fine {['x', 'y', 'z'].map((a) => Number(poseOf(selected)[`piezo_${a}`]).toFixed(0)).join(', ')} µm · {Number.isFinite(poseOf(selected).stage_x)
         ? `coarse ${['x', 'y', 'z'].map((a) => Number(poseOf(selected)[`stage_${a}`]).toFixed(3)).join(', ')} mm` : 'coarse stage not saved: place it again'}</small>}
       {selected.aligned?.ok && <small title="Found by the alignment. Going to the sample and every measurement use it">Aligned {new Date(selected.aligned.at * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}: angle {Number(selected.aligned.axes?.piezo_th ?? 0).toFixed(3)}°, height {Number(selected.aligned.axes?.piezo_y ?? 0).toFixed(0)} µm</small>}
-      {selected.aligned && !selected.aligned.ok && <small className="other-proposal">The alignment failed ({selected.aligned.problem}). Look at it on the camera, place it again, and align it once more.</small>}
+      {selected.aligned && !selected.aligned.ok && <small className="other-proposal">The alignment failed ({selected.aligned.problem}). It was not measured. It is on the Samples page under “To look at again”.</small>}
       {selected.md.to_confirm && <small className="other-proposal">The position is worked out, not seen. Move there and look, then
         <button disabled={!enabled} onClick={() => act(() => bookmarks.edit({ op: 'confirm', samples: [version(selected)] }), 'Position confirmed.')}>It is right</button></small>}
       {elsewhere(selected, proposal) && <small className="other-proposal">Belongs to {selected.md.proposal}, not the active proposal</small>}

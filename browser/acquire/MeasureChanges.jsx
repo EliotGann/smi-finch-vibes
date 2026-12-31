@@ -64,7 +64,7 @@ const EDITORS = {
         <option value="alignement_gisaxs_doblestack">full, for the double-stack holder</option><option value="alignement_gisaxs_hex">full, with the coarse stage</option></select></label>
       <label title="The angle of the reflection used to align, a little above the critical angle">Reflection at <Number_ {...{ s, set }} k="alignAngle" label="Angle for the alignment (°)" min="0.02" max="2" />°</label>
       <label>If a sample cannot be aligned <select aria-label="If a sample cannot be aligned" value={s.goOn ? 'on' : 'stop'} onChange={(e) => set({ goOn: e.target.value === 'on' })}>
-        <option value="on">measure it as saved, mark it, go on</option><option value="stop">stop the queue</option></select></label></details>}</>,
+        <option value="on">leave it out, mark it, go on</option><option value="stop">stop the queue</option></select></label></details>}</>,
   positions: ({ s, set }) => <>
     <div className="sizes"><label><Number_ {...{ s, set }} k="mapNx" label="Positions in X" min="1" step="1" /> in X over</label><label><Number_ {...{ s, set }} k="mapX" label="Width of the positions (µm)" min="0" /> µm</label></div>
     {!s.on.includes('incidence') && <div className="sizes"><label><Number_ {...{ s, set }} k="mapNy" label="Positions in Y" min="1" step="1" /> in Y over</label><label><Number_ {...{ s, set }} k="mapY" label="Height of the positions (µm)" min="0" /> µm</label></div>}

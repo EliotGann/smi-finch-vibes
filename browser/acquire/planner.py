@@ -368,6 +368,8 @@ def used_places(items):
     for item in items:
         try:
             spec = item['args'][0]
+            if spec.get('if_aligned') and 'result' in item and not (item['result'].get('run_uids') or item['result'].get('scan_ids')):
+                continue  # left out
             sample = spec['md']['sample_id']
             spots, grid = spec.get('spots'), next((a for a in spec['axes'] if a['type'] == 'spatial'), None)
             if spots:
@@ -543,6 +545,8 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
                 name=name + ('_bkg' if beside else ''), q='waxs' if shadowed else m.q, geometry='reflection' if m.incidence else 'transmission', exposure=exposure,
                 axes=axes, project=place.project if place else '', title=title,
                 md=dict(place.md() if place else {}, **({'background': True} if beside else {}), **({'condition': m.condition} if m.condition else {})) or None, context=context or None)
+            if m.align:
+                item['args'][0]['if_aligned'] = True  # without a good alignment the angle is unknown, and the worker leaves the sample out
             if offsets:
                 part = turn * ways + int(ways > 1 and back != down)
                 order = offsets[part * each:(part + 1) * each]
@@ -591,7 +595,7 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
     if m.incidence and not m.align:
         notes.append('Incidence angles count from the angle saved or aligned with each sample.')
     if m.align:
-        unaligned = 'measured at its saved position and marked in the sample list' if m.align.go_on else 'where the queue stops'
+        unaligned = 'not measured, because its angle is unknown. It is listed under “To look at again”, and the queue goes on' if m.align.go_on else 'where the queue stops'
         notes.append(f'About {ALIGNING} s are counted for each alignment. A sample that cannot be aligned is {unaligned}.')
     if m.q == 'both' and m.arc and min(m.arc) < CLEAR:
         notes.append(f'Below {CLEAR}° the WAXS detector shadows the SAXS detector, so ' + (f'SAXS is taken only from {m.saxs_from:g}° on.' if late else 'use the SAXS images of the larger angles. The others cost no time.'))

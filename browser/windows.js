@@ -79,8 +79,10 @@ async function send(type, value) {
 export const windowUrl = (side, hash = '') => `/browser?window=${side}${hash}`;
 export const openWindow = (side, hash) => window.open(windowUrl(side, hash), `smi-finch-${side}`, 'popup,width=1600,height=1000');
 
-export async function openRun(uid) {
-  if (!(await send('open-run', uid))) openWindow('analysis', `#run=${encodeURIComponent(uid)}`);
+// `page` opens it somewhere else than Explore, such as Primary for the curve of an alignment.
+export async function openRun(uid, page = '') {
+  const run = page ? `${uid}@${page}` : uid;
+  if (!(await send('open-run', run))) openWindow('analysis', `#run=${encodeURIComponent(run)}`);
 }
 
 export async function followScans() {

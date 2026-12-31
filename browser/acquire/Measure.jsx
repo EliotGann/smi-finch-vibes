@@ -83,7 +83,7 @@ export default function Measure({ state, bookmarks, request }) {
       ...(hasPosition(s) ? { at: [poseOf(s).piezo_x, poseOf(s).piezo_y] } : {}) })),
     here: here ? name : '', q, exposure: Number(exposure), open_shutter: open, close_shutter: close, ...wire(settings) };
   const fresh = state?.capabilities?.fresh_spots, counts = imagesOf(settings);
-  const caps = { align: state?.capabilities?.plans?.includes('align_sample') };
+  const caps = { align: state?.capabilities?.aligns };
   const stage = holders.find(h => h.id === mounted)?.name;
   const strays = !here && chosen.some(s => s.holder_id !== mounted), loose = !here && chosen.some(s => !s.holder_id);
   // Other bars with samples that have positions: they can be planned now and are measured one bar after the other.

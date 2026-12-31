@@ -1332,3 +1332,10 @@ html { scrollbar-gutter: stable; }
 .check-positions { min-height: 3.2rem; box-sizing: border-box; }
 .check-positions .primary { min-width: 13rem; }
 .help h4 { margin: .8rem 0 .2rem; color: #494b4d; font-size: .95rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+
+.problems { margin: .6rem 0; padding: .5rem .8rem; background: white; border-left: 4px solid #a3261c; }
+.problems ul { list-style: none; margin: .4rem 0; padding: 0; max-height: 45vh; overflow: auto; }
+.problems li { display: flex; flex-wrap: wrap; gap: .3rem 1rem; justify-content: space-between; align-items: center; padding: .4rem 0; border-top: 1px solid #d5dade; }
+.problems li > div:first-child { flex: 1 1 20rem; }
+.problems .actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.problems small { display: inline; }

@@ -8,7 +8,7 @@ function Outcome({ command }) {
   if (!['scan', 'rel_scan'].includes(command?.plan)) return null;
   const text = command.state === 'finished' ? (command.outcome === 'completed' ? 'Done.' : `Did not work: ${command.message || command.outcome}`)
     : ['accepted', 'sending'].includes(command.state) ? 'Scanning…' : `${command.state} ${command.message || ''}`;
-  return <p role="status">{text} {command.run_uids?.map((uid) => <button key={uid} onClick={() => openRun(uid)}>Open in Analysis</button>)}</p>;
+  return <p role="status">{text} {command.run_uids?.map((uid) => <button key={uid} onClick={() => openRun(uid, 'Primary')}>Open in Analysis</button>)}</p>;
 }
 
 // A line scan of any motor that may be scanned, around where it is or between two positions. The same routes as a quick scan.

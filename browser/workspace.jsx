@@ -810,9 +810,10 @@ function Workspace({ lock }) {
   }
   useEffect(() => {
     if (role === 'control') return;
-    const show = (id) => {
+    const show = (run) => {
+      const [id, page = 'Explore'] = run.split('@');
       select([id]);
-      changePage('Explore');
+      changePage(page);
       setLive(false);
     };
     const follow = () => {

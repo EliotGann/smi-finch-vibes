@@ -172,6 +172,8 @@ class Commissioning:
                          for p in (plans["plans_allowed"].get("load_sample") or {}).get("parameters", [])),
             # Its description names what it can do besides the plain axes.
             fresh_spots="``every``" in ((plans["plans_allowed"].get("acquire_from_spec") or {}).get("description") or ""),
+            # Alignment in the queue, with the scans of a film that cannot be aligned left out.
+            aligns="align_sample" in plans["plans_allowed"] and "``if_aligned``" in ((plans["plans_allowed"].get("acquire_from_spec") or {}).get("description") or ""),
             devices=sorted(names),
             movables=sorted(k for k, movable in names.items() if movable),
             movable=[k for k in (*self.jogs, self.exposure, TOP_EXPOSURE, *SETPOINTS) if names.get(k)],

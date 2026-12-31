@@ -5,7 +5,7 @@ const RESULT = { completed: 'done', stopped: 'stopped', aborted: 'stopped', fail
 
 export function resultOf(item) {
   if (item.dark) return { key: 'dark', text: `without beam: ${item.dark}` };
-  if (item.unaligned && item.outcome === 'completed') return { key: 'unaligned', text: 'done, but its surface could not be aligned' };
+  if (item.outcome === 'skipped') return { key: 'unaligned', text: 'not measured: its surface could not be aligned' };
   const word = RESULT[item.outcome] || item.outcome || 'unknown';
   return { key: word, text: word === 'failed' && item.message ? `failed: ${item.message.split('\n')[0].slice(0, 120)}` : word };
 }
@@ -17,7 +17,7 @@ export default function QueueDone({ state, request, view }) {
   if (!done.length) return null;
   const count = {};
   done.forEach((i) => { const { key } = resultOf(i); count[key] = (count[key] || 0) + 1; });
-  const bad = [['dark', 'without beam'], ['unaligned', 'not aligned'], ['failed', 'failed'], ['stopped', 'stopped']].filter(([k]) => count[k]).map(([k, text]) => `${count[k]} ${text}`);
+  const bad = [['dark', 'without beam'], ['unaligned', 'could not be aligned'], ['failed', 'failed'], ['stopped', 'stopped']].filter(([k]) => count[k]).map(([k, text]) => `${count[k]} ${text}`);
   async function repeat(item, confirmed) {
     setBusy(item.uid);
     setNotice('');
@@ -63,7 +63,7 @@ export default function QueueDone({ state, request, view }) {
         <td>{i.finished > 0 && clock(i.finished)}</td><td>{i.sample || '—'}</td><td>{i.what}{i.scan_ids?.length > 0 && <small>scan {i.scan_ids[0]}</small>}</td>
         <td>{r.text}</td>
         <td>{i.run_uids?.length > 0 && view && <button className="quiet-link" onClick={() => view(i.run_uids[0])}>View</button>}
-          {i.name === 'acquire_from_spec' && <button className={r.key === 'done' ? 'quiet-link' : ''} disabled={Boolean(busy)} title="Adds the same measurement to the queue, at the present position of the sample in the list" onClick={() => repeat(i)}>Repeat</button>}</td></tr>; })}</tbody>
+          {i.name === 'acquire_from_spec' && <button className={r.key === 'done' ? 'quiet-link' : ''} disabled={Boolean(busy)} title="Adds the same measurement to the queue, at the present position of the sample in the list. A film that could not be aligned is aligned again first" onClick={() => repeat(i)}>Repeat</button>}</td></tr>; })}</tbody>
     </table>
     {done.length > 12 && !all && <button onClick={() => setAll(true)}>Show all {done.length}</button>}
   </section>;

@@ -18,12 +18,18 @@ from .progress import Progress
 from .queue_controls import available
 
 
+def needs_alignment(item):
+    args = item.get("args") or [None]
+    return item.get("name") == "acquire_from_spec" and isinstance(args[0], dict) and bool(args[0].get("if_aligned"))
+
+
 def summarize(item):
     result = item.get("result") or {}
     return {
         "uid": item.get("item_uid"),
         "name": item.get("name"),
-        "outcome": result.get("exit_status"),
+        # The worker ends the scan of a film that could not be aligned without a run.
+        "outcome": "skipped" if result.get("exit_status") == "completed" and not result.get("run_uids") and not result.get("scan_ids") and needs_alignment(item) else result.get("exit_status"),
         "message": result.get("msg", "")[:2000],
         "started": result.get("time_start"),
         "finished": result.get("time_stop"),

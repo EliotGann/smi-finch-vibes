@@ -126,7 +126,7 @@ def test_grazing_films_are_aligned_and_every_image_gets_a_spot():
     plan, scans = films(3, arc=[0, 20], incidence=[0.1, 0.2, 0.3], align=dict(when='missing', angle=0.12), spots=(1000, 0), aligned={'s1'})
     assert [i['name'] for i in plan['items']] == ['align_sample', 'acquire_from_spec', 'load_sample', 'acquire_from_spec', 'align_sample', 'acquire_from_spec']
     assert plan['items'][0]['args'] == ['h', 's0', 1.0, 1e4, 'alignment_gisaxs', 0.12, '', True, False]
-    assert scans[0]['geometry'] == 'reflection' and [a['type'] for a in scans[0]['axes']] == ['motor', 'incidence']
+    assert scans[0]['if_aligned'] is True and scans[0]['geometry'] == 'reflection' and [a['type'] for a in scans[0]['axes']] == ['motor', 'incidence']
     assert scans[2]['spots'] == dict(x=[-500, -300, -100, 100, 300, 500], center=[2000, 7]) and scans[2]['context'] == dict(piezo_x='piezo.x')
     assert plan['images'] == 18 and plan['seconds'] == 18 + 2 * 90
     hexa, scans = films(1, incidence=[0.1], align=dict(routine='alignement_gisaxs_hex'))

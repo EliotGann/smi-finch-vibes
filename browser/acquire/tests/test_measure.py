@@ -345,6 +345,7 @@ def test_a_measurement_is_repeated_where_its_sample_is_now():
 
 def test_an_alignment_counts_until_the_sample_is_placed_again():
     import json
+    import time
     from acquire.samples import PREFIX
     client = MemoryRedis()
     book = SampleBook(client)
@@ -363,9 +364,34 @@ def test_an_alignment_counts_until_the_sample_is_placed_again():
     other = next(h["id"] for h in book.catalogue["holders"] if h["id"] != hid)
     book.edit(dict(op="mount", holder_id=other, previous=hid), "pass-1")
     book.edit(dict(op="mount", holder_id=hid, previous=other), "pass-1")
-    assert book.aligned() == set()  # a bar never sits exactly as before
-    client.set(PREFIX + "aligned:" + s["id"], json.dumps(dict(place=place, ok=True, at=9e9, axes={}, angle=0.1)))
-    assert book.aligned() == {s["id"]}
+    assert book.aligned() == {s["id"]}  # the mount is kinematic
+    for ask in (dict(holder_id=hid), dict(samples=[s["id"]])):
+        book.edit(dict(op="realign", **ask), "pass-1")
+        assert book.aligned() == set() and "aligned" not in (book.catalogue["samples"][0].get("aligned") or {})
+        client.set(PREFIX + "aligned:" + s["id"], json.dumps(dict(place=place, ok=True, at=time.time(), axes={}, angle=0.1)))
+        assert book.aligned() == {s["id"]}
+    with pytest.raises(ValueError):
+        book.edit(dict(op="realign"), "pass-1")
     s = book.catalogue["samples"][0]
     book.edit(dict(op="place", sample_id=s["id"], updated=s["updated"], pose=dict(pose, piezo_x=9.0)), "pass-1")
     assert book.aligned() == set()
+
+
+def test_a_film_that_was_left_out_is_aligned_again_when_repeated():
+    from acquire.workstation import summarize
+    from acquire.planner import used_places
+
+    spec = dict(name="Film 0", if_aligned=True, md=dict(sample_id="s0"), axes=[dict(type="incidence", values=[0.1])], spots=dict(x=[0], center=[1, 2]))
+    old = dict(item_uid="old", item_type="plan", name="acquire_from_spec", args=[spec], result=dict(exit_status="completed", run_uids=[]))
+    assert summarize(old)["outcome"] == "skipped" and used_places([old]) == {}
+    assert summarize(dict(old, result=dict(exit_status="completed", run_uids=["u"])))["outcome"] == "completed"
+    acquire = switching(s0="pass-1")
+    acquire.backend.get = AsyncMock(return_value=dict(items=[old]))
+    here = dict(holder_id="h", updated=9.0, at=[50.0, 60.0])
+    acquire.bookmarks.whereabouts = lambda i: dict(here, aligned=dict(ok=False, routine="quickalign_gisaxs", angle=0.2))
+    asyncio.run(acquire.post("queue-repeat", dict(uid="old")))
+    go = acquire.add_batch.await_args.args[0]["items"][0]
+    assert go["name"] == "align_sample" and go["args"][:3] == ["h", "s0", 9.0] and go["args"][4:] == ["quickalign_gisaxs", 0.2, "pass-1", True, True]
+    acquire.bookmarks.whereabouts = lambda i: dict(here, aligned=dict(ok=True))
+    asyncio.run(acquire.post("queue-repeat", dict(uid="old")))
+    assert acquire.add_batch.await_args.args[0]["items"][0]["name"] == "load_sample"

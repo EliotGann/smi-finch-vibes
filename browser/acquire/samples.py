@@ -136,6 +136,13 @@ class Confirm(Spec):
     samples: list[Version] = Field(min_length=1, max_length=SAMPLES_AT_ONCE)
 
 
+class Realign(Spec):
+    """The stored alignments of a holder, or of single samples, no longer count."""
+    op: Literal["realign"]
+    holder_id: ID | None = None
+    samples: list[ID] = Field([], max_length=SAMPLES_AT_ONCE)
+
+
 class Shift(Spec):
     """A bar that was put back sits a little differently: the same step for all these positions."""
     op: Literal["shift"]
@@ -167,7 +174,7 @@ class Import(Spec):
 
 EDITS = TypeAdapter(Annotated[
     AddHolder | RenameHolder | RemoveHolder | Mount | Order | Add | Place | Edit | SetXYZ | Duplicate | Active
-    | Assign | Confirm | Shift | Swap | Remove | Import, Field(discriminator="op")])
+    | Assign | Confirm | Realign | Shift | Swap | Remove | Import, Field(discriminator="op")])
 
 
 class Recall(Version):
@@ -265,14 +272,14 @@ class SampleBook:
         holders = self.values(["holder:" + h for h in (records.get("magazine") or {}).get("holder_ids", [])])
         ids = [s for h in holders.values() for s in h.get("sample_ids", [])] + records.get(LOOSE, [])
         samples = self.values(["sample:" + s for s in dict.fromkeys(ids)])
-        mounted = self.values(["mounted_at:" + h.removeprefix("holder:") for h in holders])
-        # The worker keeps the result of an alignment beside the sample. A new position or mounting makes it void.
+        asked = self.values(["align_again:" + k.partition(":")[2] for k in (*holders, *samples)])
+        # The worker keeps the result of an alignment beside the sample. A new position ends it, or somebody asking for a new one.
         for key, found in self.values(["aligned:" + s.removeprefix("sample:") for s in samples]).items():
             sample = samples["sample:" + key.removeprefix("aligned:")]
             if found.get("place") == {k: v for k, v in (sample.get("refined") or sample.get("nominal") or {}).items()
                                       if isinstance(v, (int, float)) and not isinstance(v, bool)} \
-                    and (found.get("at") or 0) >= mounted.get(f"mounted_at:{sample.get('holder_id')}", 0):
-                sample["aligned"] = {k: found.get(k) for k in ("ok", "at", "axes", "problem", "angle")}
+                    and (found.get("at") or 0) >= max(asked.get(f"align_again:{i}", 0) for i in (sample.get("holder_id"), sample.get("id"))):
+                sample["aligned"] = {k: found.get(k) for k in ("ok", "at", "axes", "problem", "angle", "routine", "runs")}
         self.records = {**records, **holders, **{k: summary(v) for k, v in samples.items()}}
         self.read_at = time.monotonic()
         self.read_time = self.read_at - started
@@ -362,7 +369,7 @@ class SampleBook:
         pose = (s and (s.get("refined") or s.get("nominal"))) or {}
         if not s or s.get("holder_id") != mounted or pose.get("frame") != "lab" or not isinstance(pose.get("piezo_x"), (int, float)):
             return None
-        return dict(holder_id=mounted, updated=s["updated"], at=[pose["piezo_x"], pose["piezo_y"]])
+        return dict(holder_id=mounted, updated=s["updated"], at=[pose["piezo_x"], pose["piezo_y"]], aligned=s.get("aligned"))
 
     def present(self):
         """{id: (holder, version, piezo X and Y or None)} of every sample."""
@@ -487,8 +494,14 @@ class SampleBook:
             if magazine.get("measurement_holder_id") != spec.previous or spec.holder_id not in magazine["holder_ids"]:
                 raise ValueError("Someone else changed which holder is on the stage. Look again")
             magazine["measurement_holder_id"] = spec.holder_id
-            records["mounted_at:" + spec.holder_id] = time.time()  # alignments from before are no longer true
-        self.transact(["magazine", "mounted_at:" + spec.holder_id], edit)
+        self.transact(["magazine"], edit)
+
+    def realign(self, spec, proposal):
+        keys = ["align_again:" + i for i in ([spec.holder_id] if spec.holder_id else spec.samples)]
+        if not keys:
+            raise ValueError("Choose a holder or samples")
+        self.transact(keys, lambda records: records.update(dict.fromkeys(keys, time.time())))
+        self.load()
 
     def order(self, spec, proposal):
         def edit(records):

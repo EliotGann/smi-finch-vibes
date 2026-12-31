@@ -68,7 +68,7 @@ class Acquisition:
         self.login = Login()
         self.cleanup.callback(self.login.close)
         self.trend = deque(maxlen=1800)
-        self.lights, self.unaligned = Lights(), set()  # scans without beam, and those of a film that could not be aligned
+        self.lights = Lights()
         self.beamline_lock = asyncio.Lock()
         self.beamline = None
         self.beamline_time = -math.inf
@@ -226,12 +226,7 @@ class Acquisition:
         for item in (*state["queue"], *state["history"], state.get("running_item")):
             if item and not item.get("sample") and item.get("sample_id") in names:
                 item["sample"] = names[item["sample_id"]]
-        failed = {s["id"]: s["aligned"].get("at") or 0 for s in catalogue.get("samples", []) if s.get("aligned") and not s["aligned"].get("ok")}
         for item in state["history"]:
-            # Measured after the failure. It stays true when the bar is put back later, which ends the alignments.
-            if item.get("grazing") and item.get("sample_id") in failed and (item.get("started") or 0) >= failed[item["sample_id"]] - 1:
-                self.unaligned.add(item["uid"])
-            item["unaligned"] = item["uid"] in self.unaligned
             if item.get("data") and "dark" not in item:
                 item["dark"] = self.lights.dark(item.get("started"), item.get("finished"))
 
@@ -757,7 +752,12 @@ class Acquisition:
                             part.update({axis: [v - part["center"][k] + found["at"][k] for v in part[axis]]} if axis in part else {})
                     part["center"] = found["at"]
             own = proposals.get(sample)
-            added.insert(0, dict(item_type="plan", name="load_sample", args=[found["holder_id"], sample, found["updated"], cap, *([own] if own else [])]))
+            go, last = [found["holder_id"], sample, found["updated"], cap], found.get("aligned") or {}
+            if spec.get("if_aligned") and not last.get("ok"):  # it would be left out again
+                added.insert(0, dict(item_type="plan", name="align_sample", args=[
+                    *go, last.get("routine") or "alignment_gisaxs", last.get("angle") or 0.15, own or "", True, not any(a.get("name") == "arc" for a in spec.get("axes") or [])]))
+            else:
+                added.insert(0, dict(item_type="plan", name="load_sample", args=[*go, *([own] if own else [])]))
         status = await self.backend.read("status")
         if (status.get("plan_queue_mode") or {}).get("ignore_failures") is not False:
             raise Refused("The queue must stop when a scan fails. Ask staff to change its mode")

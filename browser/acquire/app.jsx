@@ -3,6 +3,7 @@ import { usePassing } from './usePassing';
 import { createPortal } from 'react-dom';
 import Alignment from './Alignment';
 import { CheckPositions } from './BarTools';
+import Problems from './Problems';
 import Bookmarks, { recallBlocker, HolderOptions, putOnStage } from './Bookmarks';
 import { useBookmarks } from './useBookmarks';
 import { Experiment } from './experiment';
@@ -649,6 +650,8 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
         {receipt && <p role="status">{receipt}</p>}
         {page === 'Camera' && state?.command?.plan === 'load_sample' && state.command.outcome !== 'completed' && !['sending', 'accepted'].includes(state.command.state) && <p role="status">
           {`The stage did not go to the sample: ${state.command.message || state.command.outcome || state.command.state}`}</p>}
+        {(page === 'QueueServer' || page === 'Samples') && state?.bookmarks_enabled && <Problems bookmarks={bookmarks} state={state} request={request} why={placing.list.some(hasPosition) ? recallBlocker(state, placing.list.find(hasPosition), bookmarks.mounted) : 'No sample on the stage has a position.'}
+          goto={async (s) => { select(s.id); navigate('Camera'); await request('bookmark', undefined, 'POST', { op: 'goto', holder_id: s.holder_id, sample_id: s.id, updated: s.updated }); }} />}
         {page === 'QueueServer' && <iframe ref={queueFrame} onLoad={publishQueueState} title="Live Finch QueueServer controls" src="/qserver" className="qserver-frame" />}
         {page === 'Control help' && <Help staff={staff} proposal={helpStatus?.proposal} />}
         <div className="acquisition" hidden={page === 'QueueServer' || page === 'Control help'}>
