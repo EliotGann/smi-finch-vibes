@@ -174,13 +174,13 @@
           "alt": "The Experiment page with incidence angle ticked, the alignment choice and the plan"
         },
         {
-          "text": "Align the surface: of every sample first, only of samples not aligned yet, again at every temperature, or no, use the saved angles. Under How to align: the method (full takes about 90 s, quick when it is nearly right), the angle of the reflection, and what to do if a sample cannot be aligned: measure it as saved, mark it, go on, or stop the queue. Incidence angles count from the angle saved or aligned with each sample."
+          "text": "Align the surface: of every sample first, only of samples not aligned yet, again at every temperature, or no, use the saved angles. Under How to align: the method (full takes about 90 s, quick when it is nearly right), the angle of the reflection, and what to do if a sample cannot be aligned: leave it out, mark it, go on, or stop the queue. Incidence angles count from the angle saved or aligned with each sample."
         },
         {
           "text": "Check the plan: every film starts with its Align step, and about 90 s are counted for each alignment. Nothing moves a film in Y after its alignment, because Y is the height of the surface. If the choices are greyed out and say that aligning needs an update of the beamline software, choose no, use the saved angles, or ask staff."
         },
         {
-          "text": "A film that could not be aligned is measured at its saved position. The sample list says not aligned, the queue says done, but its surface could not be aligned, and the Measured heading counts them. Look at that film on the camera: is it in the beam and lying flat? Then measure it again with Align the surface only of samples not aligned yet."
+          "text": "A film that could not be aligned is not measured, because its angle is unknown, and the queue goes on. Afterwards, Samples and Queue list it under To look at again. Go to it brings it to the camera: is it in the beam and lying flat? The numbered buttons show the curves of its alignment scans. Then press Align and measure again."
         },
         {
           "text": "For new spots tick New spots, never the same place twice. For films they are spread along X only. Spots each time, within so many µm, says how many images share the area, and how far apart they are."
@@ -422,7 +422,7 @@
           "text": "At the stop, change the bar by hand, choose it under On the stage (in the sample list, or Samples), and press Start. A queue does not start while another bar is on the stage: Finch says which one is expected."
         },
         {
-          "text": "An alignment of films belongs to the bar's mounting: when the bar is put on the stage again, it ends, and the films are aligned again the next time. Plan only as many bars as you can attend without an exchanger."
+          "text": "Alignments stay when a bar is taken off and put back, because the holders return to the same place. If samples were moved on it, open the bar on the Samples page and press Needs new alignment. Plan only as many bars as you can attend without an exchanger."
         }
       ]
     },
@@ -1070,7 +1070,7 @@
         "not aligned"
       ],
       "text": [
-        "In the scan lists, in Overview and in Measured: stopped means that someone ended the scan early; what was measured until then is kept. Failed means that the scan ended by an error. No end means that it is still running or its end was never recorded. Not aligned: done, but its surface could not be aligned.",
+        "In the scan lists, in Overview and in Measured: stopped means that someone ended the scan early; what was measured until then is kept. Failed means that the scan ended by an error. No end means that it is still running or its end was never recorded. Not aligned: not measured, because the surface of the film could not be aligned.",
         "Repeat the N that did not work… adds those again."
       ]
     },
@@ -1139,7 +1139,7 @@
     {
       "id": "alignment",
       "term": "Alignment of a film",
-      "text": "Before grazing-incidence measurements each film is aligned: Finch scans for the height of its surface and the angle at which it lies flat in the beam (about 90 s for each film). The result is kept with the sample; the sample list says aligned or not aligned. A film that could not be aligned is measured at its saved position and marked. Nothing moves a film in Y after its alignment, because Y is its height. An alignment ends when its bar is put on the stage again.",
+      "text": "Before grazing-incidence measurements each film is aligned: Finch scans for the height of its surface and the angle at which it lies flat in the beam (about 90 s for each film). The result is kept with the sample; the sample list says aligned or not aligned. A film that could not be aligned is not measured, and is listed under To look at again. The result ends when you place the sample again, or say Needs new alignment for its bar. Nothing moves a film in Y after its alignment, because Y is its height. An alignment ends when its bar is put on the stage again.",
       "also": [
         "aligned",
         "misaligned",
