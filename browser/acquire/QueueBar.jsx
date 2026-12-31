@@ -39,7 +39,9 @@ export default function QueueBar({ state, status, navigate }) {
   const running = state.running_item, name = itemText(running), paused = state.re === 'paused';
   // Only what the worker's console said about this item: no number without one.
   const done = state.progress?.uid === running?.uid && state.progress?.count > 0 && state.progress.count <= running.points ? state.progress.count : null;
-  const dim = status && (!(status.ring_current > 1) ? 'There is no beam in the ring, so images taken now are empty.'
+  // The RunEngine itself pauses below 100 mA and carries on 10 minutes after 350 mA (suspenders in the profile).
+  const low = status && !(status.ring_current >= 100), LOST = `There is no beam in the ring. ${status?.waits_for_beam ? 'What runs waits, and carries on by itself 10 minutes after the ring is back above 350 mA.' : 'The automatic pause is switched off, so images taken now are empty.'}`;
+  const dim = status && (low ? LOST
     : status.shutters?.photon === 'closed' ? 'The photon shutter is closed, so images taken now are empty. It opens on the Camera page.' : '');
   const dark = running?.data && !paused && dim;
   // The suspenders watch the ring, not the photon shutter, so a queue that does not open it would measure nothing.
@@ -50,7 +52,7 @@ export default function QueueBar({ state, status, navigate }) {
   const between = !running && ['executing_queue', 'starting_queue'].includes(state.manager);
   const active = running || between, waits = !active && state.count > 0, last = state.history?.find((i) => i.data);
   const beamOn = status?.shutters?.photon === 'open' && 'The photon shutter is open.';
-  const noBeam = status && !(status.ring_current > 1) && 'There is no beam in the ring.';
+  const noBeam = low && 'There is no beam in the ring.';
   // Four places that never move: a press must not land on another button because the text or the scan changed.
   return <div className={`queue-bar ${paused ? 'paused' : active ? 'running' : waits ? 'waiting' : ''}`} role="group" aria-label="Queue">
     <div className="queue-buttons">

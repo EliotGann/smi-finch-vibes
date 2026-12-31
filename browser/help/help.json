@@ -273,12 +273,12 @@
           "text": "Check the calendar at the top of this page. On days of maintenance, machine studies or interlock tests there is no beam for users, whatever the ring shows."
         },
         {
-          "text": "Check the plan says that there is no beam in the ring now, the Start question says so too, and the queue bar warns in red that images taken now are empty. A scan that starts without beam is not stopped for you.",
+          "text": "Check the plan says that there is no beam in the ring now, the Start question says so too, and the queue bar says it in red. A running scan waits by itself, and carries on 10 minutes after the ring is back above 350 mA. If the bar says that the automatic pause is switched off, images taken now are empty.",
           "picture": "nobeam-2-queue.webp",
           "alt": "The queue bar warning that there is no beam in the ring"
         },
         {
-          "text": "Nothing in Finch brings the beam back. Do not start the queue again and again. Stop what runs (Stop now), and call the local contact, see the top of this page."
+          "text": "Nothing in Finch brings the beam back. Leave the queue as it is: it carries on by itself. If the ring is back for more than 15 minutes and nothing moves, call the local contact, see the top of this page."
         },
         {
           "text": "When the beam is back: press Open shutter on the Camera page if the photon shutter is closed, take one image with Quick scan, Measure now, to see that the detector shows scattering, then carry on."

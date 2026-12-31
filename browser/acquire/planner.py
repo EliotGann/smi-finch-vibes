@@ -4,6 +4,7 @@ from dataclasses import asdict
 import math
 from typing import Annotated, Literal
 
+import numpy
 from pydantic import BaseModel, Field
 
 from . import q_range, scan_model
@@ -172,10 +173,12 @@ class Pattern(BaseModel):
     height: Micrometres = 0
     nx: int = Field(1, ge=1, le=1000)
     ny: int = Field(1, ge=1, le=1000)
+    start: Literal['middle', 'up', 'down'] = 'middle'  # the saved position is the middle, or the first point towards larger or smaller values
 
     def axis(self, center):
         def across(size, n):
-            return [round(-size / 2 + size * i / (n - 1), 2) for i in range(n)] if n > 1 and size else []
+            first, way = dict(middle=(-size / 2, 1), up=(0, 1), down=(0, -1))[self.start]
+            return [round(first + way * size * i / (n - 1), 2) for i in range(n)] if n > 1 and size else []
         xs, ys = across(self.width, self.nx), across(self.height, self.ny)
         if not xs and not ys:
             raise ValueError('Enter at least 2 positions and a size above 0')
@@ -192,6 +195,7 @@ class Place(BaseModel):
     at: tuple[float, float] | None = None  # saved piezo X and Y
     exposure: float | None = Field(None, gt=0, le=3600, allow_inf_nan=False)  # its own, instead of the one for all
     pattern: Pattern | None = None  # likewise, where positions are asked for
+    offset: tuple[Finite, Finite] = (0, 0)  # µm beside its saved position, on top of the one for all
     turn: Finite = Field(0, ge=-180, le=180)  # the stage angle at which it faces the beam, added to a rotation
 
     def md(self):
@@ -236,6 +240,7 @@ class Measurement(BaseModel):
     samples: list[Place] = Field(max_length=400)
     here: str = Field('', max_length=128)
     suffix: str = Field('', max_length=60, pattern=r'^[A-Za-z0-9_.+-]*$')  # added to every name
+    condition: str = Field('', max_length=200)  # kept with the data
     q: Literal['both', 'saxs', 'waxs'] = 'both'
     exposure: float = Field(gt=0, le=3600, allow_inf_nan=False)
     arc: list[float] = Field([], max_length=50)
@@ -312,6 +317,44 @@ def axes_of(m, energies, arc, center, shift=(0, 0), exposure=None):
     return [a for a, _ in found], [w for _, w in found if w]
 
 
+def used_places(items):
+    """Piezo X and Y of every image that these queue items take, by sample. Items without a listed sample are left out."""
+    found = {}
+    for item in items:
+        try:
+            spec = item['args'][0]
+            sample = spec['md']['sample_id']
+            spots, grid = spec.get('spots'), next((a for a in spec['axes'] if a['type'] == 'spatial'), None)
+            if spots:
+                places = [(spots['center'][0] + x, spots['center'][1] + y) for x, y in zip(spots['x'], spots['y'])]
+            elif grid:
+                cx, cy = grid.get('center') or (0, 0)
+                places = [(x, y) for x in grid.get('x') or [cx] for y in grid.get('y') or [cy]]
+            else:
+                continue
+            found.setdefault(sample, []).extend(places)
+        except (KeyError, IndexError, TypeError, AttributeError):
+            continue  # not one of these measurements
+    return found
+
+
+def untouched(spots, used, gap, m):
+    """The small shift, up to one distance between spots, that keeps the farthest from places used before; and how far that is."""
+    if not used or not math.isfinite(gap) or gap <= 0:
+        return (0, 0), None
+    used, spots = numpy.array(used)[-5000:], numpy.array(spots)
+    wide, high = m.spots[0] > 0, m.spots[1] > 0
+    steps = [i / 8 * gap for i in range(8)]
+    def distance(shift):
+        near = min(numpy.hypot(*(used - s - shift).T).min() for s in spots[:: max(1, len(spots) // 400)])
+        return float(near)
+    options = [(dx if wide else 0, dy if high else 0) for dx in (steps if wide else [0]) for dy in (steps if high else [0])]
+    if distance(options[0]) >= gap * 0.99:
+        return (0, 0), None
+    best = max(options, key=lambda s: (round(distance(s), 3), -abs(s[0]) - abs(s[1])))
+    return best, distance(best)
+
+
 def example_name(spec, energy):
     """How the first image will be called, as smi-plans and the beamline build it, without the detector distance."""
     first, shown = {a.get('name') if a['type'] == 'motor' else a['type']: a for a in spec['axes']}, []
@@ -329,7 +372,7 @@ def example_name(spec, energy):
     return '_'.join([spec['name'], *shown])
 
 
-def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=None, home=None, aligned=(), phi_now=None):
+def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=None, home=None, aligned=(), phi_now=None, limits=None, used=None):
     """Queue items for the whole batch, and the same in words. Each sample's data goes to its own proposal.
 
     `aligned` are the samples that have a good alignment already.
@@ -360,7 +403,7 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
         raise ValueError('Give a waiting time for each temperature')
     if m.incidence and ((m.spots and m.spots[1]) or (m.pattern and m.pattern.height and m.pattern.ny > 1) or m.creep[1]):
         raise ValueError('At grazing incidence the height of the surface is Y, so spots and positions can only be spread in X')
-    placed = m.pattern or m.spots or m.background or any(m.offset)
+    placed = m.pattern or m.spots or m.background or any(m.offset) or any(any(p.offset) for p in m.samples)
     if placed and any(at is None for at in ([p.at for p in m.samples] or [home])):
         raise ValueError('The position is not known, so the spots cannot be placed around it')
     late = m.arc if m.arc_last and m.samples else None
@@ -384,6 +427,7 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
     if scans > MAX_SCANS:
         raise ValueError(f'That is {scans} scans. Use at most {MAX_SCANS}')
     items, steps, warnings, notes, tried = [], [], [], [], set()
+    moved, avoided = {}, []
     if m.open_shutter:
         items.append(dict(item_type='plan', name='shopen'))
         steps.append('Open the photon shutter')
@@ -424,9 +468,16 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
                     seconds += ALIGNING
             center = place.at if place else home
             if placed:
-                center = (center[0] + m.offset[0], center[1] + m.offset[1])
+                beside_by = tuple(a + b for a, b in zip(m.offset, place.offset if place else (0, 0)))
+                center = (center[0] + beside_by[0], center[1] + beside_by[1])
             if m.pattern:
                 center = (center[0] + warm * m.creep[0], center[1] + warm * m.creep[1])
+            if offsets and place and place.id not in moved:
+                moved[place.id], far = untouched([(center[0] + x, center[1] + y) for x, y in offsets], (used or {}).get(place.id), apart, m)
+                if far is not None:
+                    avoided.append(far)
+            if offsets and place:
+                center = (center[0] + moved[place.id][0], center[1] + moved[place.id][1])
             axes, now = axes_of(mine, energies[::-1] if back else energies, arc, center if placed else None, shift, exposure)
             if temperature is not None:  # on every scan, so that a changed order of the queue cannot measure at another one
                 axes.insert(0, Axis('temperature', dict(values=[temperature], soak=soaks[warm] if leads and not n else 0, heater='linkam')))
@@ -438,11 +489,17 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
             item = scan_model.queue_item(
                 name=name + ('_bkg' if beside else ''), q='waxs' if shadowed else m.q, geometry='reflection' if m.incidence else 'transmission', exposure=exposure,
                 axes=axes, project=place.project if place else '', title=title,
-                md=dict(place.md(), **({'background': True} if beside else {})) if place else None, context=context or None)
+                md=dict(place.md() if place else {}, **({'background': True} if beside else {}), **({'condition': m.condition} if m.condition else {})) or None, context=context or None)
             if offsets:
                 part = turn * ways + int(ways > 1 and back != down)
                 order = offsets[part * each:(part + 1) * each]
                 item['args'][0]['spots'] = dict(x=[x for x, _ in order], y=[y for _, y in order], center=[center[0] + shift[0], center[1] + shift[1]])
+            for k, axis in enumerate('xy'):  # a move beyond the limits would only fail hours later
+                spots = item['args'][0].get('spots')
+                reach = [center[k] + shift[k] + v for v in spots[axis]] if spots else [v for a in axes if a.type == 'spatial' for v in a.params[axis]]
+                low, high = (limits or {}).get(f'piezo_{axis}', (-math.inf, math.inf))
+                if reach and not (low <= min(reach) and max(reach) <= high):
+                    raise ValueError(f'{name} would be measured at {axis.upper()} from {min(reach):g} to {max(reach):g} µm, but the fine stage only reaches from {low:g} to {high:g} µm')
             items.append(item)
             count = math.prod(a.count for a in axes)
             images += count
@@ -454,10 +511,14 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
                      else name + (', around the present position' if placed else ', without moving'))
             if arc and not late and i % 2 and len(arc) > 1:
                 now[0] += ' (the other way round)'
+            if placed and place and any(beside_by):
+                where += f', {beside_by[0]:+g} µm in X and {beside_by[1]:+g} µm in Y beside'
             steps.append(f'{heat}{where}: {exposure:g} s on {"WAXS" if shadowed else detectors}' + (f' at {"; ".join(now)}' if now else ''))
         if placed and not place:
             items.append(go_to(home))
             steps.append('Move back to where the stage is now')
+    if avoided:
+        notes.append(f'{len(avoided)} of these samples had new spots before, so the spots are moved a little. They are at least {min(avoided):.3g} µm from the earlier ones.')
     if any('the other way round' in s for s in steps):
         notes.append('Every other sample takes the WAXS angles the other way round, which saves a move of the detector. To have one order for all, tick “All samples at one angle”.')
     if len(offsets or ()) > 1:
@@ -466,7 +527,7 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
     notes.append(f'The images are named like {example_name(scan, energy_now)}.')
     if len([w for w in words if w]) > 1:
         notes.append('The changes named first are the slowest: for each of them, all the later ones run through.')
-    special = sum(bool(p.exposure or (m.pattern and p.pattern) or (m.rotation and p.turn)) for p in m.samples)
+    special = sum(bool(p.exposure or any(p.offset) or (m.pattern and p.pattern) or (m.rotation and p.turn)) for p in m.samples)
     if special:
         notes.append(f'{special} of {len(m.samples)} samples have settings of their own from the list.')
     if any(m.offset):

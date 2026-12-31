@@ -18,16 +18,18 @@ function useSettings() {
 }
 
 // Columns of the spreadsheet that belong to one sample: its exposure time, the length and points of its line, and the angle at which it faces the beam.
-function ownSettings(sample, { on, mapX, mapNx, mapY, mapNy }) {
+function ownSettings(sample, { on, mapX, mapNx, mapY, mapNy, mapStart }) {
   const columns = Object.entries(details(sample));
   const read = (test) => { const [, v] = columns.find(([k]) => test.test(k)) || []; return v !== '' && v != null && Number.isFinite(+v) ? +v : null; };
   const found = {}, exposure = read(/^exposure\b/i), length = read(/^(scan )?length\b/i), points = read(/^points\b/i), step = read(/^step\b/i), turn = read(/^(phi|rotation)\b/i);
   if (exposure > 0) found.exposure = exposure;
+  const offset = [read(/^offset x\b/i) || 0, read(/^offset y\b/i) || 0];
+  if (offset.some(Boolean)) found.offset = offset;
   if (on.includes('phi') && turn) found.turn = turn;
   if (on.includes('positions') && (length > 0 || points > 1)) {
     const down = +mapNy > 1 && +mapY > 0, size = length > 0 ? length : +(down ? mapY : mapX);  // along the line that is set up; X for a map
     const n = points > 1 ? Math.round(points) : step > 0 ? Math.floor(size / step + 1e-6) + 1 : Math.max(2, Math.round(size / ((down ? mapY : mapX) / ((down ? mapNy : mapNx) - 1))) + 1);
-    found.pattern = down && !(+mapNx > 1 && +mapX > 0) ? { height: size, ny: n } : down ? null : { width: size, nx: n };
+    found.pattern = down && !(+mapNx > 1 && +mapX > 0) ? { height: size, ny: n, start: mapStart } : down ? null : { width: size, nx: n, start: mapStart };
     if (!found.pattern) delete found.pattern;
   }
   return found;
@@ -59,9 +61,9 @@ export default function Measure({ state, bookmarks, request }) {
   const onHolder = samples.filter(s => s.holder_id === mounted && hasPosition(s));
   const listed = samples.filter(s => s.holder_id === mounted).length, unplaced = mounted ? listed - onHolder.length : 0;
   // What the last hundred queue steps measured of these samples, to carry on where an earlier batch stopped.
-  const fates = fatesOf(state), done = chosen.filter(s => fates[s.id]?.word === 'measured');
+  const fates = fatesOf(state), done = chosen.filter(s => ['measured', 'waiting', 'running'].includes(fates[s.id]?.word));
   const own = new Map(chosen.map(s => [s.id, ownSettings(s, settings)])), special = chosen.filter(s => Object.keys(own.get(s.id)).length);
-  const words = [...new Set(special.flatMap(s => Object.keys(own.get(s.id))))].map(k => ({ exposure: 'exposure time', pattern: 'line', turn: 'zero angle' })[k]);
+  const words = [...new Set(special.flatMap(s => Object.keys(own.get(s.id))))].map(k => ({ exposure: 'exposure time', pattern: 'line', turn: 'zero angle', offset: 'offset' })[k]);
   const draft = {
     samples: here ? [] : chosen.map(s => ({ id: s.id, holder_id: s.holder_id, updated: s.updated, name: s.name, project: s.md?.project_name || '', metadata: details(s), ...own.get(s.id),
       ...(hasPosition(s) ? { at: [poseOf(s).piezo_x, poseOf(s).piezo_y] } : {}) })),
@@ -106,7 +108,7 @@ export default function Measure({ state, bookmarks, request }) {
           {strays ? 'Use instead' : 'Choose'} all {onHolder.length} placed on {stage || 'the bar or holder on the stage'}</button>
         {others.map(h => { const have = h.placed.every(s => marked.some(m => m.id === s.id)); return <button type="button" key={h.id} disabled={have}
           title={exchanger ? 'The sample exchanger brings it' : 'The queue stops when the bar has to be changed'} onClick={() => setMarked([...marked, ...h.placed.filter(s => !marked.some(m => m.id === s.id))])}>Also all {h.placed.length} on {h.name}</button>; })}
-        {!here && done.length > 0 && done.length < chosen.length && <button type="button" title="To carry on where an earlier batch stopped" onClick={() => setMarked(marked.filter(m => !done.some(d => d.id === m.id)))}>Leave out the {done.length} measured already</button>}
+        {!here && done.length > 0 && done.length < chosen.length && <button type="button" title="To carry on where an earlier batch stopped" onClick={() => setMarked(marked.filter(m => !done.some(d => d.id === m.id)))}>Leave out the {done.length} measured or waiting already</button>}
         {strays && !loose && <small role="status">{bars > 1 ? `Samples on ${bars} bars. ` : 'These are not on the bar that is on the stage. '}{exchanger ? 'The sample exchanger changes them.' : 'The queue stops when the bar has to be changed, and waits for you.'}</small>}
         {!onHolder.length && <small>{!stage ? 'First say which bar or holder is on the stage: open Samples, then the bar or holder.' : `No sample on ${stage} has a position yet. Place them on the Camera page.`}</small>}
         {unplaced > 0 && <small role="status" className="stray"><b>{unplaced} of {listed} samples on {stage} have no position</b> and cannot be measured yet. Place them on the Camera page, or import positions.</small>}
@@ -130,12 +132,13 @@ export default function Measure({ state, bookmarks, request }) {
       {!here && special.length > 0 && <small role="status">{special.length === chosen.length ? 'All samples have' : `${special.length} of ${chosen.length} samples have`} their own {words.join(' and ')} from the spreadsheet, and that is used.</small>}
       <MeasureChanges s={settings} set={set} {...{ caps, heater, here, fresh }} />
       {counts?.length > 1 && <small role="status">{counts.join(' × ')} = <b>{counts.reduce((a, b) => a * b)} images</b> of each sample</small>}
-      <details className="more"><summary>Background, fresh places, names{(settings.beside || settings.suffix || +settings.moveX || +settings.moveY) ? ' (in use)' : ''}</summary>
+      <details className="more"><summary>Background, offset, condition, names{(settings.beside || settings.condition || settings.suffix || +settings.moveX || +settings.moveY) ? ' (in use)' : ''}</summary>
         <label className="choice" title="The same measurement again on an empty place next to each sample. Its name ends in _bkg"><input type="checkbox" checked={settings.beside} disabled={here} onChange={e => set({ beside: e.target.checked })} /> Also a background beside each sample</label>
         {settings.beside && <div className="sizes"><label><input type="number" step="any" aria-label="Background beside in X (µm)" value={settings.besideX} onChange={e => set({ besideX: e.target.value })} /> µm in X</label>
           <label>and <input type="number" step="any" aria-label="Background beside in Y (µm)" value={settings.besideY} onChange={e => set({ besideY: e.target.value })} /> µm in Y</label></div>}
         {!here && <div className="sizes"><label title="For a fresh place on samples you measured before, or when all positions are off by the same">Measure beside the saved positions by <input type="number" step="any" aria-label="Beside in X (µm)" value={settings.moveX} onChange={e => set({ moveX: e.target.value })} /> µm in X</label>
           <label>and <input type="number" step="any" aria-label="Beside in Y (µm)" value={settings.moveY} onChange={e => set({ moveY: e.target.value })} /> µm in Y</label></div>}
+        <label title="Kept with the data of every scan, so that you can search for it later">Condition <input aria-label="Condition" maxLength={200} placeholder="-0.5 V, 80 % humidity" value={settings.condition} onChange={e => set({ condition: e.target.value })} /></label>
         <label title="Such as _run2, to tell a repeat from the first time">Add to every name <input aria-label="Add to every name" maxLength={60} placeholder="_run2" value={settings.suffix} onChange={e => set({ suffix: e.target.value })} /></label>
       </details>
       <span className="shutter-choice" title="The shutter that lets the X-ray beam through to the sample">Photon shutter:

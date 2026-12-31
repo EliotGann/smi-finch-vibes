@@ -750,8 +750,8 @@ class SampleBook:
         holders.update(added_holders)
         plan, kept, stays, beyond_reach = [], 0, 0, []
         located = [r for r in rows if r.position]
-        if located and not {"piezo_x", "piezo_y"} <= spec.roles.keys():
-            raise ValueError("A position needs X and Y of the fine stage. Say which columns they are, or keep the others as information only")
+        if located and not {"piezo_x", "stage_x"} & spec.roles.keys():
+            raise ValueError("A position needs at least X, of the fine or the coarse stage. Say which column it is, or keep the others as information only")
         if located and spec.base is None:
             raise ValueError("The stage positions cannot be read now, so positions cannot be imported. Try again, or keep these columns as information only")
         for row in rows:
@@ -763,7 +763,7 @@ class SampleBook:
             fields = [k for k, v in columns.items() if v != (old or {}).get("md", {}).get("columns", {}).get(k)]
             fields += [k for k in ("notes", "project_name") if old and md.get(k) != old["md"].get(k)]
             pose, had = None, (old or {}).get("refined") or (old or {}).get("nominal") or {}
-            if row.position.keys() >= {"piezo_x", "piezo_y"}:
+            if {"piezo_x", "stage_x"} & row.position.keys():
                 pose = dict(spec.base.model_dump(exclude_none=True), **row.position)
                 same = isinstance(had.get("piezo_x"), (int, float)) and all(abs((had.get(k) if isinstance(had.get(k), (int, float)) else math.inf) - v) < 0.01 for k, v in row.position.items())
                 if same or (isinstance(had.get("piezo_x"), (int, float)) and not md.get("to_confirm")):
@@ -784,7 +784,8 @@ class SampleBook:
         counts = Counter(p["what"] for p in plan)
         home = holders.get(spec.holder)
         xs = [abs(r.position[k]) for r in located for k in ("piezo_x", "piezo_y") if k in r.position]
-        reply = dict(home=home, positions=sum(bool(p["pose"]) for p in plan), positions_kept=stays, beyond=beyond_reach[:200],
+        wide = bool(beyond_reach) and max(xs, default=0) > 10000 and "stage_x" not in spec.roles
+        reply = dict(home=home, positions=sum(bool(p["pose"]) for p in plan), positions_kept=stays, beyond=beyond_reach[:200], wide=wide,
                      millimetres=len(xs) > 2 and 0 < max(xs) <= 100, new=counts["new"], changed=counts["changed"], same=counts["same"], kept_holder=kept,
                      proposals=proposals,
                      new_holders=list(added_holders), rows=[

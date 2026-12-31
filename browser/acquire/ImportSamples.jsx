@@ -127,7 +127,7 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
           {' '}{check.positions > 0 ? `${some(check.positions, 'position')} from the list, to be confirmed on the camera.` : 'Saved positions stay as they are.'}
           {check.positions_kept > 0 && ` ${some(check.positions_kept, 'sample keeps its', 'samples keep their')} own position, because someone saved or confirmed it.`}</p>
         {check.millimetres && <p role="alert">These positions are all below 100. The fine stage counts in micrometres (µm): are they in millimetres? Then correct the list, or choose the coarse stage.</p>}
-        {check.beyond?.length > 0 && <p role="alert">{some(check.beyond.length, 'position is', 'positions are')} outside what the stage can reach and will be left out: {check.beyond.slice(0, 3).join('; ')}{check.beyond.length > 3 && ' …'}</p>}
+        {check.beyond?.length > 0 && <p role="alert">{some(check.beyond.length, 'position is', 'positions are')} outside what the stage can reach and will be left out: {check.beyond.slice(0, 3).join('; ')}{check.beyond.length > 3 && ' …'}.{check.wide && ' Long bars move with the coarse stage, which counts in millimetres (164932 µm is 164.932 mm).'}</p>}
         {Object.keys(check.access).length > 0 && <ul className="proposal-check" aria-label="Proposals in this list">
           {Object.entries(check.access).map(([p, a]) => <li key={p} className={a.ok ? 'ok' : a.exists === false ? 'missing' : 'closed'}>
             <span>{a.ok ? '✓' : '⚠'} <b>{p}</b> ({some(check.proposals[p], 'sample')}) {a.ok ? a.title : `${a.reason}.`}

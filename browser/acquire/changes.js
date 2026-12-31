@@ -48,8 +48,8 @@ export const STARTS = {
 
 export const FIRST = { on: [], q: 'both', exposure: '1', arc: '0, 20', arcLast: false, temps: '30, 60, 90', soak: '120', heaterOff: true, creepX: '0', creepY: '0', edge: 'Fe K', regions: regionsAt(EDGES['Fe K']), shift: '0', count: 80,
   back: true, order: 'alternate', repeat: false, incidence: '0.1, 0.2', align: 'once', routine: 'alignment_gisaxs', alignAngle: '0.15', goOn: true, phiFrom: '-60', phiTo: '60', phiStep: '1',
-  phiRef: true, phiZero: '0', mapX: '200', mapNx: '3', mapY: '0', mapNy: '1', times: '20', every: '10', spots: false, spotsX: '200', spotsY: '200',
-  moveX: '0', moveY: '0', beside: false, besideX: '0', besideY: '1000', suffix: '', open: true, close: true };
+  phiRef: true, phiZero: '0', mapX: '200', mapNx: '3', mapY: '0', mapNy: '1', mapStart: 'middle', times: '20', every: '10', spots: false, spotsX: '200', spotsY: '200',
+  moveX: '0', moveY: '0', beside: false, besideX: '0', besideY: '1000', suffix: '', condition: '', open: true, close: true };
 
 const OLD = { arc: ['arc'], energy: ['energy'], temperature: ['temperature'] };
 // Settings kept by an earlier version had one kind instead of a list of changes.
@@ -63,12 +63,12 @@ export const boundaries = ({ regions, shift }) => [regions.from, ...regions.rows
 export function wire(s) {
   const has = (k) => s.on.includes(k), spread = s.spots && !has('positions');
   return {
-    arc: has('arc') && s.q !== 'saxs' ? numbers(s.arc) : [], arc_last: s.arcLast, suffix: s.suffix.trim(),
+    arc: has('arc') && s.q !== 'saxs' ? numbers(s.arc) : [], arc_last: s.arcLast, suffix: s.suffix.trim(), condition: s.condition.trim(),
     ...(has('temperature') ? { temperatures: temperatures(s.temps, s.soak).values, soak: Number(s.soak), soaks: temperatures(s.temps, s.soak).waits, heater_off: s.heaterOff, creep: has('positions') ? [+s.creepX || 0, has('incidence') ? 0 : +s.creepY || 0] : [0, 0] } : {}),
     ...(has('phi') ? { rotation: { start: +s.phiFrom, stop: +s.phiTo, step: +s.phiStep, reference: s.phiRef ? +s.phiZero : null } } : {}),
     ...(has('energy') ? { energy: { boundaries: boundaries(s), steps: s.regions.rows.map((r) => +r.step) }, energy_back: s.back, energy_order: s.order, energy_repeat: s.repeat } : {}),
     ...(has('incidence') ? { incidence: numbers(s.incidence), align: s.align === 'no' ? null : { routine: s.routine, angle: +s.alignAngle, when: s.align, go_on: s.goOn } } : {}),
-    ...(has('positions') ? { pattern: { width: +s.mapX, height: has('incidence') ? 0 : +s.mapY, nx: +s.mapNx, ny: has('incidence') ? 1 : +s.mapNy } } : {}),
+    ...(has('positions') ? { pattern: { width: +s.mapX, height: has('incidence') ? 0 : +s.mapY, nx: +s.mapNx, ny: has('incidence') ? 1 : +s.mapNy, start: s.mapStart } } : {}),
     ...(has('time') ? { series: { count: +s.times, every: +s.every } } : {}),
     spots: spread && s.on.length ? [+s.spotsX, has('incidence') ? 0 : +s.spotsY] : null, offset: [+s.moveX || 0, +s.moveY || 0],
     background: s.beside ? [+s.besideX, +s.besideY] : null };

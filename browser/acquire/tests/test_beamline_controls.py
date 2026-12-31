@@ -134,7 +134,7 @@ def test_a_scan_that_finishes_first_is_not_stopped():
 
 class Store:
     def __init__(self, chamber=None, busy=None):
-        self.values = {3: [chamber, busy], 0: dict(data_session="pass-1", project_name="films",
+        self.values = {3: [chamber, busy, None], 0: dict(data_session="pass-1", project_name="films",
                                                          proposal=dict(title="Films", pi_name="A. User"), cycle="2026-3")}
 
     def read(self, db, *keys):

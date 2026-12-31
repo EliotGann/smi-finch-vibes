@@ -607,6 +607,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
   const [selectedId, select] = useState(null), [marked, setMarked] = useState(() => JSON.parse(sessionStorage.getItem('smi.marked') || '[]').map(id => ({ id })));
   useEffect(() => sessionStorage.setItem('smi.marked', JSON.stringify(marked.map(m => m.id))), [marked]);
   const selected = catalog.samples?.find(s => s.id === selectedId) || null;
+  const [measuring, setMeasuring] = useState(0); // how often samples were sent here to be measured
   const [draftSample, setDraftSample] = useState(null), [receipt, setReceipt] = useState('');
   const queueFrame = useRef(null);
   function publishQueueState() {
@@ -658,14 +659,14 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
             ))}
           </div>}
           <div hidden={page !== 'Experiment'}>
-            <Guard name={page}><Experiment state={state} draftSample={draftSample} openAddItem={() => navigate('QueueServer')} bookmarks={bookmarks} acquire={request} /></Guard>
+            <Guard name={page}><Experiment state={state} measuring={measuring} draftSample={draftSample} openAddItem={() => navigate('QueueServer')} bookmarks={bookmarks} acquire={request} /></Guard>
           </div>
           <div hidden={page !== 'Alignment'}>
             <Guard name={page}><Alignment state={state} bookmarks={bookmarks} staff={staff} active={page === 'Alignment'} request={request} usePoll={usePoll} /></Guard>
           </div>
           {page === 'Environment' && <Guard name={page}><Environment state={state} staff={staff} request={request} /></Guard>}
           {page === 'Camera' && <Guard name={page}><Camera state={state} bookmarks={bookmarks} staff={staff} placing={placing} /></Guard>}
-          {page === 'Samples' && <Guard name={page}><Samples bookmarks={bookmarks} request={request} enabled={state?.bookmarks_enabled} /></Guard>}
+          {page === 'Samples' && <Guard name={page}><Samples bookmarks={bookmarks} request={request} enabled={state?.bookmarks_enabled} measure={(chosen) => { bookmarks.setMarked(chosen); setMeasuring((n) => n + 1); navigate('Experiment'); }} /></Guard>}
         </div>
       </main>
     </>

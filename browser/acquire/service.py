@@ -132,7 +132,7 @@ class Acquisition:
             if time.monotonic() - self.beamline_time >= max_age:
                 self.beamline = await asyncio.to_thread(beamline_status, self.store)
                 self.beamline_time = time.monotonic()
-                self.lights.see(self.beamline.get("timestamp") or time.time(), self.beamline.get("ring_current"), (self.beamline.get("shutters") or {}).get("photon"))
+                self.lights.see(self.beamline.get("timestamp") or time.time(), None if self.beamline.get("ring_current") is None else 500 if self.beamline.get("waits_for_beam") else self.beamline["ring_current"], (self.beamline.get("shutters") or {}).get("photon"))
                 linkam = self.beamline.get("linkam") or {}
                 self.trend.append((time.time(), linkam.get("temperature"), linkam.get("setpoint")))
             return self.beamline
@@ -603,10 +603,19 @@ class Acquisition:
             asks_angle = [s.name for s in draft.samples if s.id not in aligned]
         if draft.temperatures and not isinstance((now.get("linkam") or {}).get("temperature"), (int, float)):
             raise Refused("The heating stage (Linkam) reports no temperature, so it is not connected")
+        try:
+            limits = await asyncio.to_thread(read_limits, self.get_camera())
+        except Exception:
+            limits = {}  # the worker checks them again before it moves
+        used = {}
+        if draft.spots and draft.samples:
+            past = [i for i in (await self.backend.get("history/get"))["items"] if (i.get("result") or {}).get("exit_status") != "failed"]
+            waiting = await self.backend.get("queue/get")
+            used = planner.used_places([*past, *waiting["items"], *([waiting["running_item"]] if waiting.get("running_item") else [])])
         holders = await asyncio.to_thread(self.samples().bars) if draft.samples else dict(mounted=None, names={})
         plan = await asyncio.to_thread(partial(
             planner.measure_bars, draft, cap, proposals, active, mounted=holders["mounted"], bars=holders["names"],
-            exchange="exchange_holder" in caps["plans"], energy_now=energy, home=home, aligned=aligned, phi_now=phi))
+            exchange="exchange_holder" in caps["plans"], energy_now=energy, home=home, aligned=aligned, phi_now=phi, limits=limits, used=used))
         missing = {i["name"] for i in plan["items"] if i["item_type"] == "plan"} - set(caps["plans"])
         if missing:
             raise Refused(f"The worker does not offer {', '.join(sorted(missing))}")
@@ -615,7 +624,7 @@ class Acquisition:
         if chamber not in ("pumped", "unknown", None):
             plan["warnings"].insert(0, f"The sample chamber is not ready for scans ({chamber}). Pump it on the Environment page first.")
         if now.get("ring_current") is not None and now["ring_current"] < 1:
-            plan["warnings"].insert(0, "There is no beam in the ring now.")
+            plan["warnings"].insert(0, "There is no beam in the ring now." + (" The first scan waits for it by itself." if now.get("waits_for_beam") else ""))
         plan["ask"] = await self.doubts([s.id for s in draft.samples])
         if draft.incidence and not draft.align and asks_angle:
             plan["ask"].append(f"{', '.join(asks_angle[:4])}{f' and {len(asks_angle) - 4} more' if len(asks_angle) > 4 else ''} "

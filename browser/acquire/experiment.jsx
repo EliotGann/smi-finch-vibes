@@ -5,7 +5,7 @@ import ScanBuilder from './ScanBuilder';
 import { elsewhere } from './sampleData';
 import { usePersisted } from './usePersisted';
 
-export function Experiment({ state, draftSample, openAddItem, bookmarks, acquire }) {
+export function Experiment({ state, measuring, draftSample, openAddItem, bookmarks, acquire }) {
   const [custom, setCustom] = usePersisted('smi.custom.open', false);
   const [sample, setSample] = usePersisted('smi.custom.sample', ''), [project, setProject] = usePersisted('smi.custom.project', '');
   const [bookmark, setBookmark] = useState(null);
@@ -14,6 +14,7 @@ export function Experiment({ state, draftSample, openAddItem, bookmarks, acquire
   const listed = (bookmarks.samples || []).filter(s => s.holder_id === bookmarks.mounted);
   const canQueue = !other && state?.connected && state.capabilities?.plans.includes('acquire_from_spec');
 
+  useEffect(() => { if (measuring) setCustom(false); }, [measuring]);
   useEffect(() => {
     if (!draftSample) return;
     setSample(draftSample.name);

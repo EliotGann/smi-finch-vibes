@@ -76,13 +76,15 @@ def chamber_state(pressure, published):
 def beamline_status(store):
     raw = readbacks.read_many({**{name: BOOK.get(name) for name in STATUS}, **foils()})
     linkam = readbacks.read_numbers({name: BOOK.get(f"linkam_{name}") for name in LINKAM})
-    chamber, busy = store.read(3, "swaxsstatus:chamber", "swaxsstatus:re_busy")
+    chamber, busy, down = store.read(3, "swaxsstatus:chamber", "swaxsstatus:re_busy", "swaxsstatus:beam_down")
     # The RunEngine's own metadata, which every new run carries.
     proposal, project, about, cycle = login_records(store, "data_session", "project_name", "proposal", "cycle")
     about = about if isinstance(about, dict) else {}
     energy, pressure, fast = photon_energy(raw), pressure_torr(raw["pressure"]), number(raw["fast"])
     return dict(
         ring_current=number(raw["ring_current"]),
+        # The worker's suspenders wait for the ring, unless it was started for work without beam.
+        waits_for_beam=not (isinstance(down, dict) and down.get("beam_down")),
         ring_mode=raw["ring_mode"],
         beam_monitor=number(raw["beam_monitor"]),
         energy=energy,

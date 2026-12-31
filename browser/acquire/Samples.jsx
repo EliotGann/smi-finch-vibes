@@ -47,7 +47,7 @@ function HolderCard({ holder, samples, mounted, count, open, toggle, put, act, b
 }
 
 // The list of all samples on the left, the holders they go on to the right.
-export default function Samples({ bookmarks, request, enabled }) {
+export default function Samples({ bookmarks, request, enabled, measure }) {
   const { samples = [], holders = [], mounted, proposal, edit } = bookmarks;
   const [everyone, setEveryone] = useState(false), [show, setShow] = useState(ALL), [filter, setFilter] = useState('');
   const [picked, setPicked] = useState(() => new Set()), [limit, setLimit] = useState(STEP);
@@ -137,6 +137,7 @@ export default function Samples({ bookmarks, request, enabled }) {
           <button onClick={() => setPicked(new Set(chosen.length === rows.length ? [] : rows.map((s) => s.id)))} disabled={!rows.length}>
             {rows.length && chosen.length === rows.length ? 'Choose none' : `Choose all ${rows.length}`}</button>
           <b>{chosen.length} chosen</b>
+          {chosen.length > 0 && measure && <button className="primary" onClick={() => measure(chosen)}>Measure {chosen.length === 1 ? 'it' : `these ${chosen.length}`}…</button>}
           {chosen.length > 0 && enabled && <>
             <select aria-label="Put chosen samples on" value="" onChange={(e) => put(e.target.value)}>
               <option value="">Put on…</option><HolderOptions holders={ownHolders} proposal={proposal} /></select>

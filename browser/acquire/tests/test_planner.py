@@ -117,7 +117,7 @@ def films(count=2, **more):
     from acquire.planner import Measurement, measure
 
     places = [dict(id=f's{i}', holder_id='h', updated=1.0, name=f'film{i}', at=(1000 * i, 7)) for i in range(count)]
-    known = {k: more.pop(k) for k in ('aligned', 'phi_now', 'home') if k in more}
+    known = {k: more.pop(k) for k in ('aligned', 'phi_now', 'home', 'limits', 'used') if k in more}
     plan = measure(Measurement(**dict(dict(samples=places, exposure=1), **more)), 1e4, energy_now=16100, **known)
     return plan, [i['args'][0] for i in plan['items'] if i['name'] == 'acquire_from_spec']
 
@@ -275,3 +275,27 @@ def test_each_fibre_has_its_own_line_and_each_die_its_own_zero():
 def test_the_plan_shows_how_images_are_named():
     plan, _ = films(1, arc=[0, 20], incidence=[0.1, 0.2], pattern=dict(width=100, nx=3), suffix='_run2')
     assert 'The images are named like film0_run2_16100.00eV_wa00.0_ai0.100_x-50.' in plan['notes']
+
+
+def test_a_line_can_start_at_the_saved_position_and_stays_within_reach():
+    _, scans = films(1, pattern=dict(height=100, ny=3, start='down'))
+    assert scans[0]['axes'][0]['y'] == [7, -43, -93]
+    with pytest.raises(ValueError, match='film1 would be measured at X from 2000 to 2000'):
+        films(2, offset=(1000, 0), limits=dict(piezo_x=(-65000, 1500)))
+    films(2, limits=dict(piezo_x=(-65000, 1500)))
+    plan, scans = films(2, samples=[dict(id='a', holder_id='h', updated=1.0, name='die', at=(0, 0), offset=(-1000, 0))])
+    assert scans[0]['axes'][0]['x'] == [-1000] and '-1000 µm in X' in plan['steps'][0]
+
+
+def test_new_spots_avoid_those_of_earlier_scans():
+    from acquire.planner import used_places
+
+    ask = dict(series=dict(count=5), spots=(400, 0), condition='-0.5 V')
+    first, scans = films(1, **ask)
+    used = used_places([*first['items'], dict(name='count', args=[['pil2M']]), {}])
+    assert len(used['s0']) == 5 and scans[0]['md']['condition'] == '-0.5 V'
+    plan, again = films(1, used=used, **ask)
+    old, new = (s['spots']['center'][0] for s in (scans[0], again[0]))
+    assert new - old == 50 and any('at least 50 µm from the earlier ones' in n for n in plan['notes'])
+    third, last = films(1, used=used_places([*first['items'], *plan['items']]), **ask)
+    assert last[0]['spots']['center'][0] - old in (25, 75) and not any('earlier ones' in n for n in first['notes'])

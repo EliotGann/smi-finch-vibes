@@ -67,7 +67,9 @@ const EDITORS = {
   positions: ({ s, set }) => <>
     <div className="sizes"><label><Number_ {...{ s, set }} k="mapNx" label="Positions in X" min="1" step="1" /> in X over</label><label><Number_ {...{ s, set }} k="mapX" label="Width of the positions (µm)" min="0" /> µm</label></div>
     {!s.on.includes('incidence') && <div className="sizes"><label><Number_ {...{ s, set }} k="mapNy" label="Positions in Y" min="1" step="1" /> in Y over</label><label><Number_ {...{ s, set }} k="mapY" label="Height of the positions (µm)" min="0" /> µm</label></div>}
-    <small>{step(s)}Centred on the saved position of each sample.</small></>,
+    <label>The saved position is <select aria-label="The saved position is" value={s.mapStart} onChange={(e) => set({ mapStart: e.target.value })}>
+      <option value="middle">the middle</option><option value="up">the first point, then to larger values</option><option value="down">the first point, then to smaller values</option></select></label>
+    <small>{step(s)}Columns named length and points in the spreadsheet set the line of each sample.</small></>,
   time: ({ s, set }) => <>
     <div className="sizes"><label><Number_ {...{ s, set }} k="times" label="Images over time" min="2" step="1" /> images,</label><label>one every <Number_ {...{ s, set }} k="every" label="Seconds between images" min="0" /> s</label></div>
     <small>{+s.times > 1 && +s.every > 0 ? `About ${Math.round(s.times * s.every / 6) / 10} min. ` : ''}Every image has its time. You can stop at any moment and keep what was taken.</small></>,
