@@ -29,6 +29,7 @@ export async function putOnStage(bookmarks, holder) {
   const left = bookmarks.queued ? `\n\n${bookmarks.queued} ${bookmarks.queued === 1 ? 'sample' : 'samples'} of the present one still wait in the queue. The queue stops at the first of them, because it is no longer on the stage. Remove them first, or let them finish.` : '';
   if (!window.confirm(`Is ${holder.name} on the stage now? Finch records it as the bar or holder being measured. Nothing moves.${left}`)) return;
   await bookmarks.edit({ op: 'mount', holder_id: holder.id, previous: bookmarks.mounted });
+  window.dispatchEvent(new Event('smi:ask-homed')); // loaded by hand: were the SmarActs homed?
 }
 
 export default function Bookmarks({ request, state, bookmarks, placing, manage, experiment, camera, notify }) {

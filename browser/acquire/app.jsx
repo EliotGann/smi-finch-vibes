@@ -3,6 +3,8 @@ import { usePassing } from './usePassing';
 import { createPortal } from 'react-dom';
 import Alignment from './Alignment';
 import BeamSetup from './BeamSetup';
+import Exchanger from './Exchanger';
+import { HomingAsk, HomingReminder } from './Homing';
 import { CheckPositions } from './BarTools';
 import Go from './Go';
 import Next from './Next';
@@ -455,7 +457,7 @@ export function Camera({ state, bookmarks, staff, placing, wish, setup }) {
       {topLarge && !setup && <ImageTool tool={tool === 'scan' ? 'move' : tool} setTool={t => { cancelPreview(); setTool(t); }} />}
       {topLarge && tool === 'add' && state?.bookmarks_enabled && <PlacingBar placing={placing} holder={bookmarks.holders?.find(h => h.id === bookmarks.mounted)?.name} direct={tool === 'add'} />}
       {topLarge && tool !== 'add' && topScope?.calibrated?.[previewStack] && <MoveBar point={point} vertical="Z" ready={Boolean(review && canMove)} move={() => moveXY(review)} cancel={cancelPreview}
-        problem={point?.move_note} hint="Click a spot in the picture to bring it into the beam." />}
+        problem={point?.move_note} hint={state?.exchanging ? `Moves wait: ${state.idle_blocker}` : 'Click a spot in the picture to bring it into the beam.'} />}
       {topLarge && (topUrl ? <TopView url={topUrl} marks={topScope?.overlays} point={point}
           click={topClick} hint={previewText} ready={Boolean(review && canMove)}>
           {size => <SampleMarks samples={onStage} at={topAt} now={now} axis="y" size={size} target={placing.target?.id} mounted={bookmarks.mounted}
@@ -672,6 +674,8 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
           <h2>{{ Camera: 'Cameras and sample position', Samples: 'Samples and holders', Environment: 'Chamber and heating', QueueServer: 'Queue', 'Control help': 'Help' }[page] || page}{HELP_FOR[page] && <HelpLink {...HELP_FOR[page]} />}</h2>
           {state?.bookmarks_enabled && ['Camera', 'Alignment', 'Environment', 'Experiment', 'QueueServer'].includes(page) && <Next {...{ page, state, bookmarks, usePoll, navigate, measure }} camera={camera} />}
         </div>
+        <HomingAsk />
+        {['Camera', 'Samples'].includes(page) && <HomingReminder bookmarks={bookmarks} />}
         <Go item={state?.running_item} request={request} />
         {receipt && <p role="status">{receipt}</p>}
         {page === 'Camera' && state?.command?.plan === 'load_sample' && state.command.outcome !== 'completed' && !['sending', 'accepted'].includes(state.command.state) && <p role="status">
@@ -695,6 +699,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
           <div hidden={page !== 'Alignment'}>
             <Guard name={page}><Alignment state={state} bookmarks={bookmarks} staff={staff} active={page === 'Alignment'} request={request} usePoll={usePoll} /></Guard>
           </div>
+          {page === 'Sample exchanger' && <Guard name={page}><Exchanger state={state} staff={staff} bookmarks={bookmarks} /></Guard>}
           {page === 'Beam setup' && staff && <Guard name={page}><BeamSetup state={state} staff={staff} /></Guard>}
           {page === 'Environment' && <Guard name={page}><Environment state={state} staff={staff} request={request} /></Guard>}
           {page === 'Camera' && <Guard name={page}><>

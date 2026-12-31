@@ -13,6 +13,7 @@ import {
   Camera,
   Crosshair,
   Target,
+  ArrowRightLeft,
   Thermometer,
   FlaskConical,
   LayoutList,
@@ -49,7 +50,7 @@ const pages = [
   ['Reduce', Settings2, ['Process', 'Collection', 'Export', 'Published reductions']],
   ['Help', CircleHelp],
 ];
-const controls = BEAMLINE_BUILD ? [['Camera', Camera], ['Alignment', Crosshair], ['Beam setup', Target], ['Samples', FlaskConical], ['Environment', Thermometer], ['Experiment', Aperture], ['QueueServer', ListVideo], ['Control help', CircleHelp]] : [];
+const controls = BEAMLINE_BUILD ? [['Camera', Camera], ['Alignment', Crosshair], ['Beam setup', Target], ['Samples', FlaskConical], ['Sample exchanger', ArrowRightLeft], ['Environment', Thermometer], ['Experiment', Aperture], ['QueueServer', ListVideo], ['Control help', CircleHelp]] : [];
 
 function Catalog({ known, search, setSearch, uids, select, locked, rev, session, only, setOnly }) {
   const user = session.result?.user;
@@ -637,7 +638,7 @@ function restoreSelection() {
 }
 
 function Workspace({ lock }) {
-  const [bookmarkSlot, setBookmarkSlot] = useState(null);
+  const [bookmarkSlot, setBookmarkSlot] = useState(null), [exchanger, setExchanger] = useState(false);
   const [staff, toggleStaff] = useStaff(BEAMLINE_BUILD && role !== 'analysis' ? () => controlRequest('direct-beam', undefined, 'POST', { action: 'leave' }) : undefined);
   const [page, setPage] = useState(() => !BEAMLINE_BUILD || role === 'analysis' ? (pages.some(([name, , views]) => (views || [name]).includes(sessionStorage.getItem('smi.page'))) ? sessionStorage.getItem('smi.page') : 'Explore')
     : window.location.hash === '#experiment' ? 'Experiment' : role === 'control' ? (controls.some(([name]) => name === sessionStorage.getItem('smi.control') && (name !== 'Beam setup' || Number(sessionStorage.getItem('smi.staffUntil')) > Date.now())) ? sessionStorage.getItem('smi.control') : 'Camera') : 'Explore'),
@@ -914,7 +915,7 @@ function Workspace({ lock }) {
           </>
         }
       />
-      {BEAMLINE_BUILD && control && <StatusBar navigate={changePage} staff={staff} />}
+      {BEAMLINE_BUILD && control && <StatusBar navigate={changePage} staff={staff} onExchanger={setExchanger} />}
       <CatalogActivity />
       {job && job.label !== 'Sign in' && (
         <div className="job-status" role="status">
@@ -991,7 +992,7 @@ function Workspace({ lock }) {
             />
         </SidePanel>}
         <nav className="page-rail" aria-label={control ? 'Control tools' : 'Analysis tools'}>
-          {(control ? controls.filter(([name]) => staff || name !== 'Beam setup') : pages).map(([name, Icon, views]) => (
+          {(control ? controls.filter(([name]) => (staff || name !== 'Beam setup') && (name !== 'Sample exchanger' || staff || exchanger)) : pages).map(([name, Icon, views]) => (
             <button
               key={name}
               aria-current={(control ? page : sectionName) === name ? 'page' : undefined}
