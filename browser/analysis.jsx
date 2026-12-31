@@ -11,6 +11,7 @@ import Visible from './Visible';
 import FrameIq from './FrameIq';
 import GeometryOptions from './parameters';
 import TechniqueProcess from './TechniqueProcess';
+import Waterfall from './Waterfall';
 import ProcessedMap, { FrameStrip, useFrameData } from './ProcessedMap';
 import { GestureCanvas, LineMeasurements, PixelSummary, RoiMeasurements } from './ImageMeasurements';
 
@@ -1441,7 +1442,7 @@ function StandardProcess({
         <fieldset className="actions">
           <legend>What the joined curve and maps hold</legend>
           <p>
-            This scan changes {scanAxes.axes.map((a) => a.label.toLowerCase()).join(', ')}. The joined curve and maps hold one value of
+            This scan varies: {scanAxes.axes.map((a) => a.label.toLowerCase()).join(', ')}. The joined curve and maps hold one value of
             {scanAxes.axes.length > 1 ? ' each' : ' it'}; WAXS arc angles are always joined, and every image keeps its own curve. Choose,
             then process. A batch uses the same choice for each scan.
           </p>
@@ -1513,6 +1514,7 @@ function StandardProcess({
       {data.error && frame !== '' && <button onClick={() => setFrame('')}>Return to merged</button>}
       {data.result && (
         <>
+          <Waterfall uid={uid} rev={rev} />
           <ResultPlots
             source={{ uid, frame: data.displayed.frame, rev }}
             data={data.result}

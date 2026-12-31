@@ -226,6 +226,7 @@ def scalar_frame(run, stream, uid, browse=None):
     df = merge_roi_scalars(derive_virtual_columns(df), ScanCache(uid).read_rois(stream))
     if "frame" not in df:
         df.insert(0, "frame", np.arange(len(df)))
+        df.attrs["frame_is_index"] = True  # not recorded by the scan: nothing it varied
     images = (
         {k: node_shape(node) for k, node in browse.arrays.items()}
         if info is None
@@ -360,17 +361,27 @@ def varied(table):
         return []
     n = len(table)
     columns = {k: table[k].to_numpy() for k in table.columns if pd.api.types.is_numeric_dtype(table[k])}
-    if "frame" in columns and np.array_equal(columns["frame"], np.arange(n)):
-        del columns["frame"]  # the number of the image, nothing the scan varied
+    if "frame" in columns and table.attrs.get("frame_is_index"):
+        del columns["frame"]
     return SCAN_AXES.varied_axes(columns, n)
 
 
 def scan_axes(table):
-    """The choices to offer for a scan (axis, label, unit, values) and each image in words."""
+    """The choices to offer for a scan (axis, label, unit, values, the first one, how many there are) and each image in
+    words. A series of hundreds of images lists only its first value: the others are reached with the slider."""
     axes = varied(table)
-    return dict(axes=[dict(name=a["name"], label=a["label"], unit=a["unit"], values=a["values"], first=a["values"][a["index"][0]])
+    many = SCAN_AXES.MAX_CHOICES if SCAN_AXES else 0
+    return dict(axes=[dict(name=a["name"], label=a["label"], unit=a["unit"], first=a["values"][a["index"][0]], count=len(a["values"]),
+                           values=a["values"] if len(a["values"]) <= many else a["values"][a["index"][0]:][:1])
                       for a in axes if a["choice"]],
-                labels=SCAN_AXES.labels(axes, len(table)) if axes else [""] * len(table))
+                labels=SCAN_AXES.labels(axes, len(table)) if axes else [""] * len(table),
+                series=series_axis(axes))
+
+
+def series_axis(axes):
+    """The axis a series of images is drawn against, by default: the elapsed time, else the number of the image."""
+    named = {a["name"]: a for a in axes}
+    return next((n for n in ("elapsed", "frame") if n in named), None)
 
 
 def with_varied(result, table):

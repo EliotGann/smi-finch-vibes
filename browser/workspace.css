@@ -1339,3 +1339,7 @@ html { scrollbar-gutter: stable; }
 .problems li > div:first-child { flex: 1 1 20rem; }
 .problems .actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 .problems small { display: inline; }
+
+details.waterfall {
+  margin-block: 0.5rem;
+}

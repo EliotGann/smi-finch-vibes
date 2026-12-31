@@ -327,7 +327,7 @@ class Workstation:
             )
         if action in (
             'published-revisions', 'published-products', 'published-profile', 'products', 'frame-curves', 'frame-iq',
-            'analysis-axes', 'scan-axes', 'analyze', 'calibrate', 'metadata', 'live', 'baseline',
+            'analysis-axes', 'scan-axes', 'waterfall', 'analyze', 'calibrate', 'metadata', 'live', 'baseline',
             'scalars', 'thumb', 'dynamic-mask', 'mask', 'mask-edit', 'profile', 'profile-stack',
             'profile-stack-page', 'profile-stack-download', 'roi-frame', 'roi-stack-histogram', 'frame', 'roi', 'save-rois',
         ):
@@ -726,6 +726,13 @@ class Workstation:
             if not stored:
                 raise ValueError("Process the scan first")
             return dict(self.backend.frame_iq(stored[0], int(data["index"])), unit=sci.intensity_unit(stored[1], stored[0]))
+        if action == "waterfall":
+            stored = self.restore(uid)
+            if not stored:
+                raise ValueError("Process the scan first")
+            result = stored[0]
+            return dict(self.backend.waterfall(result, self.backend.axes(result, self.cat()[uid], uid), data.get("axis") or None),
+                        intensity=sci.intensity_unit(stored[1], result))
         if action in ("frame-curves", "analysis-axes", "analyze"):
             stored = self.restore(uid)
             if not stored:
