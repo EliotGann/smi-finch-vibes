@@ -205,9 +205,9 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
                 .filter((k) => k !== yKey && columns[k])
                 .map((k) => ({ ...trace, name: words[k], y: ordered(k) }))
             : []),
-          ...Object.entries(other.result || {}).map(([name, curve]) => ({
+          ...Object.entries(other.result || {}).map(([key, curve]) => ({
             ...curve,
-            name,
+            name: `${scanLabel(key.split(' · ')[0])}${key.includes(' · ') ? ` · ${words[key.split(' · ')[1]] || key.split(' · ')[1]}` : ''}`,
             mode: 'lines+markers',
           })),
           ...Object.entries(fit || {})
@@ -454,6 +454,7 @@ export function Explore({
   updated,
   startDoc,
 }) {
+  const [more, setMore] = useLook('more', false);
   const fields = Object.keys(images),
     [choice, choose] = useState(lastField),
     [log, setLog] = useLook('log', true),
@@ -605,56 +606,15 @@ export function Explore({
   return (
     <section className="image-workbench" ref={stage}>
       <div className="actions image-toolbar">
-        <button
-          onClick={() => {
-            const operation = expanded
-              ? document.exitFullscreen()
-              : stage.current.requestFullscreen();
-            operation.catch((e) => notify(e.message));
-          }}
-        >
-          {expanded ? 'Exit full screen' : 'Full screen'}
-        </button>
-        {!grid &&
-          (reported.rgb ? ['Linked scalars'] : live ? ['Linked scalars', 'Intensity histogram'] : ['Linked scalars', 'ROIs', 'Line profiles', 'Intensity histogram']).map((k) => (
-            <button
-              key={k}
-              aria-expanded={overlay === k}
-              onClick={() => setOverlay(overlay === k ? '' : k)}
-            >
-              {k}
-            </button>
-          ))}
         <label>Detector <select aria-label="Detector" value={field || ''} onChange={(e) => {
           choose(e.target.value);
           lastField = e.target.value;
           setFrame(0);
         }}>{fields.map((f) => <option key={f} value={f}>{fieldName(f)}</option>)}</select></label>
-        <Select
-          label="Scale"
-          options={['Viridis', 'Gray', 'Hot', 'Turbo']}
-          value={scale}
-          set={setScale}
-        />
         <label>
           <input type="checkbox" checked={log} onChange={(e) => setLog(e.target.checked)} />
           Log
         </label>
-        <Contrast
-          bounds={bounds}
-          window={windowCounts}
-          log={log}
-          scale={scale}
-          set={(limits) => {
-            setContrast(limits);
-            setLocked(true);
-          }}
-          auto={!locked}
-          setAuto={(on) => {
-            setContrast(on || !windowCounts ? ['', ''] : windowCounts);
-            setLocked(!on);
-          }}
-        />
         {!grid && !live && stream === 'primary' && (
           <label>
             <input
@@ -665,19 +625,6 @@ export function Explore({
             Grey out mask{dynamic && !maskReady && <small className="working"> reading…</small>}
           </label>
         )}
-        {!grid && (
-          <label>
-            <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} />
-            Live refresh
-          </label>
-        )}
-        {live && (
-          <label>
-            <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
-            Follow latest frame
-          </label>
-        )}
-      </div>
       {!grid && (
         <label>
           Frame{' '}
@@ -711,6 +658,65 @@ export function Explore({
       {!grid && Number.isFinite(columns?.energy_energy?.[frame]) && (
         <b title="Photon energy of this image">{columns.energy_energy[frame].toFixed(1)} eV</b>
       )}
+        {live && (
+          <label>
+            <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
+            Follow latest frame
+          </label>
+        )}
+      </div>
+      <details className="more-tools" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
+        <summary>Colours, range and tools</summary>
+        <div className="actions image-toolbar">
+        <Contrast
+          bounds={bounds}
+          window={windowCounts}
+          log={log}
+          scale={scale}
+          set={(limits) => {
+            setContrast(limits);
+            setLocked(true);
+          }}
+          auto={!locked}
+          setAuto={(on) => {
+            setContrast(on || !windowCounts ? ['', ''] : windowCounts);
+            setLocked(!on);
+          }}
+        />
+        <Select
+          label="Scale"
+          options={['Viridis', 'Gray', 'Hot', 'Turbo']}
+          value={scale}
+          set={setScale}
+        />
+        {!grid &&
+          (reported.rgb ? ['Linked scalars'] : live ? ['Linked scalars', 'Intensity histogram'] : ['Linked scalars', 'ROIs', 'Line profiles', 'Intensity histogram']).map((k) => (
+            <button
+              key={k}
+              aria-expanded={overlay === k}
+              onClick={() => setOverlay(overlay === k ? '' : k)}
+            >
+              {k}
+            </button>
+          ))}
+        {!grid && (
+          <label>
+            <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} />
+            Live refresh
+          </label>
+        )}
+        <button
+          onClick={() => {
+            const operation = expanded
+              ? document.exitFullscreen()
+              : stage.current.requestFullscreen();
+            operation.catch((e) => notify(e.message));
+          }}
+        >
+          {expanded ? 'Exit full screen' : 'Full screen'}
+        </button>
+        </div>
+      </details>
       {!grid && !live && !reported.rgb && (
         <div className="actions">
           <Select
@@ -1941,6 +1947,9 @@ function PublishedResult({ uid, group, revision }) {
   </>;
 }
 
+const FORMATS = { h5: 'HDF5 (everything)', raw: 'Raw images', csv_scalars: 'Table of readings (CSV)', csv_baseline: 'Positions before and after (CSV)', csv_iq: 'I(q) (CSV)', metadata_txt: 'Metadata (text)',
+  png_iq: 'I(q) plot (PNG)', png_2d: '2D pictures (PNG)', png_peaks: 'Peak plots (PNG)', png_linecuts: 'Line cuts (PNG)' };
+
 export function Export({ uids, stream, collection = false, labels, notify, reduce, start }) {
   const options = collection
     ? ['h5', 'csv_iq', 'png_iq']
@@ -2098,7 +2107,7 @@ export function Export({ uids, stream, collection = false, labels, notify, reduc
               setFormats(formats.includes(k) ? formats.filter((v) => v !== k) : [...formats, k])
             }
           />
-          {k}
+          {FORMATS[k] || k}
         </label>
       ))}
       {!reduce && (

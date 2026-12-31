@@ -4,7 +4,9 @@ import { known, measured, scanLabel } from './scans';
 import { seconds, words } from './estimate';
 
 const PARTS = { I: 'SAXS and WAXS joined', saxs_I: 'SAXS only', waxs_I: 'WAXS only' };
-const COLORS = ['#1f77b4', '#d62728', '#2ca02c', '#ff7f0e', '#9467bd', '#17becf', '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22'];
+// Told apart also by people who see no red or green (Okabe and Ito), and by their dashes in black and white.
+const COLORS = ['#0072b2', '#d55e00', '#009e73', '#cc79a7', '#000000', '#e69f00', '#56b4e9'];
+const DASHES = ['solid', 'dash', 'dot', 'dashdot', 'longdash'];
 
 const estimate = (uids) => words(seconds(uids.map((u) => known.get(u))));
 const kept = () => { try { return JSON.parse(sessionStorage.getItem('smi.iq')) || {}; } catch { return {}; } };
@@ -73,7 +75,8 @@ export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
     setSaved('Saved iq.csv in the downloads of this browser.');
   }
   return <section className="iq-compare" aria-label="Compare I(q)">
-    <p>Select scans in the list: tick the boxes to have several. Their I(q) appear in one plot.</p>
+    {!uids.length && <p>Select scans in the list: tick the boxes to have several. Their I(q) appear in one plot.</p>}
+    {uids.length > 0 && !found.result && !found.error && <p role="status" className="working">Reading the curves of {uids.length === 1 ? 'this scan' : `${uids.length} scans`}…</p>}
     <ErrorText value={found.error || series.error || chosen.error} />
     {found.result && missing.length > 0 && <div className="actions">
       <button className="primary" disabled={busy} onClick={() => process(missing)}>Calculate I(q) of {missing.length === 1 ? 'this scan' : `${missing.length} scans`}</button>
@@ -105,7 +108,7 @@ export default function IqCompare({ uids, rev, start, job, recipe, notify }) {
     {several && curves.length > 0 && <small>The nearest measured energy is shown in each name. {ready.length > 1 && 'One colour for each scan, paler with energy.'}</small>}
     {curves.length > 0 && <>
       <Plot traces={curves.map((c, i) => ({ x: c.x, y: c.y, name: c.label, type: 'scatter', mode: 'lines',
-        opacity: c.fade || 1, line: { color: c.color || (each ? `hsl(${240 - (240 * i) / Math.max(1, curves.length - 1)}, 75%, 42%)` : COLORS[i % COLORS.length]), width: 1.6 } }))}
+        opacity: c.fade || 1, line: { color: c.color || (each ? `hsl(${240 - (240 * i) / Math.max(1, curves.length - 1)}, 75%, 42%)` : COLORS[i % COLORS.length]), width: 1.8, ...(each || c.fade ? {} : { dash: DASHES[i % DASHES.length] }) } }))}
         layout={{ height: 560, showlegend: true, legend: { orientation: 'h', y: -0.16 }, xaxis: { type: log ? 'log' : 'linear', title: { text: 'q (nm⁻¹)' } },
           yaxis: { type: log ? 'log' : 'linear', title: { text: `Intensity (${series.result?.unit || (ready[0] && found.result[ready[0]].unit) || 'arbitrary units'}${offset ? ', shifted' : ''}${empty ? `, minus ${factor} × #${known.get(background)?.scan_id ?? 'background'}` : ''})` } } }} />
       <div className="actions">
