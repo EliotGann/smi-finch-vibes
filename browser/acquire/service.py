@@ -284,6 +284,18 @@ class Acquisition:
                 if moving and not kept.get("now"):  # started by the queue or from elsewhere: note who goes and who comes
                     kept["now"] = dict(back=catalogue.get("mounted") if reading["slot"] else None, to=(running or {}).get("holder_id"), at=time.time())
                     await asyncio.to_thread(notes.set_now, kept["now"])
+                if moving:  # the bar it brings, and the last step seen: a controller may clear both at a fault
+                    step = exchanger.step_key(reading["step"])
+                    change = {k: v for k, v in (("to", (running or {}).get("holder_id")), ("step", step)) if v and kept["now"].get(k) != v}
+                    if change:
+                        await asyncio.to_thread(notes.edit, lambda n: n["now"].update(change) if n.get("now") else None)
+                        kept = await asyncio.to_thread(notes.read)
+                history = self.backend.state.get("history") or []
+                failed = next((i for i in history[:1] if i.get("name") == "exchange_holder" and i.get("outcome") not in (None, "completed", "skipped") and i.get("holder_id")), None)
+                if failed and (kept.get("failed_seen") != failed["uid"]):  # an exchange of the queue failed: it is gone from the queue, so it is kept here
+                    cut = dict(to=failed["holder_id"], back=None, at=time.time(), reason=failed.get("message") or failed.get("outcome"))
+                    await asyncio.to_thread(notes.edit, lambda n: n.update(failed_seen=failed["uid"], interrupted=cut) if not (n.get("interrupted") and (n.get("interrupted") or {}).get("to") == cut["to"]) else n.update(failed_seen=failed["uid"]))
+                    kept = await asyncio.to_thread(notes.read)
                 edit, told, truth = exchanger.reconcile(reading, catalogue, kept)  # what the exchanger measured beats what somebody clicked
                 if edit:
                     await asyncio.to_thread(self.samples().edit, edit, None)
@@ -295,7 +307,9 @@ class Acquisition:
                     cut = dict(to=kept["now"]["to"], back=kept["now"].get("back"), at=time.time(), reason=(reading["result"] or {}).get("reason") or reading["state"])
                     await asyncio.to_thread(notes.edit, lambda n: n.update(interrupted=cut))
                     kept = await asyncio.to_thread(notes.read)
+                owner = {s["id"]: s["holder_id"] for s in catalogue.get("samples", [])}
                 waiting = [i for i in self.backend.state.get("queue", []) if i.get("data")]
+                digest = dict(count=len(self.backend.state.get("queue", [])), scans=len(waiting), segments=exchanger.segments(self.backend.state.get("queue", []), owner))
                 if not moving and kept.get("now") and reading["state"] == "idle":
                     await self.exchange_done(reading, catalogue, kept)
                     kept = await asyncio.to_thread(notes.read)
@@ -305,7 +319,7 @@ class Acquisition:
                     if here and here["id"] == kept["interrupted"]["to"]:  # it is there after all
                         await asyncio.to_thread(notes.edit, lambda n: n.pop("interrupted", None))
                         kept = await asyncio.to_thread(notes.read)
-                self.exchange_seen = exchanger.view(reading, catalogue, kept, running, self.tracker, status=status, queue=dict(count=len(self.backend.state.get("queue", [])), scans=len(waiting)))
+                self.exchange_seen = exchanger.view(reading, catalogue, kept, running, self.tracker, status=status, queue=digest)
             except Exception as exc:
                 self.exchange_seen = exchanger.broken(reading, f"The notes about the sample exchanger cannot be read: {exc}")
         self.exchange_time = time.monotonic()
@@ -324,9 +338,13 @@ class Acquisition:
             view = await self.exchange_view(status)
         except Exception:
             return None
-        keep = ("configured", "exchange", "safe", "stage_confirmed", "on_stage", "resume")
+        keep = ("configured", "exchange", "safe", "stage_confirmed", "on_stage", "resume", "check", "stage_unknown", "bars", "gripper", "look")
         homing = (getattr(self.bookmarks, "catalogue", None) or {}).get("homing")
-        return dict({k: view.get(k) for k in keep}, homing=homing) if view.get("configured") else dict(configured=False, homing=homing)
+        out = dict({k: view.get(k) for k in keep}, homing=homing) if view.get("configured") else dict(configured=False, homing=homing)
+        if out.get("resume") and not out["resume"].get("why"):  # the button says why it cannot be used yet, before it is pressed
+            why = exchanger.preflight(view, status or {}, self.backend.state.get("idle") is not False, None)
+            out["resume"] = dict(out["resume"], why=why)
+        return out
 
     async def exchange_blocker(self):
         """Why nobody else may move the stages or the WAXS arc now. Nothing of the sample exchanger is read when none is set up."""
@@ -655,7 +673,7 @@ class Acquisition:
         if self.store and (check := (await self.beamline_state(max_age=5)).get("beamstop_check")):
             asks.append(check["text"].rstrip("."))
         exchange = await self.exchange_view()
-        if exchange.get("configured") and not exchange["safe"]["ok"] and not exchange.get("exchange"):
+        if exchange.get("configured") and exchange["safe"].get("level") == "bad" and not exchange.get("exchange"):
             asks.append(exchange["safe"]["text"].rstrip("."))
         if ((getattr(self.bookmarks, "catalogue", None) or {}).get("homing") or {}).get("pending"):
             asks.append("The stage motors (SmarActs) were not homed after a bar was loaded by hand. Saved positions and alignments may be off")
