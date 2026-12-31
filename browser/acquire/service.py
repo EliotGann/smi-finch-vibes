@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from redis.exceptions import RedisError
 from tornado.httpclient import HTTPClientError
 
-from . import alignment, overlays, planner
+from . import alignment, beam_setup, overlays, planner
 from .beamline_status import StatusStore, beamline_status, direct_beam, login_records
 from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, check_setpoint, idle_blocker, pose_key
 from .lights import Lights
@@ -64,6 +64,7 @@ class Acquisition:
         self.top_time = -math.inf
         self.top_lock = asyncio.Lock()
         self.cleanup.callback(self.close_top)
+        self.place_book, self.pictures = None, beam_setup.Pictures()
         self.store = self.controls = self.settings = self.access = None
         self.login = Login()
         self.cleanup.callback(self.login.close)
@@ -217,6 +218,12 @@ class Acquisition:
             self.bookmarks = SampleBook(redis_client(2))
             self.cleanup.callback(self.bookmarks.close)
         return self.bookmarks
+
+    def places(self):
+        if self.place_book is None:
+            self.place_book = beam_setup.Places(redis_client(2))
+            self.cleanup.callback(self.place_book.close)
+        return self.place_book
 
     def name_samples(self):
         """Going to a sample carries only its ID. The names are here once the sample list was read."""
@@ -376,6 +383,8 @@ class Acquisition:
             return [(p[0], *p[3:]) for p in self.trend]
         if resource in ("alignment-setup", "alignment-result"):
             return await alignment.read(self, resource)
+        if resource in ("setup-state", "setup-image"):
+            return await beam_setup.read(self, resource, params)
         if resource == "login-choices":
             return await self.login.choices()
         if resource == "login-proposal":
@@ -814,6 +823,11 @@ class Acquisition:
             return await alignment.scan(self, body)
         if resource == "alignment-move":
             return await alignment.move(self, body)
+        if resource == "setup":
+            try:
+                return await beam_setup.act(self, body)
+            finally:
+                self.beamline_time = -math.inf
         if resource == "queue-repeat":
             return await self.repeat(body)
         if resource == "go-back":

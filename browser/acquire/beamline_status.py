@@ -4,7 +4,7 @@ import json
 from time import time
 
 from . import readbacks
-from .addresses import BOOK, LAKESHORE, LINKAM, STATUS
+from .addresses import BOOK, LAKESHORE, LINKAM, SETUP, STATUS
 from .readbacks import attenuation, foils, number, photon_energy
 from .shared_redis import redis_client
 
@@ -33,9 +33,12 @@ class StatusStore:
             return [None] * len(keys)  # shown as unknown
 
     def ask(self, db, *keys):
+        return [json.loads(v) if v is not None else None for v in self.raw(db, *keys)]
+
+    def raw(self, db, *keys):
         if db not in self.clients:
             self.clients[db] = self.connect(db)
-        return [json.loads(v) if v is not None else None for v in self.clients[db].mget(keys)]
+        return self.clients[db].mget(keys)
 
     def chamber(self):
         return self.read(3, "swaxsstatus:chamber")[0]
@@ -77,6 +80,7 @@ def beamline_status(store):
     raw = readbacks.read_many({**{name: BOOK.get(name) for name in STATUS}, **foils()})
     linkam = readbacks.read_numbers({name: BOOK.get(f"linkam_{name}") for name in LINKAM})
     lakeshore = readbacks.read_numbers({name: BOOK.get(f"lakeshore_{name}") for name in LAKESHORE})
+    setup = readbacks.read_numbers({name: BOOK.get(name) for name in SETUP})
     chamber, busy, down = store.read(3, "swaxsstatus:chamber", "swaxsstatus:re_busy", "swaxsstatus:beam_down")
     # The RunEngine's own metadata, which every new run carries.
     proposal, project, about, cycle = login_records(store, "data_session", "project_name", "proposal", "cycle")
@@ -104,6 +108,11 @@ def beamline_status(store):
             **{k: (chamber or {}).get(k) for k in ("step", "error", "warning", "elapsed_s")},
         ),
         direct_beam=direct_beam(store),
+        xbpm2=setup["xbpm2_sum"],
+        xbpm3=setup["xbpm3_sum"],
+        # The signals disable the loops: 0 is on.
+        feedback=dict(pitch=None if setup["feedback_pitch"] is None else setup["feedback_pitch"] == 0,
+                      roll=None if setup["feedback_roll"] is None else setup["feedback_roll"] == 0),
         linkam=dict(linkam, heating=linkam["heating"] == 1),
         # Without a sensor it reports absolute zero.
         lakeshore=dict(temperature=t if (t := lakeshore["temperature"]) is not None and -270 < t < 1000 else None,

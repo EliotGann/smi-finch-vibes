@@ -23,7 +23,7 @@ class UserControls:
         if self.closing:
             self.closing.cancel()
 
-    async def call(self, name, *, background=True, timeout=40, **kwargs):
+    async def call(self, name, /, *, background=True, timeout=40, **kwargs):
         """Run a worker function and wait for what it returns. Never repeats the request."""
         item = dict(item_type="function", name=name, kwargs=kwargs)
         reply = await self.post("function/execute", {"item": item, "run_in_background": background})

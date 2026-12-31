@@ -12,7 +12,8 @@ STATUS = ("ring_current", "ring_mode", "front_end", "photon", "fast", "beam_moni
 LINKAM = ("temperature", "setpoint", "rate", "heating")
 OTHERS = ("foil", "huber_phi", "on_axis_route", "top_camera")
 LAKESHORE = ("temperature", "setpoint", "range")  # in C, in K, 0 is off
-OPTIONAL = tuple(f"lakeshore_{name}" for name in LAKESHORE)  # a table without them stays valid
+SETUP = ("xbpm2_sum", "xbpm3_sum", "feedback_pitch", "feedback_roll")  # the feedback ones are the disable signals: 0 is on
+OPTIONAL = (*(f"lakeshore_{name}" for name in LAKESHORE), *SETUP)  # a table without them stays valid
 NAMES = (*STATUS, *(f"linkam_{name}" for name in LINKAM), *OTHERS)
 
 

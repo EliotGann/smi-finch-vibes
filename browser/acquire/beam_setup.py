@@ -1,0 +1,191 @@
+"""The Beam setup page for staff: places kept in Redis, what the worker publishes, and the plans and functions of the setup steps."""
+
+import asyncio
+import json
+import math
+import time
+from uuid import uuid4
+import zlib
+
+import numpy as np
+
+from .commissioning import Refused, check_setpoint
+from .samples import PREFIX
+
+PUBLISHED = "swaxsstatus:setup"  # the worker writes it after every setup plan and function; Redis db 3
+PLACES = PREFIX + "setup_places"  # db 2, beside the samples, but not tied to a holder
+AXES = ("piezo_x", "piezo_y", "piezo_z", "stage_x", "stage_y", "stage_z")
+BEAMSTOP_AXES = ("rod_x", "pin_x", "pin_y", "waxs_bs_x", "waxs_bs_y")
+MOST_PLACES, LONGEST = 50, 40
+
+
+def text(body, key, longest, *, required=True):
+    value = body.get(key)
+    value = value.strip() if isinstance(value, str) else ""
+    if required and not value:
+        raise Refused(f"Enter {key}")
+    if len(value) > longest or not value.isprintable():
+        raise Refused(f"Use {key} of up to {longest} printable characters")
+    return value
+
+
+def number(body, key, low, high, what=None):
+    value = body.get(key)
+    if type(value) not in (int, float) or not math.isfinite(value) or not low <= value <= high:
+        raise Refused(f"{what or key.capitalize()} must be a number from {low:g} to {high:g}")
+    return value
+
+
+def detector(body, both=False):
+    found = body.get("det")
+    if found not in ("saxs", "waxs", *(("both",) if both else ())):
+        raise Refused("Choose SAXS or WAXS" + (", or both" if both else ""))
+    return found
+
+
+class Places:
+    """Positions of both stages under a name. One key, edited by one person at a time."""
+
+    def __init__(self, client):
+        self.client = client
+
+    def close(self):
+        self.client.close()
+
+    def read(self):
+        raw = self.client.get(PLACES)
+        return json.loads(raw) if raw else []
+
+    def edit(self, op, body, pose=None):
+        places = self.read()
+        found = next((p for p in places if p["id"] == body.get("id")), None)
+        if found is None and (op != "save" or body.get("id")):
+            raise Refused("This place is no longer in the list")
+        name = text(body, "name", LONGEST) if op == "rename" or (op == "save" and found is None) else ""
+        if name and any(p["name"].casefold() == name.casefold() and p is not found for p in places):
+            raise Refused(f"There is a place called {name} already")
+        if op == "delete":
+            places.remove(found)
+        elif op == "rename":
+            found["name"] = name
+        elif found:
+            found.update(pose=pose, saved=time.time())
+        elif len(places) >= MOST_PLACES:
+            raise Refused("There are too many places. Delete one first")
+        else:
+            places.append(dict(id=uuid4().hex[:8], name=name, pose=pose, saved=time.time()))
+        self.client.set(PLACES, json.dumps(places))
+        return places
+
+
+class Pictures:
+    """The last setup image of each detector, cut to a size a browser can draw. Blocks keep the largest count, so no peak is lost."""
+
+    def __init__(self):
+        self.kept = {}
+
+    def read(self, store, det, params):
+        key = f"{PUBLISHED}:image:{det}"
+        (info,), (raw,) = store.ask(3, key + ":info"), store.raw(3, key)
+        if not info or raw is None:
+            raise Refused(f"There is no setup picture of the {det.upper()} detector yet")
+        stamp = (info.get("uid"), info.get("at"))
+        if self.kept.get(det, (None,))[0] != stamp:
+            rows, cols = info["shape"]
+            self.kept[det] = stamp, np.frombuffer(zlib.decompress(raw), "<i4").reshape(rows, cols)
+        data = self.kept[det][1]
+        rows, cols = data.shape
+        x0, x1 = (max(0, min(cols, int(params.get(k, d)))) for k, d in (("x0", 0), ("x1", cols)))
+        y0, y1 = (max(0, min(rows, int(params.get(k, d)))) for k, d in (("y0", 0), ("y1", rows)))
+        x0, y0 = min(x0, cols - 1), min(y0, rows - 1)
+        part = data[y0:max(y1, y0 + 1), x0:max(x1, x0 + 1)]
+        block = max(1, math.ceil(max(part.shape) / max(100, min(1000, int(params.get("cells", 600))))))
+        if block > 1:
+            tall, wide = -(-part.shape[0] // block) * block, -(-part.shape[1] // block) * block
+            part = np.pad(part, ((0, tall - part.shape[0]), (0, wide - part.shape[1])), constant_values=-1)
+            part = part.reshape(tall // block, block, wide // block, block).max(axis=(1, 3))
+        row, col = np.unravel_index(int(np.argmax(data)), data.shape)
+        return dict(uid=info.get("uid"), at=info.get("at"), shape=[rows, cols], x0=x0, y0=y0, block=block, z=part.tolist(),
+                    top=int(data.max()), top_at=[int(col), int(row)])
+
+
+async def read(acq, resource, params):
+    """The resources of the page that only look."""
+    if resource == "setup-image":
+        det = detector(dict(det=params.get("det")))
+        return await asyncio.to_thread(acq.pictures.read, acq.store, det, params)
+    return await asyncio.to_thread(lambda: dict(published=acq.store.read(3, PUBLISHED)[0], places=acq.places().read()))
+
+
+async def place(acq, body):
+    op = body.get("op")
+    if op not in ("save", "go", "rename", "delete"):
+        raise Refused("Unknown place action")
+    if op == "go":
+        found = next((p for p in await asyncio.to_thread(acq.places().read) if p["id"] == body.get("id")), None)
+        if not found:
+            raise Refused("This place is no longer in the list")
+        return await acq.go_back(dict(pose=found["pose"]))
+    pose = None
+    if op == "save":
+        pose = await acq.current_pose()
+        if any(not isinstance(pose.get(a), (int, float)) for a in AXES):
+            raise Refused("A stage position cannot be read, so nothing was saved")
+        pose = {a: pose[a] for a in AXES}
+    return dict(places=await asyncio.to_thread(acq.places().edit, op, body, pose))
+
+
+async def plan(acq, name, args, value, kwargs=None):
+    ctrl = acq.backend.controls
+    if name not in (ctrl.caps or await ctrl.discover())["plans"]:
+        raise Refused(f"The worker does not offer {name} yet")
+    await acq.refuse_direct_beam()
+    return await ctrl.submit_named(name, args, kwargs=kwargs, value=value)
+
+
+async def function(acq, name, /, **kwargs):
+    if acq.controls is None:
+        raise Refused("Functions of the worker cannot be called from here")
+    return await acq.controls.call(name, **kwargs)
+
+
+async def act(acq, body):
+    """One step of the procedure. The worker checks again; these refusals only save a round trip."""
+    action = body.get("action")
+    if action == "place":
+        return await place(acq, body)
+    if action == "energy":
+        value = number(body, "energy", 2050, 24001, "Energy")
+        check_setpoint("energy", value, (await acq.beamline_state(max_age=0)).get("energy"))
+        return await plan(acq, "setup_energy", [value], value)
+    if action == "shot":
+        det, kwargs = detector(body, both=True), {}
+        if body.get("attenuation") is not None:
+            kwargs["attenuation"] = number(body, "attenuation", 1, 1e9, "Attenuation")
+        if label := text(body, "label", 80, required=False):
+            kwargs["label"] = label
+        return await plan(acq, "setup_shot", [det, number(body, "exposure", 0.001, 60, "Exposure")], det, kwargs)
+    if action == "direct_beam":
+        det = detector(body)
+        return await plan(acq, "setup_direct_beam", [det, number(body, "exposure", 0.001, 60, "Exposure")], det)
+    if action == "move":
+        if body.get("axis") not in BEAMSTOP_AXES:
+            raise Refused("Choose a beamstop axis")
+        value = number(body, "value", -1000, 1000, "Position")
+        return await plan(acq, "setup_move", [body["axis"], value], value)
+    if action == "scan":
+        det = detector(body)
+        return await plan(acq, "setup_scan_beamstop", [det], det)
+    if action == "back":
+        return await plan(acq, "setup_back", [], "back")
+    if action == "feedback":
+        return await plan(acq, "feedback_on" if body.get("on") is True else "feedback_off", [], "feedback")
+    if action in ("save_beamstop", "waxs_here", "undo"):
+        name = dict(save_beamstop="setup_save_beamstop", waxs_here="setup_waxs_beamstop_here", undo="setup_undo")[action]
+        return dict(result=await function(acq, name))
+    if action == "save_center":
+        det = detector(body)
+        return dict(result=await function(acq, "setup_save_center", det=det, x=number(body, "x", 0, 10000), y=number(body, "y", 0, 10000)))
+    if action == "snapshot":
+        return dict(result=await function(acq, "snapshot_save", name=text(body, "name", 80), note=text(body, "note", 200, required=False)))
+    raise Refused("Unknown setup action")
