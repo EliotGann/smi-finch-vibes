@@ -4,7 +4,7 @@ import { duration } from './QueueBar';
 import { usePoll } from './app';
 import { FIRST, STARTS, imagesOf, problemOf, startOf, upgraded, wire } from './changes';
 import MeasureChanges from './MeasureChanges';
-import { details, hasPosition, poseOf } from './sampleData';
+import { details, fatesOf, hasPosition, poseOf } from './sampleData';
 
 const stored = (key, otherwise) => { try { return JSON.parse(localStorage.getItem(key)) || otherwise; } catch { return otherwise; } };
 
@@ -47,6 +47,9 @@ export default function Measure({ state, bookmarks, request }) {
   const [plan, setPlan] = useState(null), [notice, setNotice] = usePassing(), [busy, setBusy] = useState(false);
   const chosen = marked.map(m => samples.find(s => s.id === m.id)).filter(Boolean);
   const onHolder = samples.filter(s => s.holder_id === mounted && hasPosition(s));
+  const listed = samples.filter(s => s.holder_id === mounted).length, unplaced = mounted ? listed - onHolder.length : 0;
+  // What the last hundred queue steps measured of these samples, to carry on where an earlier batch stopped.
+  const fates = fatesOf(state), done = chosen.filter(s => fates[s.id]?.word === 'measured');
   const timed = chosen.filter(ownExposure).length;
   const draft = {
     samples: here ? [] : chosen.map(s => ({ id: s.id, holder_id: s.holder_id, updated: s.updated, name: s.name, project: s.md?.project_name || '', metadata: details(s), exposure: ownExposure(s),
@@ -61,7 +64,7 @@ export default function Measure({ state, bookmarks, request }) {
   const bars = new Set(chosen.map(s => s.holder_id)).size, exchanger = state?.capabilities?.plans?.includes('exchange_holder');
   const key = JSON.stringify(draft), current = plan?.key === key ? plan : null;
   const problem = !state?.connected ? 'Waiting for the queue connection.'
-    : here ? (!name.trim() ? 'Enter a name for this measurement.' : on.includes('incidence') || settings.beside ? 'Incidence angles and backgrounds need samples from the list.' : problemOf(settings))
+    : here ? (!name.trim() ? 'Enter a name for this measurement.' : on.includes('incidence') || settings.beside || +settings.moveX || +settings.moveY ? 'Incidence angles, backgrounds and shifts need samples from the list.' : problemOf(settings))
       : !chosen.length ? 'Choose samples first, or measure where the stage is now.'
         : loose ? 'Some of these samples are on no bar or holder.'
           : chosen.some(s => !hasPosition(s)) ? 'Some checked samples have no position yet. Place them on the Camera page.'
@@ -92,10 +95,12 @@ export default function Measure({ state, bookmarks, request }) {
           {strays ? 'Use instead' : 'Choose'} all {onHolder.length} placed on {stage || 'the bar or holder on the stage'}</button>
         {others.map(h => { const have = h.placed.every(s => marked.some(m => m.id === s.id)); return <button type="button" key={h.id} disabled={have}
           title={exchanger ? 'The sample exchanger brings it' : 'The queue stops when the bar has to be changed'} onClick={() => setMarked([...marked, ...h.placed.filter(s => !marked.some(m => m.id === s.id))])}>Also all {h.placed.length} on {h.name}</button>; })}
+        {!here && done.length > 0 && done.length < chosen.length && <button type="button" title="To carry on where an earlier batch stopped" onClick={() => setMarked(marked.filter(m => !done.some(d => d.id === m.id)))}>Leave out the {done.length} measured already</button>}
         {strays && !loose && <small role="status">{bars > 1 ? `Samples on ${bars} bars. ` : 'These are not on the bar that is on the stage. '}{exchanger ? 'The sample exchanger changes them.' : 'The queue stops when the bar has to be changed, and waits for you.'}</small>}
         {!onHolder.length && <small>{!stage ? 'First say which bar or holder is on the stage: open Samples, then the bar or holder.' : `No sample on ${stage} has a position yet. Place them on the Camera page.`}</small>}
+        {unplaced > 0 && <small role="status" className="stray"><b>{unplaced} of {listed} samples on {stage} have no position</b> and cannot be measured yet. Place them on the Camera page, or import positions.</small>}
         {chosen.some(s => s.md?.to_confirm) && <small role="status">◐ {chosen.filter(s => s.md?.to_confirm).length} positions were worked out and not yet confirmed. Look at them on the camera first, or the scan may miss the film.</small>}
-        {chosen.length > 0 && <ol className="measure-samples">{chosen.map(s => <li key={s.id} className={s.holder_id === mounted ? '' : 'stray'}>{s.name}{s.holder_id !== mounted && ` (on ${s.holder || 'no holder'})`}
+        {chosen.length > 0 && <ol className="measure-samples">{chosen.map((s, i) => <li key={s.id} className={s.holder_id === mounted ? '' : 'stray'}><button type="button" aria-label={`${s.name} earlier`} title="Measure it earlier" disabled={!i} onClick={() => { const next = [...marked], a = next.findIndex(m => m.id === s.id), b = next.findIndex(m => m.id === chosen[i - 1].id); [next[a], next[b]] = [next[b], next[a]]; setMarked(next); }}>↑</button> {s.name}{s.holder_id !== mounted && ` (on ${s.holder || 'no holder'})`}{fates[s.id] && <small> · {fates[s.id].word}</small>}
           <button type="button" aria-label={`Leave out ${s.name}`} onClick={() => setMarked(marked.filter(m => m.id !== s.id))}>×</button></li>)}</ol>}
       </>}
       <label className="choice"><input type="radio" checked={here} onChange={() => setHere(true)} /> Only where the stage is now (nothing moves)</label>
@@ -114,10 +119,12 @@ export default function Measure({ state, bookmarks, request }) {
       {!here && timed > 0 && <small>{timed === chosen.length ? 'All samples have' : `${timed} of ${chosen.length} samples have`} their own exposure time from the spreadsheet, and that is used.</small>}
       <MeasureChanges s={settings} set={set} {...{ caps, heater, here, fresh }} />
       {counts?.length > 1 && <small role="status">{counts.join(' × ')} = <b>{counts.reduce((a, b) => a * b)} images</b> of each sample</small>}
-      <details className="more"><summary>Background, names{(settings.beside || settings.suffix) && ' (in use)'}</summary>
+      <details className="more"><summary>Background, fresh places, names{(settings.beside || settings.suffix || +settings.moveX || +settings.moveY) ? ' (in use)' : ''}</summary>
         <label className="choice" title="The same measurement again on an empty place next to each sample. Its name ends in _bkg"><input type="checkbox" checked={settings.beside} disabled={here} onChange={e => set({ beside: e.target.checked })} /> Also a background beside each sample</label>
         {settings.beside && <div className="sizes"><label><input type="number" step="any" aria-label="Background beside in X (µm)" value={settings.besideX} onChange={e => set({ besideX: e.target.value })} /> µm in X</label>
           <label>and <input type="number" step="any" aria-label="Background beside in Y (µm)" value={settings.besideY} onChange={e => set({ besideY: e.target.value })} /> µm in Y</label></div>}
+        {!here && <div className="sizes"><label title="For a fresh place on samples you measured before, or when all positions are off by the same">Measure beside the saved positions by <input type="number" step="any" aria-label="Beside in X (µm)" value={settings.moveX} onChange={e => set({ moveX: e.target.value })} /> µm in X</label>
+          <label>and <input type="number" step="any" aria-label="Beside in Y (µm)" value={settings.moveY} onChange={e => set({ moveY: e.target.value })} /> µm in Y</label></div>}
         <label title="Such as _run2, to tell a repeat from the first time">Add to every name <input aria-label="Add to every name" maxLength={60} placeholder="_run2" value={settings.suffix} onChange={e => set({ suffix: e.target.value })} /></label>
       </details>
       <span className="shutter-choice" title="The shutter that lets the X-ray beam through to the sample">Photon shutter:

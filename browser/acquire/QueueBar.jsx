@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { request } from './app';
 import { HelpLink } from '../help/topic';
 import { openRun } from '../windows';
+import { usePassing } from './usePassing';
 
 export const duration = (s) => (s < 10 ? `${+s.toFixed(2)} s` : s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
 export const STRAY = 'The fast shutter is open although nothing runs. It was opened in Phoebus or the console, so the beam hits the sample all the time.\n\nStart anyway? Cancel to close it first, with the button in the red bar.';
@@ -14,7 +15,7 @@ export function itemText(item) {
 
 // What runs, what waits, and how to start and stop it, on every page of Control. Always as high, so that nothing jumps.
 export default function QueueBar({ state, status, navigate }) {
-  const [busy, setBusy] = useState(false), [notice, setNotice] = useState(''), [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false), [notice, setNotice] = usePassing(), [asking, setAsking] = useState(false);
   if (!state?.queue_enabled) return null;
   const held = status?.direct_beam; // nothing starts while staff hold the fast shutter open
   const can = (action) => !busy && !(held && ['start', 'resume'].includes(action)) && !state.errors?.queue && state.queue_actions?.includes(action);
@@ -32,10 +33,9 @@ export default function QueueBar({ state, status, navigate }) {
       setBusy(false);
     }
   }
-  const waiting = (state.queue || []).filter((i) => i.data), left = waiting.reduce((sum, i) => sum + (i.seconds || 0), 0);
-  // The list has at most 100 items, so beyond that only the number of items is known.
-  const more = !state.count ? '' : state.count > 100 ? `${state.count} steps waiting` : waiting.length
-    ? `${scans(waiting.length)} waiting${left ? `, at least ${duration(left)}` : ''}` : `${state.count} ${state.count === 1 ? 'step' : 'steps'} waiting`;
+  const waiting = (state.queue || []).filter((i) => i.data), left = state.scan_seconds ?? waiting.reduce((sum, i) => sum + (i.seconds || 0), 0), scansLeft = state.scans ?? waiting.length;
+  const more = !state.count ? '' : scansLeft
+    ? `${scans(scansLeft)} waiting${left ? `, at least ${duration(left)}` : ''}` : `${state.count} ${state.count === 1 ? 'step' : 'steps'} waiting`;
   const running = state.running_item, name = itemText(running), paused = state.re === 'paused';
   // Only what the worker's console said about this item: no number without one.
   const done = state.progress?.uid === running?.uid && state.progress?.count > 0 && state.progress.count <= running.points ? state.progress.count : null;

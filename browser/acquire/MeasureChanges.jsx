@@ -1,13 +1,13 @@
 import React from 'react';
-import { CHANGES, numbers } from './changes';
+import { CHANGES, apart, imagesOf, numbers, temperatures } from './changes';
 import { EDGES, edgeName, energyCount, regionsAt } from './edges';
 
 function Number_({ s, set, k, label, unit = '', ...rest }) {
   return <input type="number" step="any" aria-label={label} value={s[k]} onChange={(e) => set({ [k]: e.target.value })} {...rest} />;
 }
 
-function List({ s, set, k, label, unit }) {
-  const values = numbers(s[k]), good = values.length > 0 && values.every(Number.isFinite);
+function List({ s, set, k, label, unit, read = numbers }) {
+  const values = read(s[k]), good = values.length > 0 && values.every(Number.isFinite);
   return <label title="Separate them by commas, or write a range such as 30 to 90 by 10">{label} <input aria-label={label} value={s[k]} onChange={(e) => set({ [k]: e.target.value })} />
     {good && values.length > 4 && <small>{values.length}: {values[0]} … {values.at(-1)}{unit}</small>}</label>;
 }
@@ -27,9 +27,11 @@ function Regions({ value, change }) {
 
 const EDITORS = {
   temperature: ({ s, set }) => <>
-    <List {...{ s, set }} k="temps" label="Temperatures (°C)" unit=" °C" />
-    <label title="The heater goes to the temperature, waits until it is within 1 °C, then waits this long before the first image.">Wait at each temperature <Number_ {...{ s, set }} k="soak" label="Wait at each temperature (s)" min="0" /> s</label>
-    <small>All samples are measured at one temperature before the next. The heater stays at the last one.</small></>,
+    <List {...{ s, set }} k="temps" label="Temperatures (°C)" unit=" °C" read={(text) => temperatures(text, s.soak).values} />
+    <label>Once it is there within 1 °C, wait <Number_ {...{ s, set }} k="soak" label="Wait at each temperature (s)" min="0" /> s</label>
+    <label>Afterwards <select aria-label="The heater afterwards" value={s.heaterOff ? 'off' : 'stay'} onChange={(e) => set({ heaterOff: e.target.value === 'off' })}><option value="off">turn the heater off</option><option value="stay">stay at the last temperature</option></select></label>
+    {s.on.includes('positions') && <div className="sizes"><label title="So that no place is hit twice">At every temperature move on by <Number_ {...{ s, set }} k="creepX" label="Move on in X at every temperature (µm)" /> µm in X</label>{!s.on.includes('incidence') && <label>and <Number_ {...{ s, set }} k="creepY" label="Move on in Y at every temperature (µm)" /> µm in Y</label>}</div>}
+    <small>All samples are measured at one temperature before the next. Also up and down: 30, 60, 30. A longer wait at one of them, in seconds: 60 (1800). The measured temperature is recorded with every image.</small></>,
   arc: ({ s, set }) => <>
     <List {...{ s, set }} k="arc" label="WAXS angles (°)" unit="°" />
     <label className="choice" title="Fewer moves of the heavy detector arm, but each sample is visited once for every angle"><input type="checkbox" checked={s.arcLast} onChange={(e) => set({ arcLast: e.target.checked })} /> All samples at one angle, then the next angle</label></>,
@@ -64,7 +66,7 @@ const EDITORS = {
         <option value="on">measure it as saved, mark it, go on</option><option value="stop">stop the queue</option></select></label></details>}</>,
   positions: ({ s, set }) => <>
     <div className="sizes"><label><Number_ {...{ s, set }} k="mapNx" label="Positions in X" min="1" step="1" /> in X over</label><label><Number_ {...{ s, set }} k="mapX" label="Width of the positions (µm)" min="0" /> µm</label></div>
-    <div className="sizes"><label><Number_ {...{ s, set }} k="mapNy" label="Positions in Y" min="1" step="1" /> in Y over</label><label><Number_ {...{ s, set }} k="mapY" label="Height of the positions (µm)" min="0" /> µm</label></div>
+    {!s.on.includes('incidence') && <div className="sizes"><label><Number_ {...{ s, set }} k="mapNy" label="Positions in Y" min="1" step="1" /> in Y over</label><label><Number_ {...{ s, set }} k="mapY" label="Height of the positions (µm)" min="0" /> µm</label></div>}
     <small>{step(s)}Centred on the saved position of each sample.</small></>,
   time: ({ s, set }) => <>
     <div className="sizes"><label><Number_ {...{ s, set }} k="times" label="Images over time" min="2" step="1" /> images,</label><label>one every <Number_ {...{ s, set }} k="every" label="Seconds between images" min="0" /> s</label></div>
@@ -74,6 +76,17 @@ const EDITORS = {
 function step(s) {
   const one = (n, size) => (+n > 1 && +size > 0 ? +(size / (n - 1)).toFixed(2) : null), x = one(s.mapNx, s.mapX), y = one(s.mapNy, s.mapY);
   return x || y ? `One every ${[x && `${x} µm in X`, y && `${y} µm in Y`].filter(Boolean).join(' and ')}. ` : '';
+}
+
+// The area for the new spots, and how far apart that puts them; along a line the distance can be typed instead.
+function Spots({ s, set }) {
+  const count = (imagesOf(s) || []).reduce((a, b) => a * b, 1), films = s.on.includes('incidence'), high = films ? 0 : +s.spotsY;
+  const gap = apart(count, +s.spotsX, high), line = !(high > 0) && count > 1;
+  return <div className="editor"><div className="sizes"><label>within <Number_ {...{ s, set }} k="spotsX" label="Width of the spots (µm)" min="0" /> µm in X</label>
+    {!films && <label>and <Number_ {...{ s, set }} k="spotsY" label="Height of the spots (µm)" min="0" /> µm in Y</label>}</div>
+    {line ? <label>which is one every <input type="number" min="0" step="any" aria-label="Distance between the spots (µm)" value={+gap.toFixed(2)} onChange={(e) => +e.target.value > 0 && set({ spotsX: String(+(e.target.value * (count - 1)).toFixed(1)) })} /> µm for {count} images</label>
+      : count > 1 && <small>{count} images, {gap.toFixed(1)} µm apart. The beam should be smaller than that.</small>}
+    {films && <small>Only along X: for films, Y is the height of the surface.</small>}</div>;
 }
 
 // What changes during the measurement: tick, and its settings open below.
@@ -90,8 +103,7 @@ export default function MeasureChanges({ s, set, caps, heater, here, fresh }) {
       <label className="choice" title={fresh ? 'The beam damages many samples. The spots are spread evenly over an area around the sample position.' : ''}>
         <input type="checkbox" checked={s.spots} disabled={!fresh && !s.spots} onChange={(e) => set({ spots: e.target.checked })} /> A new spot for every image</label>
       {!fresh && <small>New spots need an update of the beamline software. Ask staff.</small>}
-      {s.spots && <div className="editor sizes"><label>within <Number_ {...{ s, set }} k="spotsX" label="Width of the spots (µm)" min="0" /> µm in X</label>
-        <label>and <Number_ {...{ s, set }} k="spotsY" label="Height of the spots (µm)" min="0" /> µm in Y</label></div>}
+      {s.spots && <Spots {...{ s, set }} />}
     </div>}
   </div>;
 }

@@ -5,7 +5,7 @@ import { FillBar, NextSample } from './FillBar';
 // Its height never changes, so the image stays still under the pointer.
 export default function PlacingBar({ placing, holder, direct }) {
   const click = direct ? 'Click' : 'Shift+click';
-  const { target, list, left, skipped, back, skip, stop, resume, problem } = placing;
+  const { moved, target, list, left, skipped, back, skip, stop, resume, problem } = placing;
   return <div className="placing-bar" role="group" aria-label="Place samples">
     {target ? <>
       <button onClick={back} disabled={!back}>◀ Back</button>
@@ -21,5 +21,7 @@ export default function PlacingBar({ placing, holder, direct }) {
     </>}
     {placing.fill?.notice && <span role="alert" title={placing.fill.notice}>{placing.fill.notice}</span>}
     {problem && <span role="alert" title={problem}>{problem}</span>}
+    {moved && <div className="bar-shift" role="status"><span><b>{moved.name}</b> is now {Object.entries(moved.by).map(([k, v]) => `${v > 0 ? '+' : ''}${k.startsWith('piezo') ? `${v.toFixed(0)} µm` : `${v.toFixed(3)} mm`} in ${k.slice(6).toUpperCase()}${k.startsWith('stage') ? ' (coarse)' : ''}`).join(', ')} from where it was. Was the whole bar moved?</span>
+      <button className="primary" onClick={placing.shiftOthers}>Shift the other {moved.count} by the same</button><button onClick={placing.forget}>No, only this one</button></div>}
   </div>;
 }

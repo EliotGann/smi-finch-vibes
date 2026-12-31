@@ -29,3 +29,14 @@ export function huberMoved(sample, now) {
 }
 
 export const version = (sample) => ({ sample_id: sample.id, updated: sample.updated });
+
+// The latest that the queue knows about each sample: measured, failed, without beam, running or waiting.
+export function fatesOf(state) {
+  const found = {}, WORDS = { completed: 'measured', failed: 'failed', stopped: 'stopped', aborted: 'stopped' };
+  for (const item of [...(state?.history || [])].reverse()) {
+    if (item.sample_id && item.data) found[item.sample_id] = { word: item.dark ? 'without beam' : WORDS[item.outcome] || item.outcome, at: item.finished };
+  }
+  for (const item of state?.queue || []) if (item.sample_id && item.data) found[item.sample_id] = { word: 'waiting' };
+  if (state?.running_item?.sample_id) found[state.running_item.sample_id] = { word: 'running' };
+  return found;
+}

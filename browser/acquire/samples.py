@@ -136,6 +136,13 @@ class Confirm(Spec):
     samples: list[Version] = Field(min_length=1, max_length=SAMPLES_AT_ONCE)
 
 
+class Shift(Spec):
+    """A bar that was put back sits a little differently: the same step for all these positions."""
+    op: Literal["shift"]
+    samples: list[Version] = Field(min_length=1, max_length=SAMPLES_AT_ONCE)
+    by: dict[Literal["piezo_x", "piezo_y", "piezo_z", "stage_x", "stage_y", "stage_z"], Number] = Field(min_length=1)
+
+
 class Swap(Spec):
     op: Literal["swap"]
     samples: list[Version] = Field(min_length=2, max_length=2)
@@ -160,7 +167,7 @@ class Import(Spec):
 
 EDITS = TypeAdapter(Annotated[
     AddHolder | RenameHolder | RemoveHolder | Mount | Order | Add | Place | Edit | SetXYZ | Duplicate | Active
-    | Assign | Confirm | Swap | Remove | Import, Field(discriminator="op")])
+    | Assign | Confirm | Shift | Swap | Remove | Import, Field(discriminator="op")])
 
 
 class Recall(Version):
@@ -631,6 +638,23 @@ class SampleBook:
                 sample.md.pop("to_confirm", None)
                 store.put_sample(sample)
         self.transact(["index:name", *("sample:" + v.sample_id for v in spec.samples)], edit)
+
+    def shift(self, spec, proposal):
+        homes = self.many(spec.samples)
+
+        def edit(records):
+            store = SampleStore(records)
+            for version in spec.samples:
+                sample = self.member(records, version)
+                here = sample.runnable_position().to_dict()
+                pose = {k: here.get(k) for k in Pose.model_fields if k != "piezo_chi"}
+                if any(pose.get(f"piezo_{a}") is None for a in "xyz"):
+                    raise ValueError(f"“{sample.name}” has no position to shift")
+                pose.update({k: round(pose[k] + v, 4) for k, v in spec.by.items() if pose.get(k) is not None})
+                remember(sample, store.get_holder(sample.holder_id) if sample.holder_id else None)
+                set_pose(sample, Pose(**pose, piezo_chi=sample.md.get("capture_piezo_chi")), proposed=True)
+                store.put_sample(sample)
+        self.transact(["index:name", *map(self.key_of, {h for h in homes.values() if h}), *("sample:" + v.sample_id for v in spec.samples)], edit)
 
     def swap(self, spec, proposal):
         """Two samples of one holder trade places, with what says how far the position can be trusted."""

@@ -11,6 +11,29 @@ export function numbers(text) {
   });
 }
 
+// Temperatures may each have their own wait in brackets: "25, 50 (1800), 38 to 48 by 0.2".
+export function temperatures(text, soak) {
+  const values = [], waits = [];
+  for (const part of String(text).split(/[,;]+/).filter((p) => p.trim())) {
+    const [, body, own] = part.match(/^([^(]*)(?:\(\s*([\d.]+)\s*s?\s*\))?\s*$/) || [null, 'x'];
+    const found = numbers(body);
+    values.push(...(found.length ? found : [NaN]));
+    waits.push(...found.map(() => (own === undefined ? Number(soak) : Number(own))));
+  }
+  return { values, waits };
+}
+
+// How far apart the spots are, worked out as the server does: columns and rows as even as they can be.
+export function apart(count, width, height) {
+  if (!(count > 1)) return 0;
+  let best = 0;
+  for (let nx = 1; nx <= count; nx += 1) {
+    const ny = Math.ceil(count / nx), gap = Math.min(nx > 1 ? width / (nx - 1) : Infinity, ny > 1 ? height / (ny - 1) : Infinity);
+    best = Math.max(best, gap);
+  }
+  return best;
+}
+
 // Everything that can change during a measurement, slowest first: the order in which the scan nests them.
 export const CHANGES = {
   temperature: 'Temperature', arc: 'WAXS angle', phi: 'Rotation of the sample', energy: 'X-ray energy', incidence: 'Incidence angle (films, grazing)',
@@ -23,10 +46,10 @@ export const STARTS = {
   temperature: ['Images at several temperatures', ['temperature']], phi: ['Rotation series (gratings, CD-SAXS, tomography)', ['phi']],
   time: ['Images again and again over time', ['time']] };
 
-export const FIRST = { on: [], q: 'both', exposure: '1', arc: '0, 20', arcLast: false, temps: '30, 60, 90', soak: '120', edge: 'Fe K', regions: regionsAt(EDGES['Fe K']), shift: '0', count: 80,
+export const FIRST = { on: [], q: 'both', exposure: '1', arc: '0, 20', arcLast: false, temps: '30, 60, 90', soak: '120', heaterOff: true, creepX: '0', creepY: '0', edge: 'Fe K', regions: regionsAt(EDGES['Fe K']), shift: '0', count: 80,
   back: true, order: 'alternate', repeat: false, incidence: '0.1, 0.2', align: 'once', routine: 'alignment_gisaxs', alignAngle: '0.15', goOn: true, phiFrom: '-60', phiTo: '60', phiStep: '1',
   phiRef: true, phiZero: '0', mapX: '200', mapNx: '3', mapY: '0', mapNy: '1', times: '20', every: '10', spots: false, spotsX: '200', spotsY: '200',
-  beside: false, besideX: '0', besideY: '1000', suffix: '', open: true, close: true };
+  moveX: '0', moveY: '0', beside: false, besideX: '0', besideY: '1000', suffix: '', open: true, close: true };
 
 const OLD = { arc: ['arc'], energy: ['energy'], temperature: ['temperature'] };
 // Settings kept by an earlier version had one kind instead of a list of changes.
@@ -41,13 +64,13 @@ export function wire(s) {
   const has = (k) => s.on.includes(k), spread = s.spots && !has('positions');
   return {
     arc: has('arc') && s.q !== 'saxs' ? numbers(s.arc) : [], arc_last: s.arcLast, suffix: s.suffix.trim(),
-    ...(has('temperature') ? { temperatures: numbers(s.temps), soak: Number(s.soak) } : {}),
+    ...(has('temperature') ? { temperatures: temperatures(s.temps, s.soak).values, soak: Number(s.soak), soaks: temperatures(s.temps, s.soak).waits, heater_off: s.heaterOff, creep: has('positions') ? [+s.creepX || 0, has('incidence') ? 0 : +s.creepY || 0] : [0, 0] } : {}),
     ...(has('phi') ? { rotation: { start: +s.phiFrom, stop: +s.phiTo, step: +s.phiStep, reference: s.phiRef ? +s.phiZero : null } } : {}),
     ...(has('energy') ? { energy: { boundaries: boundaries(s), steps: s.regions.rows.map((r) => +r.step) }, energy_back: s.back, energy_order: s.order, energy_repeat: s.repeat } : {}),
     ...(has('incidence') ? { incidence: numbers(s.incidence), align: s.align === 'no' ? null : { routine: s.routine, angle: +s.alignAngle, when: s.align, go_on: s.goOn } } : {}),
-    ...(has('positions') ? { pattern: { width: +s.mapX, height: +s.mapY, nx: +s.mapNx, ny: +s.mapNy } } : {}),
+    ...(has('positions') ? { pattern: { width: +s.mapX, height: has('incidence') ? 0 : +s.mapY, nx: +s.mapNx, ny: has('incidence') ? 1 : +s.mapNy } } : {}),
     ...(has('time') ? { series: { count: +s.times, every: +s.every } } : {}),
-    spots: spread && s.on.length ? [+s.spotsX, +s.spotsY] : null,
+    spots: spread && s.on.length ? [+s.spotsX, has('incidence') ? 0 : +s.spotsY] : null, offset: [+s.moveX || 0, +s.moveY || 0],
     background: s.beside ? [+s.besideX, +s.besideY] : null };
 }
 
@@ -57,7 +80,7 @@ const all = (text, test = () => true) => { const v = numbers(text); return v.len
 export function problemOf(s) {
   const has = (k) => s.on.includes(k), bounds = boundaries(s);
   if (!(+s.exposure > 0)) return 'Enter an exposure time above 0 s.';
-  if (has('temperature') && !all(s.temps)) return 'Enter the temperatures in °C, such as 30, 60, 90 or 30 to 90 by 10.';
+  if (has('temperature') && !(temperatures(s.temps, s.soak).values.length && temperatures(s.temps, s.soak).values.every(Number.isFinite))) return 'Enter the temperatures in °C, such as 30, 60, 90 or 30 to 90 by 10.';
   if (has('temperature') && !(+s.soak >= 0)) return 'Enter the waiting time in seconds, or 0.';
   if (has('arc') && s.q === 'saxs') return 'WAXS angles need the WAXS detector. Choose SAXS and WAXS, or untick WAXS angle.';
   if (has('arc') && !all(s.arc)) return 'Enter the WAXS angles in degrees, such as 0, 20.';
@@ -67,9 +90,9 @@ export function problemOf(s) {
   if (has('energy') && s.regions.rows.some((r) => !(+r.step > 0))) return 'Enter an energy step above 0 eV.';
   if (has('incidence') && !all(s.incidence)) return 'Enter the incidence angles in degrees, such as 0.1, 0.2.';
   if (has('incidence') && s.align !== 'no' && !(+s.alignAngle >= 0.02 && +s.alignAngle <= 2)) return 'Enter an angle between 0.02° and 2° for the alignment.';
-  if (has('positions') && !((+s.mapNx > 1 && +s.mapX > 0) || (+s.mapNy > 1 && +s.mapY > 0))) return 'Enter at least 2 positions and a size above 0 µm.';
+  if (has('positions') && !((+s.mapNx > 1 && +s.mapX > 0) || (!has('incidence') && +s.mapNy > 1 && +s.mapY > 0))) return 'Enter at least 2 positions and a size above 0 µm.';
   if (has('time') && !(+s.times >= 2 && Number.isInteger(+s.times))) return 'Enter how many images to take over time, at least 2.';
-  if (s.spots && s.on.length && !has('positions') && !(+s.spotsX >= 0 && +s.spotsY >= 0 && Math.max(+s.spotsX, +s.spotsY) > 0)) return 'Enter the area for the new spots.';
+  if (s.spots && s.on.length && !has('positions') && !(+s.spotsX >= 0 && +s.spotsY >= 0 && Math.max(+s.spotsX, has('incidence') ? 0 : +s.spotsY) > 0)) return 'Enter the area for the new spots.';
   if (s.beside && !(+s.besideX || +s.besideY)) return 'Enter how far beside the sample the background is.';
   if (!/^[A-Za-z0-9_.+-]*$/.test(s.suffix.trim())) return 'Use letters, digits, - _ + and . in the text added to the names.';
   return '';
@@ -79,12 +102,12 @@ export function problemOf(s) {
 export function imagesOf(s) {
   if (problemOf(s)) return null;
   const has = (k) => s.on.includes(k), n = [];
-  if (has('temperature')) n.push(numbers(s.temps).length);
+  if (has('temperature')) n.push(temperatures(s.temps, s.soak).values.length);
   if (has('arc')) n.push(numbers(s.arc).length);
   if (has('phi')) n.push(Math.floor(Math.abs(s.phiTo - s.phiFrom) / s.phiStep + 1e-6) + 1 + (s.phiRef ? 2 : 0));
   if (has('energy')) n.push(energyCount(s.regions) * (s.repeat ? 2 : 1));
   if (has('incidence')) n.push(numbers(s.incidence).length);
-  if (has('positions')) n.push((+s.mapX > 0 ? +s.mapNx : 1) * (+s.mapY > 0 ? +s.mapNy : 1));
+  if (has('positions')) n.push((+s.mapX > 0 ? +s.mapNx : 1) * (+s.mapY > 0 && !has('incidence') ? +s.mapNy : 1));
   if (has('time')) n.push(+s.times);
   return n;
 }

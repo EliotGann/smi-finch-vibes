@@ -11,7 +11,7 @@ import QuickScan, { asNumbers, FIRST as QUICK } from './QuickScan';
 import SampleMarks from './SampleMarks';
 import PlacingBar from './PlacingBar';
 import { projectTop } from './scanGeometry';
-import { hasPosition, poseOf } from './sampleData';
+import { hasPosition, poseOf, fatesOf } from './sampleData';
 import { ImageTool, useSpots } from './spots';
 import { Environment, Shutter } from './panels';
 import ZoomView from './ZoomView';
@@ -630,7 +630,7 @@ export default function Acquire({ page, navigate, SidePanel, bookmarkSlot, staff
   const [helpStatus] = usePoll(page === 'Control help' ? 'beamline-status' : null, 10000);
   const waits = new Set([...(state?.queue || []), state?.running_item].map((i) => i?.sample_id).filter(Boolean));
   const queued = (catalog.samples || []).filter((s) => s.holder_id === catalog.mounted && waits.has(s.id)).length;
-  const bookmarks = { ...catalog, selected, select, marked, setMarked, queued };
+  const bookmarks = { ...catalog, selected, select, marked, setMarked, queued, fates: fatesOf(state) };
   const fill = useFillBar({ request, samples: catalog.samples, mounted: catalog.mounted, enabled: state?.bookmarks_enabled, accept: catalog.accept, notify: setReceipt });
   const placing = { ...usePlacing(bookmarks), fill, edit: bookmarks.edit };
   return (

@@ -96,10 +96,10 @@ def test_energy_scans_in_one_direction_or_repeated_backwards():
 def test_every_energy_gets_its_own_spot():
     from acquire.planner import spread
 
-    plan, scans = energy_plan(spots=(40, 0), energy_repeat=True)
-    axis, back = scans[2]['spots'], scans[3]['spots']
+    plan, scans = energy_plan(spots=(40, 0))
+    axis = scans[1]['spots']
     assert axis['x'] == [-20, -10, 0, 10, 20] and axis['y'] == [0] * 5 and axis['center'] == [100, 7]
-    assert back['x'] == axis['x'][::-1] and scans[2]['context'] == dict(piezo_x='piezo.x', piezo_y='piezo.y')
+    assert scans[1]['context'] == dict(piezo_x='piezo.x', piezo_y='piezo.y')
     plan, scans = energy_plan(spots=(40, 40), samples=[], here='x')
     assert scans[0]['spots']['center'] == [3, 4]
     assert plan['items'][-1]['args'] == [dict(piezo_x=3, piezo_y=4)]
@@ -217,3 +217,45 @@ def test_a_turned_plate_from_three_corners():
     row = next(r for r in plan['rows'] if r['name'] == 'C04')
     assert (row['pose']['piezo_x'], row['pose']['piezo_y']) == (13540, 9097) and row['ok']
     assert sum(not r['ok'] for r in plan['rows']) == 3  # B6, C6 and D6 lie beyond the limit
+
+
+def test_no_spot_twice_when_the_temperature_changes():
+    plan, scans = films(2, temperatures=[30, 60], spots=(0, 300), series=dict(count=2), heater_off=True)
+    ys = [y for s in scans if s['name'] == 'film0' for y in s['spots']['y']]
+    assert len(set(ys)) == 4 and [i['name'] for i in plan['items']][-1] == 'linkam_off'
+    _, scans = films(1, temperatures=[30, 60, 30], pattern=dict(height=90, ny=2), creep=(0, 20))
+    assert [s['axes'][1]['y'] for s in scans] == [[-38, 52], [-18, 72], [2, 92]]
+    _, scans = films(2, arc=[0, 20], arc_last=True, spots=(100, 0))
+    assert sorted(s['spots']['x'][0] for s in scans if s['name'] == 'film1') == [-50, 50]
+
+
+def test_the_other_way_round_is_said():
+    plan, _ = films(2, arc=[20, 0])
+    assert 'arc 20°, 0°' in plan['steps'][0] and '0°, 20° (the other way round)' in plan['steps'][1] and any('one order for all' in n for n in plan['notes'])
+
+
+def test_no_saxs_in_the_shadow_when_every_angle_is_a_round_of_its_own():
+    _, scans = films(1, arc=[0, 20], arc_last=True)
+    assert [s['detectors'] for s in scans] == [['pil900KW'], ['pil2M', 'pil900KW']]
+    plan, scans = films(1, arc=[0, 20])
+    assert scans[0]['detectors'] == ['pil2M', 'pil900KW'] and any('larger angles' in n for n in plan['notes'])
+
+
+def test_films_are_only_spread_along_the_surface():
+    for more in (dict(spots=(100, 100)), dict(pattern=dict(height=10, ny=2))):
+        with pytest.raises(ValueError, match='only be spread in X'):
+            films(1, incidence=[0.1], **more)
+
+
+def test_a_scan_back_gets_spots_of_its_own():
+    _, scans = films(2, energy=dict(boundaries=[7100, 7104], steps=[1]), energy_repeat=True, energy_back=False, spots=(900, 0))
+    there, back = (s['spots']['x'] for s in scans[2:])
+    assert len({*there, *back}) == 10 and there[0] == -450 and back[-1] == 450
+
+
+def test_one_temperature_can_wait_longer_and_places_can_be_moved():
+    plan, scans = films(1, temperatures=[25, 50, 38], soaks=[60, 1800, 60], offset=(30, 0))
+    assert [s['axes'][0]['soak'] for s in scans] == [60, 1800, 60] and plan['seconds'] == 1923
+    assert (scans[0]['axes'][1]['x'], scans[0]['axes'][1]['center']) == ([30], [30, 7])
+    with pytest.raises(ValueError, match='each temperature'):
+        films(1, temperatures=[25, 50], soaks=[60])

@@ -1302,3 +1302,13 @@ html { scrollbar-gutter: stable; }
 }
 .measure-room { container-type: inline-size; }
 .measure-plan .notes { margin: .5rem 0 0; padding-left: 1.2rem; font-size: .9em; }
+
+.placing-bar .bar-shift { position: absolute; z-index: 6; top: 100%; left: 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; max-width: 46rem; padding: .6rem .8rem; background: white; border: 2px solid #105c78; }
+.placing-bar:has(.bar-shift) { position: relative; overflow: visible; }
+.samples-columns .actions.picked { min-height: 5.2rem; align-content: start; }
+
+.bookmark-list .scan .fate { flex-basis: auto; }
+.bookmark-list .fate { padding: 0 .35rem; border: 1px solid currentColor; color: #2c6e3f; }
+.bookmark-list .fate.waiting, .bookmark-list .fate.running { color: #105c78; }
+.bookmark-list .fate.failed, .bookmark-list .fate.stopped, .bookmark-list .fate.without-beam { color: #a3261c; }
+.bookmark-list button.scan b { overflow-wrap: anywhere; white-space: normal; }

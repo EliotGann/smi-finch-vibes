@@ -105,6 +105,7 @@ export default function Bookmarks({ request, state, bookmarks, placing, manage, 
           <span className={`placed ${placed ? (s.md.to_confirm ? 'maybe' : 'yes') : ''}`} aria-hidden="true">{placed ? (s.md.to_confirm ? '◐' : '●') : '○'}</span>
           <b>{s.name}</b>{s.id === active && ' · active'}
           {s.aligned && !s.aligned.ok && <small className="other-proposal">not aligned</small>}{s.aligned?.ok && <small title="Its surface was aligned to the beam">aligned</small>}
+          {bookmarks.fates?.[s.id] && <small className={`fate ${bookmarks.fates[s.id].word.replace(' ', '-')}`}>{bookmarks.fates[s.id].word}</small>}
           {s.id === target?.id && <small>Shift+click it on the image</small>}
         </button>
       </li>;

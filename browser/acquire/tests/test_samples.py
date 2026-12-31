@@ -337,3 +337,13 @@ def test_a_list_without_holders_goes_on_one_bar(lab):
     found = lab.book.edit(dict(op="import", headers=["n", "h"], rows=[["A", None], ["B", "Bar 2"]], roles=dict(name=0, holder=1), holder="Bar 1", dry_run=False), "pass-1")
     homes = {h["id"]: h["name"] for h in found["catalogue"]["holders"]}
     assert {s["name"]: homes[s["holder_id"]] for s in found["catalogue"]["samples"]} == dict(A="Bar 1", B="Bar 2") and homes[found["home"]] == "Bar 1"
+
+
+def test_a_bar_that_was_put_back_shifts_as_a_whole(lab):
+    pose = dict(piezo_x=1.0, piezo_y=2.0, piezo_z=3.0, stage_x=4.0)
+    for n in "AB":
+        lab.book.edit(dict(op="add", name=n, pose=pose, mount=True, **({"new_holder": "Bar"} if n == "A" else {"holder_id": lab.book.catalogue["mounted"]})), "pass-1")
+    lab.book.edit(dict(op="shift", samples=[dict(sample_id=s["id"], updated=s["updated"]) for s in lab.book.catalogue["samples"]], by=dict(piezo_x=100, stage_y=1)), "pass-1")
+    for s in lab.book.read(fresh=True)["samples"]:
+        assert (s["nominal"]["piezo_x"], s["nominal"]["piezo_y"], s["nominal"]["stage_x"]) == (101, 2, 4) and s["nominal"].get("stage_y") is None
+        assert s["md"]["to_confirm"] and s["md"]["past_positions"][-1]["nominal"]["piezo_x"] == 1
