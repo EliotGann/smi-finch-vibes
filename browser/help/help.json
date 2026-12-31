@@ -1,6 +1,54 @@
 {
   "walkthroughs": [
     {
+      "id": "assistant",
+      "group": "Ask the AI assistant",
+      "title": "Ask the AI assistant, and let it help with your data",
+      "also": [
+        "ai",
+        "agent",
+        "bla",
+        "opencode",
+        "chat",
+        "assistant",
+        "tiled-login",
+        "help me",
+        "analysis",
+        "claude"
+      ],
+      "intro": "A chat window that knows the facility documentation and can read many beamline values. Use it for quick guidance, to understand a message, or for analysis. It can be wrong: check what matters, and ask your local contact about anything that could harm people, samples or detectors.",
+      "steps": [
+        {
+          "text": "Open a new terminal on the beamline workstation (not the one in which Bluesky runs) and type this. A chat window opens after some seconds; leave the terminal open.",
+          "command": "bla --gui opencode2"
+        },
+        {
+          "text": "If it says that the web UI is already running, look for its window first: only one can be open on a workstation. If the window is gone, stop it with the line below and start it again. That also ends the work of whoever was using it, so ask first.",
+          "command": "bla --stop"
+        },
+        {
+          "text": "Start a new conversation and say what you want in your own words, for example: \"I have 20 polymer films on silicon and want to know how the crystals are oriented. How do I measure them?\", or \"My scan stopped with this message: …\". Say that you are a user, and which page of Finch you are on."
+        },
+        {
+          "text": "To let it read your data, sign in to Tiled (the data service). Type this in another terminal: it shows a square code to scan and a short code of letters and numbers.",
+          "command": "bla tiled-login"
+        },
+        {
+          "text": "Scan the square code with your phone, enter the short code there and sign in with your own BNL account. Do it on your phone, not in a browser here: this computer is shared, and your account would stay open in it. When the terminal says \"Signed in as …\" and until when, it is done. Never type a password or a code into the chat."
+        },
+        {
+          "text": "Then ask about your data: \"Compare the last three scans of sample A\", or \"Plot the peak near q = 1.6 against the temperature\". Give the scan number or the sample name. It sees what you may see, and is set up only to read."
+        },
+        {
+          "text": "The sign-in lasts 8 hours at most. Until then everybody who starts the assistant on this workstation reads data with your access, so end it when you leave.",
+          "command": "bla tiled-logout"
+        },
+        {
+          "text": "Everybody who works under the beamline account on this workstation can see the conversations and the files that the assistant writes. Do not put anything confidential there, and copy the files that you want to keep to your own place."
+        }
+      ]
+    },
+    {
       "id": "place-samples",
       "group": "Your first bar",
       "title": "Place samples on a bar",
@@ -1386,6 +1434,16 @@
         "positions from a table",
         "list of positions",
         "import table"
+      ]
+    },
+    {
+      "id": "tiled",
+      "term": "Tiled",
+      "text": "The data service of NSLS-II. All measured images and curves are read through it, with your own BNL account, and you see only the data of your own proposals. Finch, notebooks and the AI assistant use it.",
+      "also": [
+        "data service",
+        "login",
+        "bla tiled-login"
       ]
     }
   ]
