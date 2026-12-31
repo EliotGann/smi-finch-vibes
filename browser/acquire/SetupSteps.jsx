@@ -122,7 +122,7 @@ export function Steps({ c }) {
   };
   return <div className="setup-steps">
     <Phoebus n={1}>Interlocks and front end shutter: by hand, in the hall.</Phoebus>
-    <Phoebus n={2}>Beam monitor 2 (XBPM2) reads {rate(status?.xbpm2)}; the FS (fluorescent) screen: Phoebus.</Phoebus>
+    <Phoebus n={2}>Beam monitor 2 (XBPM2) reads {rate(status?.xbpm2)}; the fluorescent screen (FS): Phoebus.</Phoebus>
     <Step c={c} summary={summary} n={3} title="Energy, without the feedback">
       <Words>The feedback is switched off and stays off: there is no beam to follow yet.</Words>
       <div className="setup-row"><label>Energy (eV) <input type="number" step="any" value={energyText} aria-label="Energy (eV)" onChange={(e) => setEnergyText(e.target.value)} /></label>
