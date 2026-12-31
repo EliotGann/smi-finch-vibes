@@ -192,6 +192,21 @@ opening a scan opens one.
   turns by more than 1° clicks are refused until it is calibrated again. For a camera other than SMI's, add a `top_camera` section to
   the camera settings with the same fields as `epics`.
 
+## Notes (the Note button in the queue bar)
+
+A **condition** (what is true now, until changed or ended) and **remarks** (once, with time and name) that the worker records with the
+scans. They live in a small IOC; the worker has `note_set(text, kind, who)` (kind `remark` or `condition`, empty condition text ends it) and
+`note_status()`. Finch reads the IOC's live values (the optional address names `note_condition`, `note_condition_info`, `note_recent`,
+`note_pending`, `note_beat`, in the private table) and never writes them: text goes only through `note_set`, called as `acquire/notes.py`
+does it (`note-state` and `note`). The control is shown only while the IOC's clock (`note_beat`) is recent and the worker lists `note_set`
+(`functions/allowed`); staff see one line saying why it is off. Where a remark goes: a measurement scan that runs records it itself; with
+nothing running, or only an alignment, setup or snapshot run, it waits for the next measurement. The condition of the Experiment page is
+what you plan for the scans you add; the Note condition is what is true now and goes with every scan, also those already queued.
+
+In Analysis, Explore shows a small section "Notes kept with this scan" for a scan whose start document has `user_notes` (`RunNotes.jsx`, `run_notes.py`, the action `notes`):
+the condition at the start, the remarks typed before it, and from the `user_notes` stream (read like the other streams, `run["user_notes"].base["internal"]`) the remarks typed
+while it ran and the changes of the condition, in local time.
+
 ## Beam setup (staff)
 
 The page **Beam setup** is visible only with Staff tools on (`acquire/BeamSetup.jsx`, `SetupSteps.jsx`, `SetupPicture.jsx`, service

@@ -3,6 +3,7 @@ import { request } from './app';
 import { HelpLink } from '../help/topic';
 import { openRun } from '../windows';
 import { usePassing } from './usePassing';
+import NoteControl from './NoteControl';
 
 export const duration = (s) => (s < 10 ? `${+s.toFixed(2)} s` : s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
 export const STRAY = 'The fast shutter is open although nothing runs. It was opened in Phoebus or the console, so the beam hits the sample all the time.\n\nStart anyway? Cancel to close it first, with the button in the red bar.';
@@ -26,7 +27,7 @@ function CutFilm({ state, status }) {
     <button className="quiet-link" onClick={() => setGone(last.uid)}>Leave it out</button>{problem && <em className="why bad"> {problem}</em>}</div>;
 }
 
-export default function QueueBar({ state, status, navigate }) {
+export default function QueueBar({ state, status, navigate, staff }) {
   const [busy, setBusy] = useState(false), [notice, setNotice] = usePassing(), [asking, setAsking] = useState(false);
   if (!state?.queue_enabled) return null;
   const held = status?.direct_beam; // nothing starts while staff hold the fast shutter open
@@ -91,6 +92,7 @@ export default function QueueBar({ state, status, navigate }) {
           more && `then ${more}`, state.pause_pending ? 'pausing after this image…' : state.stop_pending ? 'the queue stops after this' : paused && beamOn].filter(Boolean).join(' · ')}</span>
           : <span>{beamOn}</span>}</div>
     </div>
+    <NoteControl staff={staff} />
     {notice.length > 60 && <div className="shutter-question" role="alertdialog" aria-label="Queue message"><span>{notice}</span><button onClick={() => setNotice('')}>Close</button></div>}
     {asking && waits && <div className="shutter-question" role="alertdialog" aria-label="The photon shutter is closed">
       <strong>The photon shutter is closed, and this queue does not open it.</strong>

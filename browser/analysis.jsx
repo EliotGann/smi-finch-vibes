@@ -8,6 +8,7 @@ import { columnName, defaultAxes } from './columns';
 import { images, perImage, seconds, words } from './estimate';
 import { fieldName, known, scanLabel } from './scans';
 import Visible from './Visible';
+import RunNotes from './RunNotes';
 import FrameIq from './FrameIq';
 import GeometryOptions from './parameters';
 import TechniqueProcess from './TechniqueProcess';
@@ -609,6 +610,7 @@ export function Explore({
   }
   return (
     <section className="image-workbench" ref={stage}>
+      {!grid && uids.length === 1 && <RunNotes uid={uids[0]} startDoc={startDoc} rev={live ? rev : 0} />}
       <div className="actions image-toolbar">
         <label>Detector <select aria-label="Detector" value={field || ''} onChange={(e) => {
           choose(e.target.value);

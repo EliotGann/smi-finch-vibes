@@ -1560,6 +1560,38 @@ button.urgent { background: #b3261e; border-color: #b3261e; color: white; animat
 .exchange-banner, .exchange-banner [role=alert] { color: #10232c; }
 .exchange-banner strong { color: #10232c; }
 .exchange-banner.bad strong { color: #8a1c13; }
+
+/* Note: a remark or the present condition, from the queue bar of every Control page. */
+.queue-bar .queue-text { flex-basis: 12rem; }
+.note-box { position: relative; margin-left: auto; width: 10rem; align-self: center; }
+.note-button { position: relative; display: grid; width: 100%; height: 2.9rem; padding: .1rem .3rem; white-space: nowrap; line-height: 1.25; align-content: center; }
+.note-button small { overflow: hidden; text-overflow: ellipsis; color: #56676f; }
+.note-button small.on { color: #105c78; font-weight: 700; }
+.note-button:hover small, .note-button.open small { color: inherit; }
+.note-button.open { background: #e6f0f3; }
+.note-unsent { position: absolute; top: .25rem; right: .3rem; width: .55rem; height: .55rem; border-radius: 50%; background: #e0a100; }
+.note-panel { right: 0; left: auto; top: calc(100% + .3rem); width: min(32rem, calc(100vw - 1rem)); box-sizing: border-box; display: grid; gap: .5rem; text-align: left; font-weight: 400; z-index: 10; }
+.note-panel strong { font-weight: 700; }
+.note-line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .2rem .4rem; align-items: end; }
+.note-line label { grid-column: 1; display: grid; gap: .15rem; font-weight: 600; }
+.note-line input { width: 100%; box-sizing: border-box; }
+.note-line button { min-width: 4.2rem; }
+.note-line small { grid-column: 1 / -1; }
+.note-over, .note-problem { color: #a3261c; font-weight: 700; }
+.note-off { margin: 0; padding: .4rem .6rem; background: #fff8e1; border-left: .3rem solid #e0a100; }
+.note-panel p { margin: 0; }
+.note-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; max-height: 14rem; overflow: auto; }
+.note-list li { display: grid; grid-template-columns: max-content max-content 1fr; gap: .1rem .6rem; align-items: baseline; }
+.note-list time { color: #4a5a63; font-variant-numeric: tabular-nums; }
+.note-list span { overflow-wrap: anywhere; }
+@media (max-width: 1100px) { .note-box { width: 8rem; } }
+.note-line input::placeholder { color: #8a979e; font-style: italic; }
+.note-button.off { color: #56676f; border-color: #c0c0c0; background: #f2f5f7; }
+.run-notes { margin: 0 0 .5rem; padding: .3rem .6rem; background: #fff8e1; border-left: .3rem solid #e0a100; }
+.run-notes summary { cursor: pointer; font-weight: 600; }
+.run-notes p { margin: .4rem 0; }
+.run-notes ul { list-style: none; margin: .3rem 0; padding: 0; display: grid; gap: .25rem; }
+.run-notes time { color: #4a5a63; font-variant-numeric: tabular-nums; }
 .setup-busy { min-height: 2.4rem; } /* its text comes and goes while something runs */
 .setup-next { flex: none; white-space: nowrap; }
 .start-waxs { margin: .4rem 0; min-height: 2rem; }

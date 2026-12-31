@@ -43,6 +43,7 @@ import science as sci
 import published
 import derived_logbook
 import references
+import run_notes
 import help_schedule
 
 ROOT = Path(__file__).resolve().parent
@@ -334,7 +335,7 @@ class Workstation:
         if action in (
             'published-revisions', 'published-products', 'published-profile', 'products', 'frame-curves', 'frame-iq',
             'analysis-axes', 'scan-axes', 'waterfall', 'analyze', 'calibrate', 'metadata', 'live', 'baseline',
-            'scalars', 'thumb', 'dynamic-mask', 'mask', 'mask-edit', 'profile', 'profile-stack',
+            'notes', 'scalars', 'thumb', 'dynamic-mask', 'mask', 'mask-edit', 'profile', 'profile-stack',
             'profile-stack-page', 'profile-stack-download', 'roi-frame', 'roi-stack-histogram', 'frame', 'roi', 'save-rois',
         ):
             return self.run_action(action, data)
@@ -840,6 +841,8 @@ class Workstation:
         stream = sci.key(data.get("stream", "primary"))
         if action == "metadata":
             return dict(metadata=dict(run.metadata), streams=sci.tb.stream_names(run))
+        if action == "notes":
+            return run_notes.of_run(run, sci.tb)
         if action == "baseline":
             return sci.baseline(run)
         if action == "scan-axes":

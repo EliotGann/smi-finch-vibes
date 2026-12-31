@@ -21,6 +21,7 @@ from . import alignment, bar_photo, bars_many, beam_setup, exchanger, night, ove
 from .beamline_status import HEATERS_USED, StatusStore, beamline_status, direct_beam, login_records, use_heater
 from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, check_setpoint, idle_blocker, pose_key
 from .lights import Lights
+from .notes import Notes
 from .login import Login
 from .proposals import ProposalAccess
 from .queue_controls import QueueControls
@@ -67,6 +68,7 @@ class Acquisition:
         self.place_book, self.pictures, self.kept_reference, self.reminding = None, beam_setup.Pictures(), None, None
         self.exchange_notes_book, self.tracker, self.exchange_seen, self.exchange_time = None, exchanger.Tracker(), None, -math.inf
         self.store = self.controls = self.settings = self.access = None
+        self.notes = Notes(self)
         self.login = Login()
         self.cleanup.callback(self.login.close)
         self.trend = deque(maxlen=1800)
@@ -497,6 +499,8 @@ class Acquisition:
             return await exchanger.state(self)
         if resource in ("setup-state", "setup-image"):
             return await beam_setup.read(self, resource, params)
+        if resource == "note-state":
+            return await self.notes.state()
         if resource == "login-choices":
             return await self.login.choices()
         if resource == "login-proposal":
@@ -1060,6 +1064,8 @@ class Acquisition:
             return await self.many_bars(body)
         if resource == "login":
             return await self.change_login(body)
+        if resource == "note":
+            return await self.notes.send(body)
         if resource == "queue-edit" and backend.queue_controls:
             return {"message": await backend.queue_controls.edit(
                 body["action"], body["uids"], body["expected"], body.get("before"), body.get("after"))}
