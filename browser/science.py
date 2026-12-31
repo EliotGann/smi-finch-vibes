@@ -404,10 +404,13 @@ def merged_frames(result, params=None):
     return found
 
 
-def intensity_unit(params):
-    """What a value of I(q) means: a mean over pixels for one image, not divided by exposure, beam or transmission."""
+def intensity_unit(params, result=None):
+    """What a value of I(q) means: a mean over pixels for one image, not divided by exposure, beam or transmission,
+    unless the images of the scan were taken for different times: then it is per second."""
     grazing = (params or {}).get("geometry") == "grazing" or (params or {}).get("solid_angle_correction") is False
-    return "counts per pixel, per image" if grazing else "counts per steradian, per image"
+    unit = "counts per pixel" if grazing else "counts per steradian"
+    seconds = ((from_result(result) or {}).get("corrections") or {}).get("exposure_normalised")
+    return f"{unit}, per second" if seconds else f"{unit}, per image"
 
 
 def reduction(uid, geometry, settings, progress, client=None):

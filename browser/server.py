@@ -383,7 +383,7 @@ class Workstation:
                 pick = self.backend.parts if data.get("parts") else self.backend.curve
                 curve = pick(result[0]) if result else None
                 if curve is not None:
-                    curve["unit"] = sci.intensity_unit(result[1])
+                    curve["unit"] = sci.intensity_unit(result[1], result[0])
                     curve["merged"] = sci.merged_text(sci.merged_frames(result[0], result[1]))
                     if data.get("summary_axes"):
                         axes = self.backend.axes(result[0], self.cat()[uid], uid)
@@ -725,7 +725,7 @@ class Workstation:
             stored = self.restore(uid)
             if not stored:
                 raise ValueError("Process the scan first")
-            return dict(self.backend.frame_iq(stored[0], int(data["index"])), unit=sci.intensity_unit(stored[1]))
+            return dict(self.backend.frame_iq(stored[0], int(data["index"])), unit=sci.intensity_unit(stored[1], stored[0]))
         if action in ("frame-curves", "analysis-axes", "analyze"):
             stored = self.restore(uid)
             if not stored:
@@ -737,7 +737,7 @@ class Workstation:
                     return dict(columns=axes.to_dict("list"))
                 return dict(self.backend.frame_curves(
                     result, axes, max(0, int(data.get("offset", 0))), 32, max(1, int(data.get("step", 1)))
-                ), unit=sci.intensity_unit(params))
+                ), unit=sci.intensity_unit(params, result))
             settings = {k: data[k] for k in ("line_cuts", "peak_fits") if k in data}
 
             def analyze(progress):
