@@ -5,6 +5,8 @@ import { usePoll } from './app';
 import { FIRST, STARTS, imagesOf, problemOf, startOf, upgraded, wire } from './changes';
 import MeasureAdvanced from './MeasureAdvanced';
 import MeasureChanges from './MeasureChanges';
+import NightPlan from './NightPlan';
+import { useCheckFirst } from './checkFirst';
 import { details, fatesOf, hasPosition, poseOf } from './sampleData';
 
 const stored = (key, otherwise) => { try { return JSON.parse(localStorage.getItem(key)) || otherwise; } catch { return otherwise; } };
@@ -67,8 +69,9 @@ export default function Measure({ state, bookmarks, request }) {
   const [here, setHere] = useState(false), [name, setName] = useState('');
   const [status] = usePoll('beamline-status', 5000), stages = ['linkam', 'lakeshore'].filter((k) => Number.isFinite(status?.[k]?.temperature)), heater = stages.length > 0;
   const [plan, setPlan] = useState(null), [notice, setNotice] = usePassing(), [busy, setBusy] = useState(false);
+  const [wish, setWish] = useState({ order: [], important: 0 }), [checkFirst, setCheckFirst, byHand] = useCheckFirst();
   const chosen = marked.map(m => samples.find(s => s.id === m.id)).filter(Boolean);
-  const onHolder = samples.filter(s => s.holder_id === mounted && hasPosition(s));
+  const onHolder = samples.filter(s => s.holder_id === mounted && hasPosition(s) && !s.md?.gone);
   const listed = samples.filter(s => s.holder_id === mounted).length, unplaced = mounted ? listed - onHolder.length : 0;
   // What the last hundred queue steps measured of these samples, to carry on where an earlier batch stopped.
   const fates = fatesOf(state), done = chosen.filter(s => ['measured', 'waiting', 'running'].includes(fates[s.id]?.word));
@@ -82,7 +85,8 @@ export default function Measure({ state, bookmarks, request }) {
   const draft = {
     samples: here ? [] : chosen.map(s => ({ id: s.id, holder_id: s.holder_id, updated: s.updated, name: s.name, project: s.md?.project_name || '', metadata: details(s), ...own.get(s.id),
       ...(hasPosition(s) ? { at: [poseOf(s).piezo_x, poseOf(s).piezo_y] } : {}) })),
-    here: here ? name : '', q, exposure: Number(exposure), open_shutter: open, close_shutter: close, ...wire(settings) };
+    here: here ? name : '', q, exposure: Number(exposure), open_shutter: open, close_shutter: close, ...wire(settings),
+    ...(here ? {} : { important: wish.important > 0 ? chosen.slice(0, wish.important).map(s => s.id) : [], bars_order: wish.order, check_first: checkFirst }) };
   const fresh = state?.capabilities?.fresh_spots, counts = imagesOf(settings);
   const plans = state?.capabilities?.plans || [];
   const caps = { align: state?.capabilities?.aligns, together: plans.includes('align_samples'), wait: plans.includes('wait_for_go'), exposures: state?.capabilities?.exposures, stages };
@@ -97,6 +101,7 @@ export default function Measure({ state, bookmarks, request }) {
       : !chosen.length ? 'Choose samples first, or measure where the stage is now.'
         : loose ? 'Some of these samples are on no bar or holder.'
           : on.includes('temperature') && status && !stages.includes(settings.heater) ? `The heating stage ${settings.heater === 'linkam' ? 'Linkam' : 'Lakeshore'} is not connected, or not in use (Environment page).`
+          : chosen.some(s => s.md?.gone) ? `${chosen.filter(s => s.md?.gone).map(s => s.name).slice(0, 3).join(', ')} fell off its bar. Leave it out.`
           : chosen.some(s => !hasPosition(s)) ? 'Some checked samples have no position yet. Place them on the Camera page.'
             : on.includes('incidence') && settings.align !== 'no' && !caps.align ? 'Aligning in the queue needs an update of the beamline software. Choose “no, use the saved angles”, or ask staff.' : problemOf(settings);
   // Nothing else waits, so what starts is the plan on this page.
@@ -116,6 +121,8 @@ export default function Measure({ state, bookmarks, request }) {
       setBusy(false);
     }
   }
+  const wishKey = JSON.stringify([wish.order, wish.important]);
+  useEffect(() => { if (plan && !problem) send(false); }, [wishKey]); // eslint-disable-line react-hooks/exhaustive-deps
   return <div className="measure-room"><section className="measure" aria-label="Measure samples">
     <fieldset disabled={busy}>
       <legend>Samples</legend>
@@ -165,6 +172,7 @@ export default function Measure({ state, bookmarks, request }) {
       <span className="shutter-choice" title="The shutter that lets the X-ray beam through to the sample">Photon shutter:
         <label className="choice"><input type="checkbox" checked={open} onChange={e => set({ open: e.target.checked })} /> open first</label>
         <label className="choice"><input type="checkbox" checked={close} onChange={e => set({ close: e.target.checked })} /> close at the end</label></span>
+      {!here && <label className="choice" title="The queue goes to the first sample of each bar and stops, so that you see on the camera that the right bar is there. Press Start to go on"><input type="checkbox" checked={checkFirst} onChange={e => setCheckFirst(e.target.checked)} /> Stop at the first sample of each bar, to look at it on the camera{byHand && checkFirst ? ' (bars put in by hand)' : ''}</label>}
       {q === 'both' && <small>Below about 15° the WAXS detector shadows part of the SAXS image.</small>}
     </fieldset>
     <div className="outcome">
@@ -174,6 +182,7 @@ export default function Measure({ state, bookmarks, request }) {
     </div>
     {current && !problem && <div className="measure-plan" role="status">
       <strong className={current.seconds > 7200 || current.images > 2000 ? 'large' : ''}>{current.runs} {current.runs === 1 ? 'scan' : 'scans'}, {current.images} {current.images === 1 ? 'image' : 'images'}, at least {duration(current.seconds)}</strong> plus moves and readout
+      <NightPlan plan={current} waiting={state?.scan_seconds || 0} names={Object.fromEntries(holders.map(h => [h.id, h.name]))} wish={wish} setWish={setWish} important={chosen.length} />
       {current.warnings.map(w => <p key={w} role="alert">{w}</p>)}
       <div className="actions">
         {canStart && <button className="primary" disabled={busy} onClick={() => send(true, true)}>Add and start now ({duration(current.seconds)})</button>}

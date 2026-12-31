@@ -354,3 +354,50 @@ def test_small_numbers_are_millimetres_of_the_coarse_stage():
     likely = lambda rows: set(parse(("name,x,y\n" + rows).encode())["likely"]) - {"name"}
     assert likely("S1,-2.0,0.3\nS2,-7.5,0.3\n") == {"stage_x", "stage_y"}
     assert likely("S1,-2000,300\nS2,-7500,300\n") == {"piezo_x", "piezo_y"} == likely("S1,,\n")
+
+
+def test_a_bar_that_exists_is_asked_about_and_never_merged_silently(lab):
+    lab.bring("name,bar\nA1,Bar 1\nA2,Bar 1\n", dry_run=False)
+    chen = "name,bar\nC1,Bar 1\nC2,Bar 1\nC3,Bar 9\n"
+    check = lab.bring(chen)
+    assert check["clashes"] == [dict(name="Bar 1", have=2, new=2, answered=False)] and check["new_holders"] == ["Bar 9"]
+    with pytest.raises(ValueError, match="Say for Bar 1 whether"):
+        lab.bring(chen, dry_run=False)
+    asked = lab.bring(chen, bars={"Bar 1": "Chen 1"})
+    assert asked["new_holders"] == ["Chen 1", "Bar 9"] and asked["clashes"][0]["answered"]
+    with pytest.raises(ValueError, match="There is a bar called “Bar 1”"):
+        lab.bring(chen, bars={"Bar 1": "Bar 1"}, dry_run=False)
+    lab.bring(chen, bars={"Bar 1": "Chen 1"}, dry_run=False)
+    found = {h["name"]: len(h["sample_ids"]) for h in lab.book.read(fresh=True)["holders"]}
+    assert found == {"Bar 1": 2, "Chen 1": 2, "Bar 9": 1}
+    lab.bring("name,bar\nC1,Bar 1\nC4,Bar 1\n", bars={"Bar 1": "add"}, dry_run=False)  # one known sample and one new: add to it
+    assert {h["name"]: len(h["sample_ids"]) for h in lab.book.read(fresh=True)["holders"]}["Bar 1"] == 3
+
+
+def test_the_same_name_again_updates_that_sample_or_adds_another(lab):
+    lab.bring("name,Thickness\nF1,10\nF2,20\n", dry_run=False)
+    check = lab.bring("name,Thickness\nF1,11\nF3,30\n")
+    assert (check["matched"], check["matched_names"], check["new"], check["changed"]) == (1, ["F1"], 1, 1)
+    lab.bring("name,Thickness\nF1,11\nF3,30\n", names="new", dry_run=False)
+    assert sorted(s["name"] for s in lab.book.read(fresh=True)["samples"]) == ["F1", "F1 (2)", "F2", "F3"]
+
+
+@pytest.mark.parametrize("head, role, unit, factor", [
+    ("X [mm]", "stage_x", "mm", 1), ("Pos X (um)", "piezo_x", "um", 1), ("y position (µm)", "piezo_y", "um", 1), ("Z_mm", "stage_z", "mm", 1),
+    ("X pos (cm)", "stage_x", "cm", 10), ("hexa x (um)", "stage_x", "um", 0.001), ("piezo Y [mm]", "piezo_y", "mm", 1000), ("Stage X [m]", "stage_x", "m", 1000)])
+def test_headings_that_say_their_unit_are_understood_and_converted(head, role, unit, factor):
+    from acquire.sample_sheet import conversions, read_rows
+    table = parse(f"name,{head}\nA,2\n".encode())
+    assert table["roles"] == dict(name=0, **{role: 1}) or table["likely"].get("name") == 0 and table["roles"] == {role: 1}
+    assert table["units"] == {"1": unit}
+    roles = {"name": 0, role: 1}
+    made = conversions(table["headers"], roles, table["units"])
+    assert (made[0]["factor"] if made else 1) == factor
+    row = read_rows(table["headers"], table["rows"], roles, table["units"])[0]
+    assert row["position"] == {role: round(2 * factor, 6)}
+
+
+def test_bar_and_holder_have_many_spellings():
+    for head in ("Bar", "Bar name", "Bar/Holder", "Holder no."):
+        table = parse(f"Sample,{head}\nA,B1\n".encode())
+        assert table["roles"].get("holder") == 1 or table["likely"].get("holder") == 1, head

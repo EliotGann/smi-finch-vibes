@@ -8,6 +8,7 @@ import './queue-layout.css';
 import { request } from './ui';
 import { Capabilities, QueuePanel, request as acquire, usePoll } from './acquire/app';
 import QueueDone from './acquire/QueueDone';
+import QueueBars from './acquire/QueueBars';
 import QueueTable from './acquire/QueueTable';
 
 const client = {};
@@ -189,13 +190,13 @@ function Controls() {
   const pending = snapshot?.connected ? <>
     {staff && <dl className="queue-status-grid">
       {Object.entries({ Manager: snapshot.manager, Worker: snapshot.environment,
-        RunEngine: snapshot.re, Pending: snapshot.count, Autostart: known ? (enabled ? 'On' : 'Off') : null,
+        RunEngine: snapshot.re, 'Steps waiting': snapshot.count, 'Scans waiting': snapshot.scans, Autostart: known ? (enabled ? 'On' : 'Off') : null,
         'Stop after current': snapshot.stop_pending == null ? null : snapshot.stop_pending ? 'Requested' : 'No',
         'On plan failure': snapshot.ignore_failures == null ? null : snapshot.ignore_failures ? 'Continue' : 'Stop',
       }).map(([label, value]) => <React.Fragment key={label}><dt>{label}</dt><dd>{value ?? '—'}</dd></React.Fragment>)}
     </dl>}
     {staff && snapshot.running_item && snapshot.progress?.line && <p className="worker-line">Last message while measuring: <code>{snapshot.progress.line}</code></p>}
-    {snapshot.errors.queue ? <p>Pending queue unavailable: {snapshot.errors.queue}</p> : <QueueTable state={{ ...snapshot, staff }} request={acquire} />}
+    {snapshot.errors.queue ? <p>Pending queue unavailable: {snapshot.errors.queue}</p> : <><QueueBars state={snapshot} request={acquire} /><QueueTable state={{ ...snapshot, staff }} request={acquire} /></>}
   </> : <p>{unavailable}</p>;
   const measured = snapshot?.connected ? <>
     <QueueDone state={snapshot} request={acquire} view={window.parent === window ? null : (uid) => window.parent.postMessage({ type: 'finch:open-run', uid }, window.location.origin)} />

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { request, usePoll } from './app';
 import { hasPosition } from './sampleData';
 import { when } from './setupLogic';
+import BarPlaces from './BarPlaces';
 
 const MOVING = ['loading', 'returning', 'held'];
 const SHUT = 'The photon shutter is open. It is closed first, then the bar is loaded.';
@@ -105,6 +106,7 @@ export default function Exchanger({ state, staff, bookmarks }) {
       {rows.flatMap((r) => [0, 1].map((c) => { const cell = here(r, c); return cell ? <Place key={cell.place} {...{ cell, bars, bookmarks, view, caps, act, busy, staff }} holder={byPlace[cell.place]} /> : null; }))}
     </div> : <p className="why bad" role="alert">The places cannot be shown now.</p>}
     {Object.entries(notes).filter(([k, v]) => v && k.startsWith('place')).map(([k, v]) => <p key={k} className="why bad" role="alert">{v}</p>)}
+    <BarPlaces bookmarks={bookmarks} view={view} />
     {bars.some((b) => !b.place) && <small>Not in a place: {bars.filter((b) => !b.place).map((b) => b.name).join(', ')}. A bar in no place cannot be loaded by the exchanger.</small>}
   </section>;
 }

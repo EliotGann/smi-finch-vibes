@@ -137,6 +137,32 @@ opening a scan opens one.
   “Slot on bar”. The piezo or the Huber, whichever differs between the two. Axes are checked against the motors' own limits (`.LLM` and `.HLM`
   read from the position records, read only); those beyond are named and not placed. Placed samples carry `md.to_confirm` until someone
   confirms them or places them again; they show ◐ and a dashed ring, and Measure samples warns about them.
+- **Spreading a list over bars** (`acquire/spread.py`, `acquire/bars_many.py`, `acquire/SpreadBars.jsx`; resource `bars-many`): **Spread over bars…** on Samples,
+  opened by itself after an import that left samples without a bar. Before anything is done it says how many samples fit on one bar (the travel of the
+  stage `.LLM`/`.HLM` divided by the distance, from one end or from the first sample if its place is given or the stage is there), how many bars that makes
+  and how many the exchanger holds. Order: as in the list, by name or a column, or the chosen first. Each sample gets the slot number in the column “Slot on bar”,
+  and, if the first sample's position is known, its position, to be confirmed. Without it each bar is placed on the camera as before. A blank or reference
+  can keep a slot on each bar, and the first bars can go into the free places of the exchanger. The **loading sheet** (`LoadingSheet.jsx`) prints, or is saved as CSV.
+  **This bar is the other way round** swaps the ends of worked-out positions and keeps the names (`spread.mirror`); **fell off** (`md.gone`) leaves the slot empty,
+  renumbers nothing, and the plan refuses the sample.
+- **The plan of a night** (`acquire/night.py`, `planner.measure_bars`, `acquire/NightPlan.jsx`): the plan says how many exchanges it needs (each 3 minutes,
+  `EXCHANGE_SECONDS`), the alignment and the exposure, and the earliest end as a clock time (moves and readout are not counted). By default each bar is visited
+  once, the one on the stage first, which is the fewest exchanges; a bar that the queue that waits already ends on counts as the one on the stage
+  (`night.last_bar`). The order of the bars can be changed, and the first N chosen samples can be measured first on whatever bar they are: a bar with both
+  is visited twice, and the plan says how many exchanges more that costs. **Stop at the first sample of each bar** (`check_first`, on by itself once bars were ticked in the garage list)
+  puts `load_sample` and `queue_stop` after each exchange. One number counts scans everywhere (`state.scans`).
+- **Bars in the waiting queue** (`acquire/QueueBars.jsx`, `acquire/fates.py`): the monitor splits the whole queue into blocks, one for each exchange (`state.blocks`), so that
+  **Next**, up and down move a bar with all its steps by `queue-edit`, also when the queue is longer than the hundred items that the page lists. What runs or is done stays,
+  the bar on the stage stays first, and the steps that tidy up at the end stay at the end.
+- **Bars into places, and the garage list** (`acquire/BarPlaces.jsx`, on the Sample exchanger page; op `places` of `acquire/bars_many.py`): the bars with samples as a list, in the
+  order wished, and one button that puts the first 8 into places 1 to 8 in one transaction; bars that are pushed out are named. Below it a list for loading by hand, place
+  by place (“Place 2: Bar B, first sample …, 12 samples, marked end to the left”) with a tick for each, compared with what the exchanger sees of the place (full, empty,
+  not known). Finch cannot see which bar is in a place, and says so. The ticks stay in the browser (`smi.garage`); with a tick, "stop at the first sample of each bar" is on by itself.
+  The loading sheet of the places can be printed or saved as CSV. `MARK_SIDE` (`useMany.js`) is the side to which the marked end of a bar is put.
+- **What is done** (`acquire/DoneOverview.jsx`, `acquire/fates.py`): **What is done…** on Samples counts, for every bar, the samples that are done, failed, stopped, not aligned, without beam,
+  running, waiting or never planned (and those that fell off). It reads the whole history and the whole queue, not only the hundred items that the pages list (`state.fates`,
+  `state.waiting_ids`, used by `fatesOf`), and the scans that the catalog has for a sample when it was measured before. **Only what is still to do** hides the rest;
+  **Add what is missing to the queue…** chooses the samples that have a position and are not done, waiting or running, and opens the plan with the settings used last.
 - **Energy scans** (`acquire/edges.js`, `planner.measure`): from 3 % below the edge to 10 % above with steps of 5 : 1 : 3, finest
   within 1 %, about 80 energies. Always up or in turn, again backwards to check for damage, and a new spot for each energy.
   The last needs `energy_path` from smi-plans in the worker, and is greyed out without it.
@@ -352,6 +378,10 @@ second port, separate acquisition interpreter or Tiled sign-in is involved.
   named at login. A proposal that does not exist cannot be imported;
   the others can, with a warning. Importing again matches by name: it updates the details and leaves
   positions and present holders alone. Choose rows and put them on a holder.
+  A bar named in the list that has samples already is asked about, and never merged silently: add to it, or make a new bar with another name
+  (`bars`, `SampleBook.bar_clashes`). A name that is in the list already is either the same sample, which is updated, or another one, added as `name (2)` (`names`).
+  Headings that say their unit, such as `X [mm]` or `Pos X (um)`, choose the stage by the unit and are converted if they count otherwise (`sample_sheet.with_units`,
+  `conversions`); the import says what it converted. A list with more than 20 samples and no bar is not put on one bar named after the file.
   Moving a sample with a saved position to another holder clears that position and keeps it in the sample's history.
 - **Placing samples on the camera image:** choose the **Holder on the stage** in the bookmarks panel. Its samples then
   come up one at a time above the image: Shift+click (or Ctrl+click) saves the spot under the pointer and goes on to

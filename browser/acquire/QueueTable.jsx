@@ -64,7 +64,7 @@ export default function QueueTable({ state, request }) {
   const total = rows.reduce((sum, r) => sum + r.seconds, 0);
   if (!rows.length) return <section aria-label="Waiting"><h2>Waiting</h2><p>Nothing is waiting.</p></section>;
   return <section aria-label="Waiting" className="queue-table">
-    <h2>Waiting <small>{rows.length} {rows.length === 1 ? 'step' : 'steps'}{total > 0 && `, at least ${duration(total)}`}</small>
+    <h2>Waiting <small>{state.scans > 0 && `${state.scans} ${state.scans === 1 ? 'scan' : 'scans'}, `}{rows.length} {rows.length === 1 ? 'step' : 'steps'}{total > 0 && `, at least ${duration(total)}`}</small>
       {rows.length > 1 && <button className="risky" disabled={!editable} onClick={clear}>Remove all…</button>}</h2>
     {!whole && <p>The queue is long, so it cannot be reordered here.</p>}
     <table>

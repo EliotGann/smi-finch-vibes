@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from redis.exceptions import RedisError
 from tornado.httpclient import HTTPClientError
 
-from . import alignment, beam_setup, exchanger, overlays, planner
+from . import alignment, bars_many, beam_setup, exchanger, night, overlays, planner
 from .beamline_status import HEATERS_USED, StatusStore, beamline_status, direct_beam, login_records, use_heater
 from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, check_setpoint, idle_blocker, pose_key
 from .lights import Lights
@@ -335,6 +335,9 @@ class Acquisition:
         for item in state["history"]:
             if item.get("data") and "dark" not in item:
                 item["dark"] = self.lights.dark(item.get("started"), item.get("finished"))
+        bars = {h["id"]: h["name"] for h in catalogue.get("holders", [])}
+        for block in state.get("blocks", []):
+            block["name"] = bars.get(block["holder_id"], "a bar that is no longer listed") if block["holder_id"] else "the bar on the stage"
 
     async def proposal(self):
         return (await self.beamline_state(max_age=5)).get("proposal")
@@ -763,8 +766,15 @@ class Acquisition:
             waiting = await self.backend.get("queue/get")
             used = planner.used_places([*past, *waiting["items"], *([waiting["running_item"]] if waiting.get("running_item") else [])])
         holders = await asyncio.to_thread(self.samples().bars) if draft.samples else dict(mounted=None, names={})
+        if draft.samples and (gone := await asyncio.to_thread(self.samples().fallen, [s.id for s in draft.samples])):
+            raise Refused(f"{', '.join(gone[:4])}{f' and {len(gone) - 4} more' if len(gone) > 4 else ''} fell off {'its bar' if len(gone) == 1 else 'their bars'}. Leave {'it' if len(gone) == 1 else 'them'} out")
+        # What waits in the queue ends on some bar: the new batch starts from that one, not from the one on the stage now.
+        try:
+            queued_end = night.last_bar((await self.backend.get("queue/get"))["items"]) if draft.samples else None
+        except Exception:
+            queued_end = None
         plan = await asyncio.to_thread(partial(
-            planner.measure_bars, draft, cap, proposals, active, mounted=holders["mounted"], bars=holders["names"],
+            planner.measure_bars, draft, cap, proposals, active, mounted=queued_end if queued_end in holders["names"] else holders["mounted"], bars=holders["names"],
             exchange="exchange_holder" in caps["plans"], places=holders.get("places"), energy_now=energy, home=home, aligned=aligned, phi_now=phi, limits=limits, used=used, batch="align_samples" in caps["plans"]))
         missing = {i["name"] for i in plan["items"] if i["item_type"] == "plan"} - set(caps["plans"])
         if missing:
@@ -929,6 +939,37 @@ class Acquisition:
         command = await self.move_stage(row["pose"], row["name"])
         return dict(command=command, name=row["name"], catalogue=reply["catalogue"])
 
+    async def many_bars(self, body):
+        """Spread a list over bars, turn a bar round, a sample that fell off, bars into places. A spread needs the travel of the stages."""
+        if not self.options.get("bookmarks"):
+            raise Refused("Samples cannot be changed: Finch was started without --bookmarks")
+        body = {k: v for k, v in body.items() if k not in ("base", "limits")}
+        if body.get("op") == "spread":
+            try:
+                limits = await asyncio.to_thread(read_limits, self.get_camera())
+            except Exception:
+                limits = {}  # the plan says that the travel is not known
+            pose = {}
+            if body.get("first") is not None or body.get("first_now"):
+                try:
+                    pose = await self.current_pose()
+                except Exception:
+                    pose = {}
+            if body.pop("first_now", False):  # where the stage is now is where the first sample is
+                if pose.get(body.get("axis", "stage_x")) is None:
+                    raise Refused("The position of the stages cannot be read now")
+                body["first"] = pose[body.get("axis", "stage_x")]
+            body = dict(body, limits=limits, base=pose if all(pose.get(f"piezo_{a}") is not None for a in "xyz") else None)
+        proposal = await self.proposal()
+        reply = await asyncio.to_thread(bars_many.edit, self.samples(), body, proposal)
+        reply["catalogue"] = dict(reply["catalogue"], proposal=proposal)
+        if body.get("op") == "reverse" or (body.get("op") == "spread" and body.get("dry_run") is False):
+            try:
+                reply["followed"] = await self.follow_samples()
+            except Exception as exc:
+                reply["followed_problem"] = f"The waiting scans could not be updated: {exc}"
+        return reply
+
     async def post(self, resource, body):
         backend, ctrl = self.backend, self.backend.controls
         if resource == "measure":
@@ -955,6 +996,8 @@ class Acquisition:
             return await self.go_back(body)
         if resource == "fill-bar":
             return await self.fill_bar(body)
+        if resource == "bars-many":
+            return await self.many_bars(body)
         if resource == "login":
             return await self.change_login(body)
         if resource == "queue-edit" and backend.queue_controls:

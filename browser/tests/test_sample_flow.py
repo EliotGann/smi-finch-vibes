@@ -129,9 +129,9 @@ def test_import_assign_and_place(monkeypatch, tmp_path, firefox):  # noqa: F811
             ctrl("a", "c")
             js("document.getElementById('sheet').remove(); document.querySelector('[aria-label=\"Paste cells\"]').focus()")
             ctrl("v")
-            until(lambda: shows("Answer the 3 yellow columns"))
+            until(lambda: shows("Answer the 2 yellow columns"))  # Bar is known by its name
             shot("samples-columns")
-            for _ in range(3):
+            for _ in range(2):
                 left = js("return document.querySelectorAll('.preview th.likely').length")
                 press("Yes")
                 until(lambda: js("return document.querySelectorAll('.preview th.likely').length") == left - 1)

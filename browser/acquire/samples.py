@@ -16,7 +16,7 @@ from smi_plans import Holder, Position, Sample, SampleStore
 from smi_plans._store import SCHEMA_VERSION
 
 from .fill_bar import beyond, propose
-from .sample_sheet import proposal_id, read_rows
+from .sample_sheet import conversions, proposal_id, read_rows
 
 PREFIX = "swaxssamples"  # RedisJSONDict joins it to the key without a separator
 LOOSE = "index:unassigned"  # samples on no holder; SampleStore skips keys it does not know
@@ -188,6 +188,9 @@ class Import(Spec):
     base: Pose | None = None  # where the stages are now, for the axes that the list does not give
     limits: dict[str, tuple[Number, Number]] = {}
     skip: list[Text] = Field([], max_length=200)  # proposals whose rows are left out
+    units: dict[str, str] = {}  # the unit that a heading names, by column number
+    bars: dict[str, Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)]] = {}  # for a bar that exists already: "add" to it, or the name of a new one
+    names: Literal["update", "new"] = "update"  # a name that is in the list already: its sample is updated, or this one is added as a new sample
     dry_run: bool = True
 
 
@@ -261,7 +264,7 @@ def summary(record):
         aligned=record.get("aligned"),
         scans=len(record.get("history") or []) + len(record.get("alignments") or []),
         md={k: md[k] for k in ("notes", "priority", "project_name", "proposal", "columns", "capture_piezo_chi",
-                               "past_positions", "to_confirm") if k in md})
+                               "past_positions", "to_confirm", "gone") if k in md})
 
 
 class SampleBook:
@@ -320,7 +323,7 @@ class SampleBook:
             if hid:
                 slot = holder.get("magazine_slot")
                 holders.append(dict(id=hid, name=holder.get("name"), sample_ids=[s["id"] for s in found],
-                                    proposal=(holder.get("md") or {}).get("proposal"),
+                                    proposal=(holder.get("md") or {}).get("proposal"), layout=(holder.get("md") or {}).get("layout"),
                                     place=int(slot) if isinstance(slot, str) and slot.isdecimal() else None))
         content = dict(holders=holders, samples=samples, missing=missing,
                        mounted=magazine.get("measurement_holder_id"), active=magazine.get("active_sample_id"), homing=magazine.get("homing"))
@@ -381,6 +384,12 @@ class SampleBook:
                 self.load()
             found = [self.records.get("sample:" + i) for i in ids]
         return {s["id"]: (s["name"], s["md"].get("proposal")) for s in found if s}
+
+    def fallen(self, ids):
+        """The names of those samples that fell off their bar."""
+        with self.lock:
+            found = [self.records.get("sample:" + i) for i in ids]
+        return [s["name"] for s in found if s and s["md"].get("gone")]
 
     def whereabouts(self, sample_id):
         """Holder, version and piezo X and Y of a placed sample on the holder on the stage, else None."""
@@ -811,9 +820,15 @@ class SampleBook:
                        *("sample:" + s for s in homes)], edit)
         return dict(removed=len(homes))
 
+    def bar_clashes(self, rows, known):
+        """Bars named in the list that have samples already, and that samples new to the store would join."""
+        have = {h["name"]: len(h["sample_ids"]) for h in self.catalogue["holders"]}
+        joining = Counter(r.holder for r in rows if r.holder and have.get(r.holder) and (r.name, r.proposal) not in known)
+        return [dict(name=name, have=have[name], new=n) for name, n in joining.items()]
+
     def bring_in(self, spec, proposal):
         """Match rows to their proposal's samples by name. Present holders, and positions that someone saved or confirmed, are never touched."""
-        rows = [Row.model_validate(r) for r in read_rows(spec.headers, spec.rows, spec.roles)]
+        rows = [Row.model_validate(r) for r in read_rows(spec.headers, spec.rows, spec.roles, spec.units)]
         if not rows:
             raise ValueError("No sample names were found in that column")
         for row in rows:
@@ -825,6 +840,28 @@ class SampleBook:
         if repeated:
             raise ValueError("Each name can appear once. Repeated: " + ", ".join(repeated[:8]) + ("…" if repeated[8:] else ""))
         known = {(s["name"], s["md"].get("proposal")): s for s in self.catalogue["samples"]}
+        matched = [r.name for r in rows if (r.name, r.proposal) in known]
+        if spec.names == "new":  # the same name again is another sample
+            taken = {k[0] for k in known} | {r.name for r in rows}
+            for row in rows:
+                if (row.name, row.proposal) in known:
+                    n = 2
+                    while f"{row.name} ({n})" in taken:
+                        n += 1
+                    row.name = f"{row.name} ({n})"
+                    taken.add(row.name)
+        clashes = self.bar_clashes(rows, known)
+        for clash in clashes:  # a bar that has samples already: add to it, or a new bar with another name
+            answer = spec.bars.get(clash["name"], "")
+            if answer and answer != "add":
+                if any(h["name"] == answer for h in self.catalogue["holders"]):
+                    raise ValueError(f"There is a bar called “{answer}” already. Choose another name for the new one")
+                for row in rows:
+                    if row.holder == clash["name"] and (row.name, row.proposal) not in known:
+                        row.holder = answer
+            clash["answered"] = bool(answer)
+        if not spec.dry_run and any(not c["answered"] for c in clashes):
+            raise ValueError(f"Say for {', '.join(c['name'] for c in clashes if not c['answered'])} whether to add to the bar that is there, or make a new bar")
         # One rack can carry samples of several proposals, so a holder is shared by all in the list.
         holders = {}
         for own in (None, *sorted({r.proposal for r in rows if r.proposal}), proposal):
@@ -868,7 +905,7 @@ class SampleBook:
         home = holders.get(spec.holder)
         xs = [abs(r.position[k]) for r in located for k in ("piezo_x", "piezo_y") if k in r.position]
         wide = bool(beyond_reach) and max(xs, default=0) > 10000 and "stage_x" not in spec.roles
-        reply = dict(home=home, positions=sum(bool(p["pose"]) for p in plan), positions_kept=stays, beyond=beyond_reach[:200], wide=wide,
+        reply = dict(clashes=clashes, matched=len(matched), matched_names=matched[:5], converted=conversions(spec.headers, spec.roles, spec.units), home=home, positions=sum(bool(p["pose"]) for p in plan), positions_kept=stays, beyond=beyond_reach[:200], wide=wide,
                      millimetres=len(xs) > 2 and 0 < max(xs) <= 100, new=counts["new"], changed=counts["changed"], same=counts["same"], kept_holder=kept,
                      proposals=proposals,
                      new_holders=list(added_holders), rows=[

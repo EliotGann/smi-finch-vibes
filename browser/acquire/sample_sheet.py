@@ -9,10 +9,10 @@ import re
 ROWS, COLUMNS, BYTES = 5000, 100, 10_000_000
 # Headings that already are the metadata name, give or take capitals and spaces.
 EXACT = dict(name=("samplename",), project=("projectname",), proposal=("proposalid", "datasession"),
-             holder=("holder", "holdername"), notes=("notes", "details"))
+             holder=("holder", "holdername", "bar", "barname", "barid", "barno", "barnumber", "barholder", "holderbar"), notes=("notes", "details"))
 # Likely ones, best first. "*" matches anywhere in the heading; the user confirms each.
 LIKELY = dict(
-    holder=("sampleholder", "holderid", "bar", "plate"),
+    holder=("sampleholder", "holderid", "holderno", "holdernumber", "samplebar", "cassette", "rack", "stick", "tray", "plate"),
     proposal=("proposal", "proposalnumber", "projectid", "*proposal"),
     project=("project", "*project"),
     name=("name", "sample", "sampleid", "samplenumber", "sampleno", "*sample"),
@@ -26,12 +26,41 @@ PLACES = dict(piezo_x=("piezox", "xpiezo", "xum", "xm", "finex", "piezoxum", "pi
 EXACT.update(PLACES)
 LIKELY.update(piezo_x=("x",), piezo_y=("y",), piezo_z=("z",), piezo_th=("th", "theta"))
 NUMBER = re.compile(r"[-+]?(0|[1-9]\d*)(\.\d+)?([eE][-+]?\d+)?")
+# A heading that says its unit, such as "X [mm]", "Pos X (um)" or "x position (µm)". The unit decides the stage, and is converted if the stage counts otherwise.
+UNITED = re.compile(r"\s*(?:(?P<pre>pos(?:ition)?|piezo|fine|stage|coarse|hexa|huber)[\s_.]*)?(?P<axis>[xyz])(?:[\s_.]*pos(?:ition)?\.?)?[\s_]*"
+                    r"(?:[\[(]\s*(?P<u1>nm|[µμu]m|mm|cm|m)\s*[\])]|[\s_/](?P<u2>nm|[µμu]m|mm|cm))\s*", re.I)
+MICROMETRES = {"nm": 1e-3, "um": 1, "mm": 1e3, "cm": 1e4, "m": 1e6}  # of each unit
+
+
+def unit_of(text):
+    return "um" if text.lower() in ("um", "µm", "μm") else text.lower()
+
+
+def with_units(headers):
+    """{role: column} and {column: unit} for headings that say their unit, such as "X [mm]". Piezo and fine mean the fine stage, stage, hexa, huber and coarse the coarse one."""
+    roles, units = {}, {}
+    for i, header in enumerate(headers):
+        found = UNITED.fullmatch(header)
+        if not found:
+            continue
+        unit = unit_of(found["u1"] or found["u2"])
+        pre = (found["pre"] or "").lower()
+        fine = pre in ("piezo", "fine") or (pre not in ("stage", "coarse", "hexa", "huber") and unit in ("nm", "um"))
+        role = f"{'piezo' if fine else 'stage'}_{found['axis'].lower()}"
+        if role not in roles:
+            roles[role], units[i] = i, unit
+    return roles, units
+
+
+def factor(unit, role):
+    """What a number in `unit` is multiplied with to count in the unit of the stage: micrometres for the fine stage, millimetres for the coarse one."""
+    return MICROMETRES[unit] / (1 if role.startswith("piezo") else 1000)
 
 
 def guess(headers):
     """Columns with a known meaning, and those that probably have one."""
     plain = [re.sub(r"[^a-z]", "", h.lower()) for h in headers]
-    roles, likely = {}, {}
+    roles, likely = with_units(headers)[0], {}
     for found, table in ((roles, EXACT), (likely, LIKELY)):
         for role, words in table.items():
             for word in words if role not in roles else ():
@@ -119,12 +148,13 @@ def parse(data, sheet=None):
         rows = rows[1:]
     headers = unique([*headers, *[""] * (width - len(headers))])
     roles, likely = guess(headers)
+    units = with_units(headers)[1]
     # A plain x or y with small numbers is in millimetres, so it means the coarse stage.
     sizes = [abs(float(r[i])) for k, i in likely.items() if k in ("piezo_x", "piezo_y") for r in rows
              if i < len(r) and re.fullmatch(r"[-+\u2212]?\d+(\.\d+)?", str(r[i] if r[i] is not None else "").replace("\u2212", "-"))]
     if sizes and max(sizes) <= 150:
         likely = {(k.replace("piezo_", "stage_") if k in ("piezo_x", "piezo_y", "piezo_z") else k): i for k, i in likely.items()}
-    return dict(headers=headers, rows=[r + [None] * (width - len(r)) for r in rows], roles=roles, likely=likely,
+    return dict(headers=headers, rows=[r + [None] * (width - len(r)) for r in rows], roles=roles, likely=likely, units={str(i): u for i, u in units.items()},
                 sheets=sheets, sheet=(sheet or sheets[0]) if sheets else None)
 
 
@@ -159,7 +189,13 @@ def proposal_id(text, name):
     return "pass-" + found[1]
 
 
-def read_rows(headers, rows, roles):
+def conversions(headers, roles, units):
+    """What a unit in a heading changes: the column, its unit, the stage it counts for and the factor, where that is not 1."""
+    return [dict(column=headers[i], unit=units[str(i)], role=role, factor=factor(units[str(i)], role)) for role, i in roles.items()
+            if role in PLACES and str(i) in (units or {}) and units[str(i)] in MICROMETRES and factor(units[str(i)], role) != 1]
+
+
+def read_rows(headers, rows, roles, units=None):
     if "name" not in roles or len(set(roles.values())) != len(roles) or not all(
             0 <= i < len(headers) for i in roles.values()):
         raise ValueError("Choose a different column for each of sample, project, proposal, holder, details and position")
@@ -175,13 +211,14 @@ def read_rows(headers, rows, roles):
         for role in PLACES:
             if text(row, role):
                 try:
-                    found[role] = float(text(row, role).replace("\u2212", "-"))
+                    found[role] = round(float(text(row, role).replace("\u2212", "-")) * scale.get(role, 1), 6)
                 except ValueError:
                     found[role] = math.nan
                 if not math.isfinite(found[role]):
                     raise ValueError(f"“{text(row, role)[:40]}” for “{text(row, 'name')}” is not a position. Correct it, or keep that column as information only")
         return found
 
+    scale = {role: factor(units[str(i)], role) for role, i in roles.items() if role in PLACES and units and units.get(str(i)) in MICROMETRES}
     used = set(roles.values())
     return [dict(name=text(r, "name"), holder=text(r, "holder"), notes=text(r, "notes") or None,
                  project=text(r, "project") or None, position=position(r), proposal=proposal_id(text(r, "proposal"), text(r, "name")),
