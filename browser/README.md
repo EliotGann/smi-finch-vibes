@@ -180,6 +180,8 @@ opening a scan opens one.
   run and do the rest when the queue is empty; close the photon shutter once nothing runs; return the bar if there is an exchanger; and a note for the morning. Finch does the steps in the background,
   also when the window is closed. The note is kept in Redis (db 2, `swaxssamples` + `handover`) with who and when and what is still to do (`left_over`), and is shown on every Control page to the next person until
   they press "I have read it"; older unread notes are kept.
+- **After this film, then bar X** (`night_check.bar_now`, "After this film" in Bars waiting): for a change at midnight. The film that runs is finished, then the chosen bar; what is left of the bar
+  on the stage waits behind it, and an `exchange_holder` for that bar is put in front of those steps. **Close it** in the queue bar closes the photon shutter that is open while nothing runs (after "Stop after this").
 - **Energy scans** (`acquire/edges.js`, `planner.measure`): from 3 % below the edge to 10 % above with steps of 5 : 1 : 3, finest
   within 1 %, about 80 energies. Always up or in turn, again backwards to check for damage, and a new spot for each energy.
   The last needs `energy_path` from smi-plans in the worker, and is greyed out without it.

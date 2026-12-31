@@ -92,7 +92,7 @@ export default function QueueBar({ state, status, navigate, staff }) {
       <div className="second">{state.exchanging && waits && !active && !notice ? <span role="alert">Start waits: {state.idle_blocker}</span> : waits && state.other_bar && !notice ? <span role="alert">{state.other_bar}. Change it before you press Start.</span> : (notice || dark || noBeam) ? <span role="alert">{(notice.length > 60 ? '' : notice) || dark || noBeam}{(dark || noBeam) && !notice && <HelpLink id="no-beam" title="What to do when there is no beam" />}{active && more && !notice && ` then ${more}`}</span>
         : active ? <span>{[running?.points > 1 && (done != null ? `image ${done} of ${running.points}` : `${running.points} images`), running?.seconds > 0 && `at least ${duration(running.seconds)}`,
           more && `then ${more}`, state.pause_pending ? 'pausing after this image…' : state.stop_pending ? 'the queue stops after this' : paused && beamOn].filter(Boolean).join(' · ')}</span>
-          : <span>{beamOn}</span>}</div>
+          : <span>{beamOn}{beamOn && !active && <button className="quiet-link" title="Closes the photon shutter now. Nothing runs" onClick={() => request('shutter', undefined, 'POST', { action: 'close' }).catch((err) => setNotice(err.message))}> Close it</button>}</span>}</div>
     </div>
     <NoteControl staff={staff} />
     {check && <StartCheck found={check} state={state} close={() => setCheck(null)} />}

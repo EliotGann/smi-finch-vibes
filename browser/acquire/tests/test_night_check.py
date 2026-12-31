@@ -58,3 +58,25 @@ def test_a_stop_at_the_first_film_waits_for_go_and_goes_on_by_itself_only_if_the
     bare, _ = rig(dict(a="seen", b="worked", c="seen"), caps=dict(plans=["exchange_holder", "load_sample"]))
     asyncio.run(night_check.stops(bare, "q1", 600))
     assert bare.add_batch.await_args.args[0]["items"][1] == dict(item_type="instruction", name="queue_stop")
+
+
+def test_a_bar_goes_next_after_the_film_that_runs_and_the_bar_that_runs_comes_back_after_it():
+    acq, items = rig(dict(a="seen", b="seen", c="seen"))
+    queue = SimpleNamespace(edit=AsyncMock(return_value="Moved."))
+    acq.backend.queue_controls = queue
+    after = []
+
+    async def add_batch(body):
+        first = next(i for i in items if i["item_uid"] == body["before_uid"])
+        at = items.index(first)
+        items.insert(at, dict(body["items"][0], item_uid="new"))
+        after.append(body)
+    acq.add_batch = add_batch
+    blocks = [b for b in asyncio.run(night_check.read(acq))[1] if b["holder_id"]]
+    cs = next(b for b in blocks if b["holder_id"] == "c")
+    reply = asyncio.run(night_check.bar_now(acq, "q1", cs["uids"]))
+    assert reply["message"] == "Moved." and after[0]["items"][0]["args"] == ["a"] and after[0]["before_uid"] == "u0"
+    queue.edit.assert_awaited_once()
+    assert queue.edit.await_args.args[:2] == ("move", cs["uids"]) and queue.edit.await_args.kwargs["before"] == "new"
+    with pytest.raises(Refused, match="queue changed"):
+        asyncio.run(night_check.bar_now(acq, "q1", ["nope"]))

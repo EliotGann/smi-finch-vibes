@@ -115,3 +115,23 @@ async def stops(acq, expected, seconds):
         await acq.add_batch({"items": steps, **({"before_uid": part[after]["item_uid"]} if after < len(part) else {"pos": "back"})})
         added += 1
     return dict(added=added)
+
+
+async def bar_now(acq, expected, uids):
+    """For a change at midnight: the film that runs is finished, then this bar. What is left of the bar that runs waits behind it, and the bar comes back for it."""
+    await checked(acq, expected)
+    items, blocks, _ = await read(acq)
+    lead = blocks[0] if blocks and not blocks[0]["holder_id"] else None
+    mine = next((b for b in blocks if b["holder_id"] and b["uids"] == uids), None)
+    if mine is None:
+        raise Refused("The queue changed. Look at it again")
+    before = (lead or blocks[0])["uids"][0] if (lead or blocks[0])["uids"] else None
+    if lead and lead["uids"]:
+        if not lead["holder"]:
+            raise Refused("Finch cannot tell which bar is on the stage from what waits, so it cannot bring it back. Use Next instead")
+        await acq.add_batch({"items": [dict(item_type="plan", name="exchange_holder", args=[lead["holder"]])], "before_uid": lead["uids"][0]})
+        again = (await acq.backend.get("queue/get"))["items"]
+        at = next(n for n, i in enumerate(again) if i["item_uid"] == lead["uids"][0])
+        before = again[at - 1]["item_uid"]
+    status = await acq.backend.read("status")
+    return dict(message=await acq.backend.queue_controls.edit("move", uids, status.get("plan_queue_uid"), before=before))

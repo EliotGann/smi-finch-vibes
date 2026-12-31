@@ -1075,13 +1075,14 @@ class Acquisition:
             return await going_home.act(self, body)
         if resource == "night-check":
             action = body.get("action", "summary")
-            if action not in ("summary", "tour", "stops") or not self.backend.queue_controls or self.add_batch is None:
+            if action not in ("summary", "tour", "stops", "bar_now") or not self.backend.queue_controls or self.add_batch is None:
                 raise Refused("Looking at the queue before it starts is not available here")
             seconds = body.get("seconds") or 0
             if not isinstance(seconds, int) or not 0 <= seconds <= 86400:
                 raise Refused("The time must be between 0 and 24 hours")
             return await {"summary": lambda: night_check.summary(self), "tour": lambda: night_check.tour(self, body.get("expected")),
-                          "stops": lambda: night_check.stops(self, body.get("expected"), seconds)}[action]()
+                          "stops": lambda: night_check.stops(self, body.get("expected"), seconds),
+                          "bar_now": lambda: night_check.bar_now(self, body.get("expected"), body.get("uids") or [])}[action]()
         if resource == "login":
             return await self.change_login(body)
         if resource == "note":
