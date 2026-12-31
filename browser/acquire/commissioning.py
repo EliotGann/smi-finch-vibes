@@ -33,6 +33,15 @@ SHOTS = {"saxs": ["pil2M"], "waxs": ["pil900KW"], "both": ["pil2M", "pil900KW"],
 BACKGROUND_TASKS = "Worker has background tasks"
 
 
+def reason(result):
+    """Why a plan failed. Bluesky names only the device whose status failed; what went wrong is further up in its traceback."""
+    message = result.get("msg") or ""
+    if "Status(" in message:
+        causes = re.findall(r"^(?:[\w.]*\.)?(?!FailedStatus)\w*(?:Error|Exception|Timeout|Refused|Aborted): (.+)$", result.get("traceback") or "", re.M)
+        message = causes[-1] if causes else message
+    return message[:2000]
+
+
 class Refused(ValueError):
     """No plan was submitted."""
 
@@ -318,7 +327,7 @@ class Commissioning:
                     state="finished",
                     outcome=result["exit_status"],
                     run_uids=result.get("run_uids") or [],
-                    message=(result.get("msg") or "")[:2000],
+                    message=reason(result),
                 )
                 self.finished_at = time.monotonic()
                 return

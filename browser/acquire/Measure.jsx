@@ -96,7 +96,7 @@ export default function Measure({ state, bookmarks, request }) {
     : here ? (!name.trim() ? 'Enter a name for this measurement.' : on.includes('incidence') || settings.beside || +settings.moveX || +settings.moveY ? 'Incidence angles, backgrounds and shifts need samples from the list.' : problemOf(settings))
       : !chosen.length ? 'Choose samples first, or measure where the stage is now.'
         : loose ? 'Some of these samples are on no bar or holder.'
-          : on.includes('temperature') && status && !stages.includes(settings.heater) ? `The heating stage ${settings.heater === 'linkam' ? 'Linkam' : 'Lakeshore'} is not connected.`
+          : on.includes('temperature') && status && !stages.includes(settings.heater) ? `The heating stage ${settings.heater === 'linkam' ? 'Linkam' : 'Lakeshore'} is not connected, or not in use (Environment page).`
           : chosen.some(s => !hasPosition(s)) ? 'Some checked samples have no position yet. Place them on the Camera page.'
             : on.includes('incidence') && settings.align !== 'no' && !caps.align ? 'Aligning in the queue needs an update of the beamline software. Choose “no, use the saved angles”, or ask staff.' : problemOf(settings);
   // Nothing else waits, so what starts is the plan on this page.

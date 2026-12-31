@@ -18,7 +18,7 @@ from redis.exceptions import RedisError
 from tornado.httpclient import HTTPClientError
 
 from . import alignment, beam_setup, overlays, planner
-from .beamline_status import StatusStore, beamline_status, direct_beam, login_records
+from .beamline_status import HEATERS_USED, StatusStore, beamline_status, direct_beam, login_records, use_heater
 from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, check_setpoint, idle_blocker, pose_key
 from .lights import Lights
 from .login import Login
@@ -915,6 +915,12 @@ class Acquisition:
                 return await self.controls.direct_beam(body)
             finally:
                 self.beamline_time = -math.inf
+        if resource == "heater-use":
+            if body.get("heater") not in HEATERS_USED or type(body.get("use")) is not bool:
+                raise Refused("Unknown heating stage")
+            await asyncio.to_thread(use_heater, self.store, body["heater"], body["use"])
+            self.beamline_time = -math.inf
+            return dict(message="Changed")
         if self.controls and resource in ("shutter", "chamber", "linkam", "lakeshore", "go", "project", "proposal"):
             return await getattr(self.controls, resource)(body)
         if resource == "calibrate":

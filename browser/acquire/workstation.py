@@ -12,7 +12,7 @@ from PIL import Image
 from tornado.httpclient import AsyncHTTPClient, HTTPRequest, HTTPClientError
 
 from .addresses import BOOK
-from .commissioning import Refused, Rejected, idle_blocker
+from .commissioning import Refused, Rejected, idle_blocker, reason
 from .describe import describe
 from .progress import Progress
 from .queue_controls import available
@@ -30,7 +30,7 @@ def summarize(item):
         "name": item.get("name"),
         # The worker ends the scan of a film that could not be aligned without a run.
         "outcome": "skipped" if result.get("exit_status") == "completed" and not result.get("run_uids") and not result.get("scan_ids") and needs_alignment(item) else result.get("exit_status"),
-        "message": result.get("msg", "")[:2000],
+        "message": reason(result),
         "started": result.get("time_start"),
         "finished": result.get("time_stop"),
         "scan_ids": (result.get("scan_ids") or [])[-1:],

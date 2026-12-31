@@ -84,6 +84,14 @@ function Trend({ points }) {
   </figure>;
 }
 
+// A heating stage that is not used is ignored everywhere, for everybody, until somebody uses it again.
+function Used({ name, heater, now, post, children }) {
+  if (now?.used === false) return <section aria-label={name}><h3>Heating stage ({name})</h3><p>Not in use, so Finch ignores it.</p>
+    <div className="actions"><button onClick={() => post('heater-use', { heater, use: true })}>Use it</button></div></section>;
+  return <div className="heater-used">{children}<button className="quiet-link" title="It disappears from the status bar and the plans, in all windows, until somebody uses it again"
+    onClick={() => (!now?.heating || window.confirm(`${name} is still on.\n\nFinch would ignore it, but it keeps heating. Turn it off first if it should be off.\n\nIgnore it anyway?`)) && post('heater-use', { heater, use: false })}>{name} is not in use</button></div>;
+}
+
 function Linkam({ status, state, post }) {
   const [temperature, setTemperature] = useState(''), [rate, setRate] = useState('');
   const [trend] = usePoll('linkam-trend', 5000);
@@ -117,7 +125,6 @@ function Lakeshore({ status, state, post }) {
   const valid = temperature.trim() !== '' && Number.isFinite(+temperature), can = plans.includes('lakeshore_set');
   const free = state?.connected && state.idle && !BUSY.includes(state.command?.state);
   const command = /^lakeshore_/.test(state?.command?.plan) ? state.command : null;
-  if (!present && !can) return null;
   return <section aria-label="Lakeshore">
     <h3 title="The heating stage on the Lakeshore controller">Heating stage (Lakeshore)</h3>
     {present ? <p><strong>{now.temperature.toFixed(1)} °C</strong> → {now.setpoint} °C · {now.heating ? 'on' : 'off'}</p> : <p>Not connected: it reports no temperature.</p>}
@@ -147,8 +154,8 @@ export function Environment({ state, staff, request }) {
     {(problem || error) && <p role="alert">{problem || error}</p>}
     {state?.controls?.message && <p role="status">{state.controls.message}</p>}
     <Chamber {...{ status, state, staff, post }} />
-    <Linkam {...{ status, state, post }} />
-    <Lakeshore {...{ status, state, post }} />
+    <Used name="Linkam" heater="linkam" now={status?.linkam} post={post}><Linkam {...{ status, state, post }} /></Used>
+    <Used name="Lakeshore" heater="lakeshore" now={status?.lakeshore} post={post}><Lakeshore {...{ status, state, post }} /></Used>
   </div>;
 }
 

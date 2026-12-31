@@ -8,8 +8,15 @@ from .addresses import BOOK, LAKESHORE, LINKAM, SETUP, STATUS
 from .readbacks import attenuation, foils, number, photon_energy
 from .shared_redis import redis_client
 
+HEATERS = "swaxsconfig:finch.heaters"  # {"linkam": in use, "lakeshore": in use}, for all windows
+HEATERS_USED = dict(linkam=True, lakeshore=False)
 DIRECT_BEAM = "swaxsstatus:direct_beam"  # staff hold the fast shutter open; the worker writes and ends it
 VENTED_TORR, PUMPED_TORR = 700, 0.007
+
+
+def use_heater(store, heater, used):
+    now = store.ask(3, HEATERS)[0] or {}
+    store.clients[3].set(HEATERS, json.dumps({**now, heater: used}))
 
 
 def direct_beam(store, sure=False):
@@ -78,8 +85,10 @@ def chamber_state(pressure, published):
 
 def beamline_status(store):
     raw = readbacks.read_many({**{name: BOOK.get(name) for name in STATUS}, **foils()})
-    linkam = readbacks.read_numbers({name: BOOK.get(f"linkam_{name}") for name in LINKAM})
-    lakeshore = readbacks.read_numbers({name: BOOK.get(f"lakeshore_{name}") for name in LAKESHORE})
+    # A controller that nobody uses can still answer now and then, which would come and go on every page.
+    use = {**HEATERS_USED, **(store.read(3, HEATERS)[0] or {})}
+    linkam = readbacks.read_numbers({name: BOOK.get(f"linkam_{name}") for name in LINKAM if use["linkam"]})
+    lakeshore = readbacks.read_numbers({name: BOOK.get(f"lakeshore_{name}") for name in LAKESHORE if use["lakeshore"]})
     setup = readbacks.read_numbers({name: BOOK.get(name) for name in SETUP})
     chamber, busy, down = store.read(3, "swaxsstatus:chamber", "swaxsstatus:re_busy", "swaxsstatus:beam_down")
     # The RunEngine's own metadata, which every new run carries.
@@ -115,10 +124,10 @@ def beamline_status(store):
         saxs_moving=None if setup["saxs_moving"] is None else setup["saxs_moving"] == 0,
         feedback=dict(pitch=None if setup["feedback_pitch"] is None else setup["feedback_pitch"] == 0,
                       roll=None if setup["feedback_roll"] is None else setup["feedback_roll"] == 0),
-        linkam=dict(linkam, heating=linkam["heating"] == 1),
+        linkam=dict({**dict.fromkeys(LINKAM), **linkam}, heating=linkam.get("heating") == 1, used=use["linkam"]),
         # Without a sensor it reports absolute zero.
-        lakeshore=dict(temperature=t if (t := lakeshore["temperature"]) is not None and -270 < t < 1000 else None,
-                       setpoint=None if lakeshore["setpoint"] is None else round(lakeshore["setpoint"] - 273.15, 2), heating=bool(lakeshore["range"])),
+        lakeshore=dict(temperature=t if (t := lakeshore.get("temperature")) is not None and -270 < t < 1000 else None,
+                       setpoint=None if lakeshore.get("setpoint") is None else round(lakeshore["setpoint"] - 273.15, 2), heating=bool(lakeshore.get("range")), used=use["lakeshore"]),
         detectors=dict(saxs=raw["saxs_detector"], waxs=raw["waxs_detector"]),
         scan={k: busy.get(k) for k in ("plan", "scan_id", "sample_name", "since")} if busy else None,
         proposal=proposal,
