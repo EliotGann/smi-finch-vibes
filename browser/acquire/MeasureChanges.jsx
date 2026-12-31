@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { CHANGES, apart, imagesOf, numbers, temperatures } from './changes';
 import { EDGES, edgeName, energyCount, regionsAt } from './edges';
 
@@ -84,10 +84,13 @@ function step(s) {
 // The area for the new spots, and how far apart that puts them; along a line the distance can be typed instead.
 function Spots({ s, set }) {
   const count = (imagesOf(s) || []).reduce((a, b) => a * b, 1), films = s.on.includes('incidence'), high = films ? 0 : +s.spotsY;
+  const [typed, setTyped] = useState(null); // while typing, or every digit would be worked out anew
   const gap = apart(count, +s.spotsX, high), line = !(high > 0) && count > 1;
-  return <div className="editor"><div className="sizes"><label>within <Number_ {...{ s, set }} k="spotsX" label="Width of the spots (µm)" min="0" /> µm in X</label>
+  return <div className="editor">{!s.on.includes('time') && <label title="Such as 3 spots of each sample at every temperature"><Number_ {...{ s, set }} k="spotImages" label="Spots each time" min="1" step="1" /> {+s.spotImages > 1 ? 'spots each time' : 'spot each time'}{s.on.includes('temperature') && ', so at every temperature'}</label>}
+    <div className="sizes"><label>within <Number_ {...{ s, set }} k="spotsX" label="Width of the spots (µm)" min="0" /> µm in X</label>
     {!films && <label>and <Number_ {...{ s, set }} k="spotsY" label="Height of the spots (µm)" min="0" /> µm in Y</label>}</div>
-    {line ? <label>which is one every <input type="number" min="0" step="any" aria-label="Distance between the spots (µm)" value={+gap.toFixed(2)} onChange={(e) => +e.target.value > 0 && set({ spotsX: String(+(e.target.value * (count - 1)).toFixed(1)) })} /> µm for {count} images</label>
+    {line ? <label>which is one every <input type="number" min="0" step="any" aria-label="Distance between the spots (µm)" value={typed ?? +gap.toFixed(2)} onBlur={() => setTyped(null)}
+      onChange={(e) => { setTyped(e.target.value); if (+e.target.value > 0) set({ spotsX: String(+(e.target.value * (count - 1)).toFixed(1)) }); }} /> µm for {count} images</label>
       : count > 1 && <small>{count} images, {gap.toFixed(1)} µm apart. The beam should be smaller than that.</small>}
     {films && <small>Only along X: for films, Y is the height of the surface.</small>}</div>;
 }
@@ -102,9 +105,9 @@ export default function MeasureChanges({ s, set, caps, heater, here, fresh }) {
       <label className="choice"><input type="checkbox" checked={on} disabled={!on && Boolean(why(k))} onChange={() => toggle(k)} /> {CHANGES[k]}{why(k) && <small> ({why(k)})</small>}</label>
       {on && <div className="editor"><Editor {...{ s, set, caps }} /></div>}
     </div>; })}
-    {s.on.length > 0 && !s.on.includes('positions') && <div className={s.spots ? 'change on' : 'change'}>
+    {!s.on.includes('positions') && <div className={s.spots ? 'change on' : 'change'}>
       <label className="choice" title={fresh ? 'The beam damages many samples. The spots are spread evenly over an area around the sample position.' : ''}>
-        <input type="checkbox" checked={s.spots} disabled={!fresh && !s.spots} onChange={(e) => set({ spots: e.target.checked })} /> A new spot for every image</label>
+        <input type="checkbox" checked={s.spots} disabled={!fresh && !s.spots} onChange={(e) => set({ spots: e.target.checked })} /> New spots, never the same place twice</label>
       {!fresh && <small>New spots need an update of the beamline software. Ask staff.</small>}
       {s.spots && <Spots {...{ s, set }} />}
     </div>}

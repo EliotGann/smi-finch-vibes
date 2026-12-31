@@ -310,7 +310,7 @@ def test_positions_in_a_list_are_kept_to_be_confirmed(lab):
 
     table = parse(b"name,x_piezo,y (um),z_piezo,x_hexa\nA,-54000,2700,3000,-12\nB,\xe2\x88\x9244000,2700,3000,0\nC,,,,\nD,99000,0,0,0\n")
     assert {**table["roles"], **table["likely"]} == dict(name=0, piezo_x=1, piezo_y=2, piezo_z=3, stage_x=4) and [*table["likely"]] == ["name"]
-    assert parse(b"sample,x,y\nA,1,2\n")["likely"].keys() == {"name", "piezo_x", "piezo_y"}
+    assert parse(b"sample,x,y\nA,1000,2\n")["likely"].keys() == {"name", "piezo_x", "piezo_y"}
     base = dict(piezo_x=0, piezo_y=0, piezo_z=1, stage_x=5, stage_y=6, stage_z=7)
     ask = dict(op="import", headers=table["headers"], rows=table["rows"], roles={**table["roles"], "name": 0}, base=base, limits=dict(piezo_x=(-65000, 65000)))
     check = lab.book.edit(dict(ask), "pass-1")
@@ -347,3 +347,10 @@ def test_a_bar_that_was_put_back_shifts_as_a_whole(lab):
     for s in lab.book.read(fresh=True)["samples"]:
         assert (s["nominal"]["piezo_x"], s["nominal"]["piezo_y"], s["nominal"]["stage_x"]) == (101, 2, 4) and s["nominal"].get("stage_y") is None
         assert s["md"]["to_confirm"] and s["md"]["past_positions"][-1]["nominal"]["piezo_x"] == 1
+
+
+def test_small_numbers_are_millimetres_of_the_coarse_stage():
+    from acquire.sample_sheet import parse
+    likely = lambda rows: set(parse(("name,x,y\n" + rows).encode())["likely"]) - {"name"}
+    assert likely("S1,-2.0,0.3\nS2,-7.5,0.3\n") == {"stage_x", "stage_y"}
+    assert likely("S1,-2000,300\nS2,-7500,300\n") == {"piezo_x", "piezo_y"} == likely("S1,,\n")

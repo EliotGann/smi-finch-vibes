@@ -37,13 +37,13 @@ export function FillBar({ fill, edit, holder, beside }) {
   const confirmAll = () => window.confirm(`Confirm ${flagged.length} positions? Do this only after you looked at them on the camera.`)
     && fill.run(() => edit({ op: 'confirm', samples: flagged.map(version) }));
   // Beside the picture it keeps its place, so that a click meant for its neighbour does not open it.
-  if (beside && !ready) return <section className="fill-bar beside"><button disabled title="Place two samples first">Place the others by spacing…</button></section>;
+  if (beside && !ready) return <section className="fill-bar beside"><button disabled title="Place two samples first">All others by spacing…</button></section>;
   if (!ready && !flagged.length && !notice) return null;
   const waiting = fill.list.length - fill.list.filter(hasPosition).length;
   return <section className={`fill-bar ${beside ? 'beside' : ''}`} aria-label="Fill the bar">
     {ready && <>
       <button className={beside ? 'primary' : ''} aria-expanded={open} onClick={() => setOpen(!open)} title="Works out the positions of the samples that have none, from two that are placed">
-        {beside ? `Place all ${waiting > 0 ? waiting : 'others'} by spacing…` : `Place the rest of ${holder || 'the bar'}…`}</button>
+        {beside ? `All ${waiting > 0 ? waiting : 'others'} by spacing…` : `Place the rest of ${holder || 'the bar'}…`}</button>
       {open && <div className="fill-plan">
         <button type="button" className="close" aria-label="Close" onClick={() => setOpen(false)}>×</button>
         <b>{plan?.pitch ? 'The wells of the plate' : 'Distance from one sample to the next'}</b>

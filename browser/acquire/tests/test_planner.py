@@ -125,9 +125,9 @@ def films(count=2, **more):
 def test_grazing_films_are_aligned_and_every_image_gets_a_spot():
     plan, scans = films(3, arc=[0, 20], incidence=[0.1, 0.2, 0.3], align=dict(when='missing', angle=0.12), spots=(1000, 0), aligned={'s1'})
     assert [i['name'] for i in plan['items']] == ['align_sample', 'acquire_from_spec', 'load_sample', 'acquire_from_spec', 'align_sample', 'acquire_from_spec']
-    assert plan['items'][0]['args'] == ['h', 's0', 1.0, 1e4, 'alignment_gisaxs', 0.12, '', True]
+    assert plan['items'][0]['args'] == ['h', 's0', 1.0, 1e4, 'alignment_gisaxs', 0.12, '', True, False]
     assert scans[0]['geometry'] == 'reflection' and [a['type'] for a in scans[0]['axes']] == ['motor', 'incidence']
-    assert scans[2]['spots'] == dict(x=[-500, -300, -100, 100, 300, 500], y=[0] * 6, center=[2000, 7])
+    assert scans[2]['spots'] == dict(x=[-500, -300, -100, 100, 300, 500], center=[2000, 7]) and scans[2]['context'] == dict(piezo_x='piezo.x')
     assert plan['images'] == 18 and plan['seconds'] == 18 + 2 * 90
     hexa, scans = films(1, incidence=[0.1], align=dict(routine='alignement_gisaxs_hex'))
     assert scans[0]['context'] == dict(th_axis='stage.th')
@@ -138,7 +138,8 @@ def test_all_samples_at_one_arc_angle_and_temperature_before_the_next():
     seen = [(s['axes'][0]['values'][0], s['axes'][1]['values'][0], s['name']) for s in scans]
     assert seen[:5] == [(30, 0, 'film0'), (30, 0, 'film1'), (30, 20, 'film1'), (30, 20, 'film0'), (60, 20, 'film0')] and len(seen) == 12
     assert [i['name'] for i in plan['items']].count('align_sample') == 6
-    assert [s['axes'][0]['soak'] for s in scans] == [60, 0, 0, 0] * 3
+    assert [s['axes'][0]['soak'] for s in scans] == [0] * 12  # the alignment waited already
+    assert [i['args'][8:] for i in plan['items'] if i['name'] == 'align_sample'][:3] == [[False, 30, 60], [False], [False, 60, 60]]
 
 
 def test_a_rotation_series_with_references_and_background():
@@ -242,8 +243,8 @@ def test_no_saxs_in_the_shadow_when_every_angle_is_a_round_of_its_own():
 
 
 def test_films_are_only_spread_along_the_surface():
-    for more in (dict(spots=(100, 100)), dict(pattern=dict(height=10, ny=2))):
-        with pytest.raises(ValueError, match='only be spread in X'):
+    for more in (dict(offset=(0, 5)), dict(background=(0, 100)), dict(spots=(100, 100)), dict(pattern=dict(height=10, ny=2))):
+        with pytest.raises(ValueError, match='only go along X'):
             films(1, incidence=[0.1], **more)
 
 

@@ -21,7 +21,7 @@ function useSettings() {
 function ownSettings(sample, { on, mapX, mapNx, mapY, mapNy, mapStart }) {
   const columns = Object.entries(details(sample));
   const read = (test) => { const [, v] = columns.find(([k]) => test.test(k)) || []; return v !== '' && v != null && Number.isFinite(+v) ? +v : null; };
-  const found = {}, exposure = read(/^exposure\b/i), length = read(/^(scan )?length\b/i), points = read(/^points\b/i), step = read(/^step\b/i), turn = read(/^(phi|rotation)\b/i);
+  const found = {}, exposure = read(/^exposure\b/i), length = read(/^(scan )?length\b/i), points = read(/^points\b/i), step = read(/^step\b/i), turn = read(/^(phi|rotation|zero angle|zero)\b/i);
   if (exposure > 0) found.exposure = exposure;
   const offset = [read(/^offset x\b/i) || 0, read(/^offset y\b/i) || 0];
   if (offset.some(Boolean)) found.offset = offset;
@@ -117,6 +117,7 @@ export default function Measure({ state, bookmarks, request }) {
     <fieldset disabled={busy}>
       <legend>Samples</legend>
       <label className="choice"><input type="radio" checked={!here} onChange={() => setHere(false)} /> {!chosen.length ? 'Samples from the list' : chosen.length === 1 ? '1 sample from the list' : `${chosen.length} samples from the list`}</label>
+      <label className="choice"><input type="radio" checked={here} onChange={() => setHere(true)} /> Only where the stage is now (nothing moves)</label>
       {!here && <>
         <button type="button" className={strays || !chosen.length ? 'primary' : ''} disabled={!onHolder.length || (chosen.length === onHolder.length && !strays)} onClick={() => setMarked(onHolder)}>
           {strays ? 'Use instead' : 'Choose'} all {onHolder.length} placed on {stage || 'the bar or holder on the stage'}</button>
@@ -132,7 +133,6 @@ export default function Measure({ state, bookmarks, request }) {
         {chosen.length > 0 && <ol className="measure-samples">{chosen.map((s, i) => <li key={s.id} className={s.holder_id === mounted ? '' : 'stray'}><button type="button" aria-label={`${s.name} earlier`} title="Measure it earlier" disabled={!i} onClick={() => { const next = [...marked], a = next.findIndex(m => m.id === s.id), b = next.findIndex(m => m.id === chosen[i - 1].id); [next[a], next[b]] = [next[b], next[a]]; setMarked(next); }}>↑</button> {s.name}{s.holder_id !== mounted && ` (on ${s.holder || 'no holder'})`}{fates[s.id] && <small className="fate">{fates[s.id].word}</small>}
           <button type="button" aria-label={`Leave out ${s.name}`} onClick={() => setMarked(marked.filter(m => m.id !== s.id))}>×</button></li>)}</ol>}
       </>}
-      <label className="choice"><input type="radio" checked={here} onChange={() => setHere(true)} /> Only where the stage is now (nothing moves)</label>
       {here && <label>Sample name <input aria-label="Name of this measurement" value={name} maxLength={128} onChange={e => setName(e.target.value)} /></label>}
     </fieldset>
     <fieldset disabled={busy}>

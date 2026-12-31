@@ -5,6 +5,7 @@ const RESULT = { completed: 'done', stopped: 'stopped', aborted: 'stopped', fail
 
 export function resultOf(item) {
   if (item.dark) return { key: 'dark', text: `without beam: ${item.dark}` };
+  if (item.unaligned && item.outcome === 'completed') return { key: 'unaligned', text: 'done, but its surface could not be aligned' };
   const word = RESULT[item.outcome] || item.outcome || 'unknown';
   return { key: word, text: word === 'failed' && item.message ? `failed: ${item.message.split('\n')[0].slice(0, 120)}` : word };
 }
@@ -16,7 +17,7 @@ export default function QueueDone({ state, request, view }) {
   if (!done.length) return null;
   const count = {};
   done.forEach((i) => { const { key } = resultOf(i); count[key] = (count[key] || 0) + 1; });
-  const bad = [['dark', 'without beam'], ['failed', 'failed'], ['stopped', 'stopped']].filter(([k]) => count[k]).map(([k, text]) => `${count[k]} ${text}`);
+  const bad = [['dark', 'without beam'], ['unaligned', 'not aligned'], ['failed', 'failed'], ['stopped', 'stopped']].filter(([k]) => count[k]).map(([k, text]) => `${count[k]} ${text}`);
   async function repeat(item, confirmed) {
     setBusy(item.uid);
     setNotice('');

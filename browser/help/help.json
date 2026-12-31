@@ -51,9 +51,9 @@
           "text": "Place the first and the last sample of the bar on the camera, as in Place samples on a bar, one by one. The two that are farthest apart give the best spacing, because a small error grows with the distance."
         },
         {
-          "text": "Press Add or place samples. Beside ◀ Back, Click NAME, Skip ▶ and Step to it there is now Place all N by spacing…; press it. The panel is called Distance from one sample to the next and shows the spacing in each axis and the first positions. Positions from says how Finch counts: Slot on bar takes each sample's number from the spreadsheet times the spacing, so empty slots are right; the order on the holder counts the samples as listed. You can type another spacing, and Use the measured spacing goes back. Samples that would be out of the stage's reach are named and not placed.",
+          "text": "Press Add or place samples. Beside ◀ Back, Click NAME, Skip ▶ and Step to it there is now All N by spacing…; press it. The panel is called Distance from one sample to the next and shows the spacing in each axis and the first positions. Positions from says how Finch counts: Slot on bar takes each sample's number from the spreadsheet times the spacing, so empty slots are right; the order on the holder counts the samples as listed. You can type another spacing, and Use the measured spacing goes back. Samples that would be out of the stage's reach are named and not placed.",
           "picture": "place-5-all.webp",
-          "alt": "The panel Place all by spacing with the spacing and the first positions"
+          "alt": "The panel All others by spacing with the spacing and the first positions"
         },
         {
           "text": "Press Place N samples, to be confirmed. The positions are now worked out, not yet confirmed: the list says To be confirmed and a half-filled circle stands beside the name."
@@ -626,7 +626,7 @@
         "place all by spacing"
       ],
       "text": [
-        "A position that Finch calculated from other samples (Place all by spacing) and that nobody has looked at yet. The list shows To be confirmed and a half-filled circle; a position you saved by clicking on the camera is confirmed.",
+        "A position that Finch calculated from other samples (All others by spacing) and that nobody has looked at yet. The list shows To be confirmed and a half-filled circle; a position you saved by clicking on the camera is confirmed.",
         "Look at some on the camera. Correct a wrong one by clicking it in the picture. Then press Confirm all in the sample list. A scan at a position that is not confirmed may miss the film, and Measure samples says so."
       ]
     },
@@ -638,7 +638,7 @@
         "spacing"
       ],
       "text": [
-        "A column of a sample spreadsheet that says which place on the bar a sample sits in (1, 2, 3 …). Place all by spacing can multiply the slot number by the spacing, so that a gap in the bar stays a gap."
+        "A column of a sample spreadsheet that says which place on the bar a sample sits in (1, 2, 3 …). All others by spacing can multiply the slot number by the spacing, so that a gap in the bar stays a gap."
       ]
     },
     {

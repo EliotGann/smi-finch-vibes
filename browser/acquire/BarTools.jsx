@@ -43,7 +43,7 @@ export function CheckPositions({ list, holder, edit, request, why, going, place,
   });
   return <div className="check-positions" role="group" aria-label="Check positions">
     {now ? <>
-      <span>{going ? <>Going to <b>{now.name}</b>…</> : <>Is <b>{now.name}</b> in the beam?</>} ({open.length} left)</span>
+      <span>{going ? <>Going to <b>{now.name}</b>…</> : <>Is <b>{now.name}</b> in the beam?</>} ({open.length} left) <small>The cross in the picture marks the beam.</small></span>
       <button className="primary" disabled={busy || Boolean(why)} title={why} onClick={right}>{next ? 'Yes, go to the next' : 'Yes, that was the last'}</button>
       {open.length > 2 && <button disabled={busy} onClick={rest}>Yes to all the rest…</button>}
       <button disabled={busy} title="Then click its right place in the picture" onClick={() => place(now.id)}>No, place it again</button>

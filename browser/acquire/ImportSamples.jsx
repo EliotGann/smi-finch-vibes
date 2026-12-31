@@ -33,8 +33,9 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
   const [check, setCheck] = useState(null), [problem, setProblem] = useState(''), [busy, setBusy] = useState(false);
   const [skip, setSkip] = useState([]), [bar, setBar] = useState(''), [there, setThere] = useState(false);
   const spec = table && { op: 'import', headers: table.headers, rows: table.rows, roles, skip, holder: bar };
-  const waiting = Object.keys(likely).length, homeless = !table || roles.holder === undefined || table.rows.some((r) => r[roles.name] != null && r[roles.holder] == null);
   const roleOf = (map, i) => Object.keys(map).find((role) => map[role] === i);
+  const kept = table ? table.headers.filter((h, i) => roleOf(roles, i) === undefined) : [];
+  const waiting = Object.keys(likely).length, homeless = !table || roles.holder === undefined || table.rows.some((r) => r[roles.name] != null && r[roles.holder] == null);
   const without = (map, i, role) => Object.fromEntries(Object.entries(map).filter(([r, n]) => n !== i && r !== role));
   function give(i, role) {
     setLikely(without(likely, i, role));
@@ -126,6 +127,7 @@ export default function ImportSamples({ request, edit, proposal, holders = [], m
         <p><b>{some(check.new, 'new sample')}</b>, {check.changed} to update, {check.same} unchanged, for {Object.entries(check.proposals).map(([p, n]) => `${p || 'no proposal'}${Object.keys(check.proposals).length > 1 ? ` (${n})` : ''}`).join(', ')}.
           {check.new_holders.length > 0 && ` Creates ${some(check.new_holders.length, 'holder')}: ${check.new_holders.join(', ')}.`}
           {' '}{check.positions > 0 ? `${some(check.positions, 'position')} from the list, to be confirmed on the camera.` : 'Saved positions stay as they are.'}
+          {kept.length > 0 && ` Kept with the data only: ${kept.join(', ')}.`}
           {check.positions_kept > 0 && ` ${some(check.positions_kept, 'sample keeps its', 'samples keep their')} own position, because someone saved or confirmed it.`}</p>
         {check.millimetres && <p role="alert">These positions are all below 100. The fine stage counts in micrometres (µm): are they in millimetres? Then correct the list, or choose the coarse stage.</p>}
         {check.beyond?.length > 0 && <p role="alert">{some(check.beyond.length, 'position is', 'positions are')} outside what the stage can reach and will be left out: {check.beyond.slice(0, 3).join('; ')}{check.beyond.length > 3 && ' …'}.{check.wide && ' Long bars move with the coarse stage, which counts in millimetres (164932 µm is 164.932 mm).'}</p>}

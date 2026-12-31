@@ -265,11 +265,13 @@ class SampleBook:
         holders = self.values(["holder:" + h for h in (records.get("magazine") or {}).get("holder_ids", [])])
         ids = [s for h in holders.values() for s in h.get("sample_ids", [])] + records.get(LOOSE, [])
         samples = self.values(["sample:" + s for s in dict.fromkeys(ids)])
-        # The worker keeps the result of an alignment beside the sample. A new position makes it void.
+        mounted = self.values(["mounted_at:" + h.removeprefix("holder:") for h in holders])
+        # The worker keeps the result of an alignment beside the sample. A new position or mounting makes it void.
         for key, found in self.values(["aligned:" + s.removeprefix("sample:") for s in samples]).items():
             sample = samples["sample:" + key.removeprefix("aligned:")]
             if found.get("place") == {k: v for k, v in (sample.get("refined") or sample.get("nominal") or {}).items()
-                                      if isinstance(v, (int, float)) and not isinstance(v, bool)}:
+                                      if isinstance(v, (int, float)) and not isinstance(v, bool)} \
+                    and (found.get("at") or 0) >= mounted.get(f"mounted_at:{sample.get('holder_id')}", 0):
                 sample["aligned"] = {k: found.get(k) for k in ("ok", "at", "axes", "problem", "angle")}
         self.records = {**records, **holders, **{k: summary(v) for k, v in samples.items()}}
         self.read_at = time.monotonic()
@@ -473,7 +475,8 @@ class SampleBook:
             if magazine.get("measurement_holder_id") != spec.previous or spec.holder_id not in magazine["holder_ids"]:
                 raise ValueError("Someone else changed which holder is on the stage. Look again")
             magazine["measurement_holder_id"] = spec.holder_id
-        self.transact(["magazine"], edit)
+            records["mounted_at:" + spec.holder_id] = time.time()  # alignments from before are no longer true
+        self.transact(["magazine", "mounted_at:" + spec.holder_id], edit)
 
     def order(self, spec, proposal):
         def edit(records):

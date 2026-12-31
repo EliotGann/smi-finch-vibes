@@ -119,6 +119,11 @@ def parse(data, sheet=None):
         rows = rows[1:]
     headers = unique([*headers, *[""] * (width - len(headers))])
     roles, likely = guess(headers)
+    # A plain x or y with small numbers is in millimetres, so it means the coarse stage.
+    sizes = [abs(float(r[i])) for k, i in likely.items() if k in ("piezo_x", "piezo_y") for r in rows
+             if i < len(r) and re.fullmatch(r"[-+\u2212]?\d+(\.\d+)?", str(r[i] if r[i] is not None else "").replace("\u2212", "-"))]
+    if sizes and max(sizes) <= 150:
+        likely = {(k.replace("piezo_", "stage_") if k in ("piezo_x", "piezo_y", "piezo_z") else k): i for k, i in likely.items()}
     return dict(headers=headers, rows=[r + [None] * (width - len(r)) for r in rows], roles=roles, likely=likely,
                 sheets=sheets, sheet=(sheet or sheets[0]) if sheets else None)
 

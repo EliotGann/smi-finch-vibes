@@ -177,7 +177,7 @@ function Controls() {
   return <>
     <header className="queue-toolbar">
       {staff ? <p>Live: {workstation_target} · Manager: {manager_state} · Worker: {worker_environment_state}</p>
-        : <p>Click a finished scan on the left for its details, or to open it in Analysis.</p>}
+        : <p>What waits and what was measured. View opens a scan in the Analysis window; the names of its images and its proposal are there too.</p>}
       {!staff && exists === false && <p role="alert">The worker is closed, so nothing can run. Ask beamline staff to open it.</p>}
       {staff && <><button type="button" role="switch" aria-label="Queue autostart" aria-checked={enabled === true}
         disabled={!known || autostart.isPending || status.data.lock?.environment}

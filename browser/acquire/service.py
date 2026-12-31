@@ -226,7 +226,9 @@ class Acquisition:
         for item in (*state["queue"], *state["history"], state.get("running_item")):
             if item and not item.get("sample") and item.get("sample_id") in names:
                 item["sample"] = names[item["sample_id"]]
+        failed = {s["id"] for s in catalogue.get("samples", []) if s.get("aligned") and not s["aligned"].get("ok")}
         for item in state["history"]:
+            item["unaligned"] = bool(item.get("grazing") and item.get("sample_id") in failed)
             if item.get("data") and "dark" not in item:
                 item["dark"] = self.lights.dark(item.get("started"), item.get("finished"))
 
@@ -562,8 +564,12 @@ class Acquisition:
                 waiting = (await self.backend.get("queue/get"))["items"]
             except Exception:
                 waiting = []
-            if waiting and waiting[-1].get("name") == "shclose":
-                place = {"before_uid": waiting[-1]["item_uid"]}
+            # Only tidying up may follow that step: back to the energy, the heater off.
+            for item in reversed(waiting):
+                if item.get("name") == "shclose":
+                    place = {"before_uid": item["item_uid"]}
+                if item.get("name") not in ("mv", "linkam_off", "move_stages"):
+                    break
         await self.add_batch({"items": items, **place})
 
     async def leftover_energy(self, energy):

@@ -57,7 +57,7 @@ def words(item):
             wait = axis.get("settle") or axis.get("soak") or axis.get("period") or max(0, (axis.get("every") or 0) - float(spec.get("exposure_s") or 0))
             waits += visits * float(wait)
         text = ", ".join(w for w, _ in found if w) + (", each image at a new spot" if spec.get("spots") else "")
-        return dict(sample=spec.get("name"), sample_id=(spec.get("md") or {}).get("sample_id"), data=True, points=points,
+        return dict(sample=spec.get("name"), sample_id=(spec.get("md") or {}).get("sample_id"), data=True, points=points, grazing=spec.get("geometry") == "reflection",
                     what=f"{detectors(spec.get('detectors') or [])} · {text or 'one image'}", seconds=points * float(spec.get("exposure_s") or 0) + waits, **({"again": True} if spec.get("scan_name") == "energy_scan_back" else {}))
     if name == "load_sample":
         return dict(sample_id=args[1], holder_id=args[0], what="Go to the sample", goes=True)

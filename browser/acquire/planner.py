@@ -312,7 +312,7 @@ def axes_of(m, energies, arc, center, shift=(0, 0), exposure=None):
         axis = m.pattern.axis(at)
         found.append((axis, f'{max(1, len(axis.params["x"]))} × {max(1, len(axis.params["y"]))} positions'))
     elif center is not None and not m.spots:  # beside the saved position, where going to the sample does not lead
-        found.append((Grid2D([shift[0]], [shift[1]], center), ''))
+        found.append((Grid2D([shift[0]], [] if m.incidence else [shift[1]], center), ''))
     if m.series:
         found.append((Axis('time', dict(n_frames=m.series.count, period=0, every=m.series.every)),
                       f'{m.series.count} times' + (f', one every {m.series.every:g} s' if m.series.every else '')))
@@ -328,7 +328,7 @@ def used_places(items):
             sample = spec['md']['sample_id']
             spots, grid = spec.get('spots'), next((a for a in spec['axes'] if a['type'] == 'spatial'), None)
             if spots:
-                places = [(spots['center'][0] + x, spots['center'][1] + y) for x, y in zip(spots['x'], spots['y'])]
+                places = [(spots['center'][0] + x, spots['center'][1] + y) for x, y in zip(spots['x'], spots.get('y') or [0] * len(spots['x']))]
             elif grid:
                 cx, cy = grid.get('center') or (0, 0)
                 places = [(x, y) for x in grid.get('x') or [cx] for y in grid.get('y') or [cy]]
@@ -403,8 +403,10 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
     soaks = m.soaks if m.soaks is not None else [m.soak] * len(temps)
     if len(soaks) != len(temps):
         raise ValueError('Give a waiting time for each temperature')
-    if m.incidence and ((m.spots and m.spots[1]) or (m.pattern and m.pattern.height and m.pattern.ny > 1) or m.creep[1]):
-        raise ValueError('At grazing incidence the height of the surface is Y, so spots and positions can only be spread in X')
+    film = bool(m.incidence)
+    if film and ((m.spots and m.spots[1]) or m.creep[1] or m.offset[1] or (m.background and m.background[1]) or any(p.offset[1] for p in m.samples)
+                 or any(p.height and p.ny > 1 for p in (m.pattern, *(s.pattern for s in m.samples)) if p)):
+        raise ValueError('At grazing incidence the height of the surface is Y, so spots, positions and offsets can only go along X')
     placed = m.pattern or m.spots or m.background or any(m.offset) or any(any(p.offset) for p in m.samples)
     if placed and any(at is None for at in ([p.at for p in m.samples] or [home])):
         raise ValueError('The position is not known, so the spots cannot be placed around it')
@@ -436,11 +438,11 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
     detectors = dict(both='SAXS and WAXS', saxs='SAXS', waxs='WAXS')[m.q]
     seconds, images, last = 0, 0, None
 
-    def visit(place, align=False):
+    def visit(place, align=False, heat=()):
         nonlocal active
         own = proposals.get(place.id)
         args = [place.holder_id, place.id, place.updated, reach_um]
-        items.append(dict(item_type='plan', name='align_sample', args=[*args, m.align.routine, m.align.angle, own or '', m.align.go_on]) if align else
+        items.append(dict(item_type='plan', name='align_sample', args=[*args, m.align.routine, m.align.angle, own or '', m.align.go_on, not m.arc, *heat]) if align else
                      dict(item_type='plan', name='load_sample', args=[*args, *([own] if own else [])]))
         if own and own != active:
             steps.append(f'Switch new data to {own}')
@@ -461,10 +463,13 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
         for n, (back, shift) in enumerate(passes):
             again, beside = m.energy_repeat and back, shift != (0, 0)
             attempt = place and m.align and (place.id, warm if m.align.when == 'temperature' else 0)
+            heats = False
             aligns = bool(attempt and not n and attempt not in tried and not (m.align.when == 'missing' and place.id in aligned))
             # The incidence angle counts from where the sample was aligned, so every scan starts by going there.
             if place and (not n or m.incidence):
-                visit(place, aligns)
+                # At a new temperature the alignment waits for it, since the film moves with the heat.
+                heats = aligns and temperature is not None and leads
+                visit(place, aligns, (temperature, soaks[warm]) if heats else ())
                 if aligns:
                     tried.add(attempt)
                     seconds += ALIGNING
@@ -485,8 +490,8 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
                 center = (center[0] + moved[place.id][0], center[1] + moved[place.id][1])
             axes, now = axes_of(mine, energies[::-1] if back else energies, arc, center if placed else None, shift, exposure)
             if temperature is not None:  # on every scan, so that a changed order of the queue cannot measure at another one
-                axes.insert(0, Axis('temperature', dict(values=[temperature], soak=soaks[warm] if leads and not n else 0, heater='linkam')))
-            context = dict(piezo_x='piezo.x', piezo_y='piezo.y') if placed else {}
+                axes.insert(0, Axis('temperature', dict(values=[temperature], soak=soaks[warm] if leads and not n and not heats else 0, heater='linkam')))
+            context = dict(piezo_x='piezo.x', **({} if film else {'piezo_y': 'piezo.y'})) if placed else {}
             if m.incidence and m.align and m.align.routine.endswith('hex'):
                 context['th_axis'] = 'stage.th'
             title = '_'.join([w for w, on in (('giwaxs', m.incidence), ('rotation', m.rotation), ('map', m.pattern), ('kinetics', m.series)) if on]
@@ -498,10 +503,11 @@ def measure(m: Measurement, reach_um, proposals=None, active=None, energy_now=No
             if offsets:
                 part = turn * ways + int(ways > 1 and back != down)
                 order = offsets[part * each:(part + 1) * each]
-                item['args'][0]['spots'] = dict(x=[x for x, _ in order], y=[y for _, y in order], center=[center[0] + shift[0], center[1] + shift[1]])
+                # A film keeps the height of its alignment, so its spots say nothing about Y.
+                item['args'][0]['spots'] = dict(x=[x for x, _ in order], **({} if film else {'y': [y for _, y in order]}), center=[center[0] + shift[0], center[1] + shift[1]])
             for k, axis in enumerate('xy'):  # a move beyond the limits would only fail hours later
                 spots = item['args'][0].get('spots')
-                reach = [center[k] + shift[k] + v for v in spots[axis]] if spots else [v for a in axes if a.type == 'spatial' for v in a.params[axis]]
+                reach = [center[k] + shift[k] + v for v in spots.get(axis, [])] if spots else [v for a in axes if a.type == 'spatial' for v in a.params[axis]]
                 low, high = (limits or {}).get(f'piezo_{axis}', (-math.inf, math.inf))
                 if reach and not (low <= min(reach) and max(reach) <= high):
                     raise ValueError(f'{name} would be measured at {axis.upper()} from {min(reach):g} to {max(reach):g} µm, but the fine stage only reaches from {low:g} to {high:g} µm')

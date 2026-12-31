@@ -358,6 +358,14 @@ def test_an_alignment_counts_until_the_sample_is_placed_again():
     s = book.catalogue["samples"][0]
     book.edit(dict(op="edit", sample_id=s["id"], updated=s["updated"], name="film b"), "pass-1")
     assert book.aligned() == {s["id"]}
+    hid = book.catalogue["mounted"]
+    book.edit(dict(op="holder", name="other"), "pass-1")
+    other = next(h["id"] for h in book.catalogue["holders"] if h["id"] != hid)
+    book.edit(dict(op="mount", holder_id=other, previous=hid), "pass-1")
+    book.edit(dict(op="mount", holder_id=hid, previous=other), "pass-1")
+    assert book.aligned() == set()  # a bar never sits exactly as before
+    client.set(PREFIX + "aligned:" + s["id"], json.dumps(dict(place=place, ok=True, at=9e9, axes={}, angle=0.1)))
+    assert book.aligned() == {s["id"]}
     s = book.catalogue["samples"][0]
     book.edit(dict(op="place", sample_id=s["id"], updated=s["updated"], pose=dict(pose, piezo_x=9.0)), "pass-1")
     assert book.aligned() == set()

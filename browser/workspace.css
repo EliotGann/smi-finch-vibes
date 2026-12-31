@@ -952,7 +952,7 @@ main:has(> .qserver-frame:not([hidden])) {
 .placing-bar > * { flex: none; }
 .placing-bar strong, .placing-bar [role=alert] { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .placing-bar button { padding: .15rem .5rem; }
-.placing-bar strong { padding: .15rem .6rem; border-left: .4rem solid #ff9a38; background: #fff3e6; color: #263b45; }
+.placing-bar strong { min-width: 9rem; padding: .15rem .6rem; border-left: .4rem solid #ff9a38; background: #fff3e6; color: #263b45; }
 .placing-bar em { font-style: normal; color: #8a4600; }
 .acquisition .add-sample { position: fixed; z-index: 20; box-sizing: border-box; width: 21rem; display: grid; gap: .4rem; padding: .7rem; background: white; border: 1px solid #aebfc6; border-top: 3px solid #ff9a38; box-shadow: 0 3px 12px #163b4b55; }
 .add-sample input, .add-sample select { width: 100%; }

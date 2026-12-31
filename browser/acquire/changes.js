@@ -48,7 +48,7 @@ export const STARTS = {
 
 export const FIRST = { on: [], q: 'both', exposure: '1', arc: '0, 20', arcLast: false, saxsFrom: '15', pictures: false, temps: '30, 60, 90', soak: '120', heaterOff: true, creepX: '0', creepY: '0', edge: 'Fe K', regions: regionsAt(EDGES['Fe K']), shift: '0', count: 80,
   back: true, order: 'alternate', repeat: false, incidence: '0.1, 0.2', align: 'once', routine: 'alignment_gisaxs', alignAngle: '0.15', goOn: true, phiFrom: '-60', phiTo: '60', phiStep: '1',
-  phiRef: true, phiZero: '0', mapX: '200', mapNx: '3', mapY: '0', mapNy: '1', mapStart: 'middle', times: '20', every: '10', spots: false, spotsX: '200', spotsY: '200',
+  phiRef: true, phiZero: '0', mapX: '200', mapNx: '3', mapY: '0', mapNy: '1', mapStart: 'middle', times: '20', every: '10', spots: false, spotImages: '1', spotsX: '200', spotsY: '200',
   moveX: '0', moveY: '0', beside: false, besideX: '0', besideY: '1000', suffix: '', condition: '', open: true, close: true };
 
 const OLD = { arc: ['arc'], energy: ['energy'], temperature: ['temperature'] };
@@ -69,9 +69,9 @@ export function wire(s) {
     ...(has('energy') ? { energy: { boundaries: boundaries(s), steps: s.regions.rows.map((r) => +r.step) }, energy_back: s.back, energy_order: s.order, energy_repeat: s.repeat } : {}),
     ...(has('incidence') ? { incidence: numbers(s.incidence), align: s.align === 'no' ? null : { routine: s.routine, angle: +s.alignAngle, when: s.align, go_on: s.goOn } } : {}),
     ...(has('positions') ? { pattern: { width: +s.mapX, height: has('incidence') ? 0 : +s.mapY, nx: +s.mapNx, ny: has('incidence') ? 1 : +s.mapNy, start: s.mapStart } } : {}),
-    ...(has('time') ? { series: { count: +s.times, every: +s.every } } : {}),
-    spots: spread && s.on.length ? [+s.spotsX, has('incidence') ? 0 : +s.spotsY] : null, offset: [+s.moveX || 0, +s.moveY || 0],
-    background: s.beside ? [+s.besideX, +s.besideY] : null };
+    ...(has('time') ? { series: { count: +s.times, every: +s.every } } : spread && +s.spotImages > 1 ? { series: { count: Math.round(+s.spotImages), every: 0 } } : {}),
+    spots: spread ? [+s.spotsX, has('incidence') ? 0 : +s.spotsY] : null, offset: [+s.moveX || 0, has('incidence') ? 0 : +s.moveY || 0],
+    background: s.beside ? [+s.besideX, has('incidence') ? 0 : +s.besideY] : null };
 }
 
 const all = (text, test = () => true) => { const v = numbers(text); return v.length > 0 && v.every((n) => Number.isFinite(n) && test(n)); };
@@ -92,7 +92,8 @@ export function problemOf(s) {
   if (has('incidence') && s.align !== 'no' && !(+s.alignAngle >= 0.02 && +s.alignAngle <= 2)) return 'Enter an angle between 0.02° and 2° for the alignment.';
   if (has('positions') && !((+s.mapNx > 1 && +s.mapX > 0) || (!has('incidence') && +s.mapNy > 1 && +s.mapY > 0))) return 'Enter at least 2 positions and a size above 0 µm.';
   if (has('time') && !(+s.times >= 2 && Number.isInteger(+s.times))) return 'Enter how many images to take over time, at least 2.';
-  if (s.spots && s.on.length && !has('positions') && !(+s.spotsX >= 0 && +s.spotsY >= 0 && Math.max(+s.spotsX, has('incidence') ? 0 : +s.spotsY) > 0)) return 'Enter the area for the new spots.';
+  if (s.spots && !has('positions') && !(+s.spotsX >= 0 && +s.spotsY >= 0 && Math.max(+s.spotsX, has('incidence') ? 0 : +s.spotsY) > 0)) return 'Enter the area for the new spots.';
+  if (s.beside && has('incidence') && !+s.besideX) return 'For films the background can only be beside the sample in X, because Y is the height.';
   if (s.beside && !(+s.besideX || +s.besideY)) return 'Enter how far beside the sample the background is.';
   if (!/^[A-Za-z0-9_.+-]*$/.test(s.suffix.trim())) return 'Use letters, digits, - _ + and . in the text added to the names.';
   return '';
@@ -109,5 +110,6 @@ export function imagesOf(s) {
   if (has('incidence')) n.push(numbers(s.incidence).length);
   if (has('positions')) n.push((+s.mapX > 0 ? +s.mapNx : 1) * (+s.mapY > 0 && !has('incidence') ? +s.mapNy : 1));
   if (has('time')) n.push(+s.times);
+  else if (s.spots && !has('positions') && +s.spotImages > 1) n.push(Math.round(+s.spotImages));
   return n;
 }
