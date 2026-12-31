@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from redis.exceptions import RedisError
 from tornado.httpclient import HTTPClientError
 
-from . import alignment, bar_photo, bars_many, beam_setup, exchanger, night, overlays, planner
+from . import alignment, bar_photo, bars_many, beam_setup, exchanger, going_home, night, night_check, overlays, planner
 from .beamline_status import HEATERS_USED, StatusStore, beamline_status, direct_beam, login_records, use_heater
 from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, check_setpoint, idle_blocker, pose_key
 from .lights import Lights
@@ -67,6 +67,7 @@ class Acquisition:
         self.cleanup.callback(self.close_top)
         self.place_book, self.pictures, self.kept_reference, self.reminding = None, beam_setup.Pictures(), None, None
         self.exchange_notes_book, self.tracker, self.exchange_seen, self.exchange_time = None, exchanger.Tracker(), None, -math.inf
+        self.handover_book, self.home, self.home_task = None, None, None
         self.store = self.controls = self.settings = self.access = None
         self.notes = Notes(self)
         self.login = Login()
@@ -226,6 +227,11 @@ class Acquisition:
             self.bookmarks = SampleBook(redis_client(2))
             self.cleanup.callback(self.bookmarks.close)
         return self.bookmarks
+
+    def handover(self):
+        if self.handover_book is None:
+            self.handover_book = going_home.Handover(self.samples().client)
+        return self.handover_book
 
     def photos(self):
         if self.photo_book is None:
@@ -517,6 +523,8 @@ class Acquisition:
             return await alignment.read(self, resource)
         if resource == "exchanger-state":
             return await exchanger.state(self)
+        if resource == "handover-state":
+            return await going_home.state(self)
         if resource in ("setup-state", "setup-image"):
             return await beam_setup.read(self, resource, params)
         if resource == "note-state":
@@ -670,6 +678,7 @@ class Acquisition:
                     raise Refused(f"“{other}” and “{name}” were saved at different places of the coarse stage (Huber), and this worker moves only the "
                                   "fine stage between samples. Ask staff to update the profile")
         asks, guessed = [], [name for name, _, maybe in saved if maybe]
+        taken = sum(maybe == "taken" for _, _, maybe in saved)
         if self.store and (check := (await self.beamline_state(max_age=5)).get("beamstop_check")):
             asks.append(check["text"].rstrip("."))
         exchange = await self.exchange_view()
@@ -690,8 +699,8 @@ class Acquisition:
             if moved:
                 asks.append("The coarse stage (Huber) has moved since these samples were saved, so the beam will not hit the saved places")
         if guessed:
-            asks.append(f"{'The position' if len(guessed) == 1 else 'The positions'} of {', '.join(guessed[:4])}{f' and {len(guessed) - 4} more' if len(guessed) > 4 else ''} "
-                        f"{'was' if len(guessed) == 1 else 'were'} worked out, and nobody has looked at {'it' if len(guessed) == 1 else 'them'} yet")
+            asks.append(f"{len(guessed)} of {len(saved)} positions were never looked at ({len(guessed) - taken} worked out, {taken} taken over from others). "
+                        f"If the bar sits differently from the list, {'that film is' if len(guessed) == 1 else 'those films are'} missed")
         return asks
 
     async def refuse_other_bar(self):
@@ -816,7 +825,7 @@ class Acquisition:
             queued_end = None
         plan = await asyncio.to_thread(partial(
             planner.measure_bars, draft, cap, proposals, active, mounted=queued_end if queued_end in holders["names"] else holders["mounted"], bars=holders["names"],
-            exchange="exchange_holder" in caps["plans"], places=holders.get("places"), energy_now=energy, home=home, aligned=aligned, phi_now=phi, limits=limits, used=used, batch="align_samples" in caps["plans"]))
+            exchange="exchange_holder" in caps["plans"], places=holders.get("places"), waitable="wait_for_go" in caps["plans"], waits=caps.get("wait_timeout", ""), energy_now=energy, home=home, aligned=aligned, phi_now=phi, limits=limits, used=used, batch="align_samples" in caps["plans"]))
         missing = {i["name"] for i in plan["items"] if i["item_type"] == "plan"} - set(caps["plans"])
         if missing:
             raise Refused(f"The worker does not offer {', '.join(sorted(missing))}")
@@ -1088,6 +1097,18 @@ class Acquisition:
             return await self.fill_bar(body)
         if resource == "bars-many":
             return await self.many_bars(body)
+        if resource == "going-home":
+            return await going_home.act(self, body)
+        if resource == "night-check":
+            action = body.get("action", "summary")
+            if action not in ("summary", "tour", "stops", "bar_now") or not self.backend.queue_controls or self.add_batch is None:
+                raise Refused("Looking at the queue before it starts is not available here")
+            seconds = body.get("seconds") or 0
+            if not isinstance(seconds, int) or not 0 <= seconds <= 86400:
+                raise Refused("The time must be between 0 and 24 hours")
+            return await {"summary": lambda: night_check.summary(self), "tour": lambda: night_check.tour(self, body.get("expected")),
+                          "stops": lambda: night_check.stops(self, body.get("expected"), seconds),
+                          "bar_now": lambda: night_check.bar_now(self, body.get("expected"), body.get("uids") or [])}[action]()
         if resource == "login":
             return await self.change_login(body)
         if resource == "note":

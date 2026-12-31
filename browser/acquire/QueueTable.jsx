@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { duration } from './QueueBar';
+import { askOthers } from './owner';
 
 // A step that takes data and the "go to" step before it are one row. Steps that take no data (shutter, heater, exposure)
 // stay where they are, and rows move only among those next to each other, so a scan never crosses what it depends on.
@@ -26,7 +27,7 @@ export function groupRows(items) {
   return rows.map((row, i) => {
     if (!row.data) block += 1;
     const data = row.items.find((i) => i.data) || row.items.at(-1);
-    return { ...row, block: row.data ? block : -1, key: row.items[0].uid, uids: row.items.map((i) => i.uid), sample: data.sample || row.items[0].sample,
+    return { ...row, block: row.data ? block : -1, key: row.items[0].uid, uids: row.items.map((i) => i.uid), sample: data.sample || row.items[0].sample, owner: data.owner || null,
       what: row.back ? `${data.what}, and backwards again` : data.what, seconds: row.items.reduce((sum, i) => sum + (i.seconds || 0), 0), index: i };
   });
 }
@@ -56,10 +57,10 @@ export default function QueueTable({ state, request }) {
     send({ action: 'move', uids: row.uids, ...(to < row.index ? { before: other.uids[0] } : { after: other.uids.at(-1) }) }, `Moved ${row.sample || row.what}.`);
   }
   function remove(row) {
-    if (window.confirm(`Take “${[row.sample, row.what].filter(Boolean).join(': ')}” out of the queue? It will not run.`)) send({ action: 'remove', uids: row.uids }, 'Removed.');
+    if (askOthers([row], `Take “${[row.sample, row.what].filter(Boolean).join(': ')}” out of the queue?`, (r) => r.owner) && window.confirm(`Take “${[row.sample, row.what].filter(Boolean).join(': ')}” out of the queue? It will not run.`)) send({ action: 'remove', uids: row.uids }, 'Removed.');
   }
   function clear() {
-    if (window.confirm(`Take everything that waits out of the queue (${rows.length} ${rows.length === 1 ? 'step' : 'steps'})? What runs now goes on.`)) send({ action: 'remove', uids: items.map((i) => i.uid) }, 'The queue is empty.');
+    if (askOthers(items, 'Take everything that waits out of the queue?', (i) => i.owner) && window.confirm(`Take everything that waits out of the queue (${rows.length} ${rows.length === 1 ? 'step' : 'steps'})? What runs now goes on.`)) send({ action: 'remove', uids: items.map((i) => i.uid) }, 'The queue is empty.');
   }
   const total = rows.reduce((sum, r) => sum + r.seconds, 0);
   if (!rows.length) return <section aria-label="Waiting"><h2>Waiting</h2><p>Nothing is waiting.</p></section>;
@@ -76,7 +77,7 @@ export default function QueueTable({ state, request }) {
         onDrop={(e) => { e.preventDefault(); setOver(null); move(rows[drag], row.index); setDrag(null); }}
         onKeyDown={(e) => { if (e.altKey && editable && row.data && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); move(row, row.index + (e.key === 'ArrowUp' ? -1 : 1)); } }}>
         <td className="grip" aria-hidden="true">{row.data ? '⠿' : ''}</td>
-        <td>{row.sample || '—'}</td>
+        <td>{row.sample || '—'}{row.owner && <small className="owner-tag"> {row.owner}</small>}</td>
         <td>{row.what}</td>
         <td>{row.seconds > 0 ? duration(row.seconds) : ''}</td>
         <td>{row.data && <>

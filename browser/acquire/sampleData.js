@@ -5,6 +5,22 @@ export function hasPosition(sample) {
   return pose?.frame === 'lab' && [pose.piezo_x, pose.piezo_y].every(Number.isFinite);
 }
 
+// Where a position comes from: looked at on the camera (seen), worked out from a list or by spacing and not looked at, or taken over
+// from those that were looked at without looking ("Yes to all the rest"). Only the first is a position that somebody saw.
+export function positionState(sample) {
+  if (!hasPosition(sample)) return 'none';
+  if (sample.md?.to_confirm) return 'worked out';
+  return sample.md?.checked === 'taken' ? 'taken over' : 'seen';
+}
+
+export function lookedAt(list) {
+  const found = { seen: 0, 'taken over': 0, 'worked out': 0 };
+  list.forEach((s) => { const k = positionState(s); if (k in found) found[k] += 1; });
+  return { ...found, never: found['taken over'] + found['worked out'], all: found.seen + found['taken over'] + found['worked out'] };
+}
+
+export const looksLike = (c) => [c.seen && `${c.seen} seen`, c['taken over'] && `${c['taken over']} taken over from them`, c['worked out'] && `${c['worked out']} worked out only`].filter(Boolean).join(', ');
+
 // Spreadsheet columns and notes, which go into the metadata of every scan of the sample.
 export function details(sample) {
   return { ...sample.md?.columns, ...(sample.md?.notes ? { notes: sample.md.notes } : {}) };

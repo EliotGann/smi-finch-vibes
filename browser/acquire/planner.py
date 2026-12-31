@@ -192,6 +192,7 @@ class Place(BaseModel):
     updated: float = Field(allow_inf_nan=False)
     name: str = Field(min_length=1, max_length=128)
     project: str = Field('', max_length=2000)
+    owner: str = Field('', max_length=128)  # whose sample it is: a group or a person
     metadata: Columns = {}
     at: tuple[float, float] | None = None  # saved piezo X and Y
     exposure: float | None = Field(None, gt=0, le=3600, allow_inf_nan=False)  # its own, instead of the one for all
@@ -200,7 +201,7 @@ class Place(BaseModel):
     turn: Finite = Field(0, ge=-180, le=180)  # the stage angle at which it faces the beam, added to a rotation
 
     def md(self):
-        return dict(sample_id=self.id, holder_id=self.holder_id, **({'planned_at': list(self.at)} if self.at else {}), **({'sample_metadata': self.metadata} if self.metadata else {}))
+        return dict(sample_id=self.id, holder_id=self.holder_id, **({'owner': self.owner} if self.owner else {}), **({'planned_at': list(self.at)} if self.at else {}), **({'sample_metadata': self.metadata} if self.metadata else {}))
 
 
 class Grid(BaseModel):
@@ -287,6 +288,7 @@ class Measurement(BaseModel):
     important: list[str] = Field([], max_length=400)  # samples to measure first, wherever their bars are
     bars_order: list[str] = Field([], max_length=100)  # holder IDs in the order to visit them
     check_first: bool = False  # stop at the first sample of each bar, to see on the camera that it is the right bar
+    check_timeout: int = Field(0, ge=0, le=86400)  # seconds after which that wait ends by itself, if the worker's wait_for_go can
 
 
 X, Y = 'sample_piezo_x', 'sample_piezo_y'
@@ -724,7 +726,7 @@ STOP = dict(item_type='instruction', name='queue_stop')
 EXCHANGE_SECONDS = 180  # one exchange of the sample exchanger: the old bar back, the new one on the stage
 
 
-def measure_bars(m: Measurement, reach_um, proposals=None, active=None, *, mounted=None, bars=None, exchange=False, places=None, **rest):
+def measure_bars(m: Measurement, reach_um, proposals=None, active=None, *, mounted=None, bars=None, exchange=False, places=None, waits='', waitable=False, **rest):
     """The same for samples on one or more bars, the one on the stage first.
 
     Between bars the sample exchanger changes them if the worker has a plan for it. Otherwise the photon shutter closes and
@@ -736,9 +738,9 @@ def measure_bars(m: Measurement, reach_um, proposals=None, active=None, *, mount
     count = night.exchanges(sequence, mounted)
     if len(sequence) < 2 and (not sequence or mounted in (None, sequence[0][0])) and not m.check_first:
         plan = measure(m, reach_um, proposals, active, **rest)
-        return dict(plan, night=dict(exchanges=0, fewest=0, exchange_seconds=0, align_seconds=plan['align_seconds'], bars=[bars.get(sequence[0][0], 'the bar') for _ in sequence[:1]], ids=[h for h, _ in sequence[:1]]))
+        return dict(plan, night=dict(exchanges=0, fewest=0, exchange_seconds=0, align_seconds=plan['align_seconds'], bars=[bars.get(sequence[0][0], 'the bar') for _ in sequence[:1]], ids=[h for h, _ in sequence[:1]], stops=0, by_itself=0))
     whole = dict(items=[], steps=[], warnings=[], notes=[], runs=0, images=0, seconds=0, align_seconds=0)
-    present, going, seen = mounted, active, set()
+    present, going, seen, stops = mounted, active, set(), 0
     for i, (holder, spots) in enumerate(sequence):
         name, final = bars.get(holder, 'the next bar'), i == len(sequence) - 1
         if holder != present:
@@ -753,8 +755,12 @@ def measure_bars(m: Measurement, reach_um, proposals=None, active=None, *, mount
             present = holder
         if m.check_first and holder not in seen:  # a bar put in by hand: is it the one that was meant?
             own = (proposals or {}).get(spots[0].id)
-            whole['items'] += [dict(item_type='plan', name='load_sample', args=[holder, spots[0].id, spots[0].updated, reach_um, *([own] if own else [])]), dict(STOP)]
-            whole['steps'].append(f'Go to {spots[0].name}, the first sample of {name}, and stop: look on the camera that it is the right bar, then press Start')
+            limit = {waits: m.check_timeout} if waitable and waits and m.check_timeout else {}
+            hold = dict(item_type='plan', name='wait_for_go', args=[f'Look on the camera: is {spots[0].name} in the beam, and is this {name}? Press Go. If it went in the other way round, say so on Camera or Samples'], **({'kwargs': limit} if limit else {})) if waitable else dict(STOP)
+            whole['items'] += [dict(item_type='plan', name='load_sample', args=[holder, spots[0].id, spots[0].updated, reach_um, *([own] if own else [])]), hold]
+            whole['steps'].append(f'Go to {spots[0].name}, the first sample of {name}, and wait: look on the camera that it is the right bar, then press ' + (
+                f'Go (it goes on by itself after {m.check_timeout // 60:g} min)' if limit else 'Go' if waitable else 'Start'))
+            stops += 1
         seen.add(holder)
         part = m.model_copy(update=dict(samples=spots, energy_back=m.energy_back and final, close_shutter=m.close_shutter if final else m.open_shutter))
         plan = measure(part, reach_um, proposals, going, **rest)
@@ -769,7 +775,8 @@ def measure_bars(m: Measurement, reach_um, proposals=None, active=None, *, mount
         whole['notes'].insert(0, 'Bars are changed by hand here. Afterwards look at the first and the last sample of the new bar on the camera before you press Start: a bar never sits exactly as before.')
     order = list(dict.fromkeys(bars.get(h, 'the next bar') for h, _ in sequence))
     return dict(whole, bars=len(order), each=plan['each'], order=plan['order'],
-                night=dict(exchanges=count, fewest=fewest, exchange_seconds=count * EXCHANGE_SECONDS if exchange else 0, align_seconds=whole['align_seconds'], bars=order, ids=list(dict.fromkeys(h for h, _ in sequence)), visits=len(sequence)))
+                night=dict(exchanges=count, fewest=fewest, exchange_seconds=count * EXCHANGE_SECONDS if exchange else 0, align_seconds=whole['align_seconds'], bars=order, ids=list(dict.fromkeys(h for h, _ in sequence)), visits=len(sequence),
+                      stops=stops, by_itself=m.check_timeout // 60 if stops and waitable and waits and m.check_timeout else 0))
 
 
 class Target(Place):

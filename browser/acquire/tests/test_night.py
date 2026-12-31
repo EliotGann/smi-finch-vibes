@@ -84,3 +84,17 @@ def test_the_fate_of_a_sample_is_the_last_that_ended_whatever_the_age():
     done = [dict(sample_id="a1", data=True, outcome="failed", finished=1, uid="x"), dict(sample_id="a1", data=True, outcome="completed", finished=2, uid="y", run_uids=["r"]),
             dict(sample_id=None, data=False, outcome="completed", finished=3, uid="z")]
     assert fates_of(done) == dict(a1=dict(outcome="completed", at=2, uid="y", run="r"))
+
+
+def test_the_wait_at_the_first_film_is_a_wait_for_go_that_ends_by_itself_only_where_the_worker_can():
+    chosen = samples(("a", 1), ("b", 1), ("c", 1))
+    ask = Measurement(samples=chosen, exposure=1.0, q="saxs", check_first=True, check_timeout=600)
+    base = dict(mounted="a", bars=NAMES, exchange=True, places=PLACES, energy_now=16000.0)
+    waits = [i for i in measure_bars(ask, 1e4, waitable=True, waits="timeout_s", **base)["items"] if i["name"] == "wait_for_go"]
+    assert len(waits) == 3 and all(i["kwargs"] == {"timeout_s": 600} for i in waits)
+    result = measure_bars(ask, 1e4, waitable=True, waits="", **base)
+    assert all("kwargs" not in i for i in result["items"] if i["name"] == "wait_for_go") and result["night"]["stops"] == 3 and result["night"]["by_itself"] == 0
+    timed = measure_bars(ask, 1e4, waitable=True, waits="timeout_s", **base)
+    assert timed["night"]["by_itself"] == 10 and any("by itself after 10 min" in s for s in timed["steps"])
+    stopped = measure_bars(ask, 1e4, **base)
+    assert [i["name"] for i in stopped["items"]].count("queue_stop") == 3 and "wait_for_go" not in [i["name"] for i in stopped["items"]]

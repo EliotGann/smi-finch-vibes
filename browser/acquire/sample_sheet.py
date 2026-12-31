@@ -9,14 +9,14 @@ import re
 ROWS, COLUMNS, BYTES = 5000, 100, 10_000_000
 # Headings that already are the metadata name, give or take capitals and spaces.
 EXACT = dict(name=("samplename",), project=("projectname",), proposal=("proposalid", "datasession"),
-             holder=("holder", "holdername", "bar", "barname", "barid", "barno", "barnumber", "barholder", "holderbar"), notes=("notes", "details"))
+             holder=("holder", "holdername", "bar", "barname", "barid", "barno", "barnumber", "barholder", "holderbar"), notes=("notes", "details"), owner=("owner", "whose", "whosesamples"))
 # Likely ones, best first. "*" matches anywhere in the heading; the user confirms each.
 LIKELY = dict(
     holder=("sampleholder", "holderid", "holderno", "holdernumber", "samplebar", "cassette", "rack", "stick", "tray", "plate"),
     proposal=("proposal", "proposalnumber", "projectid", "*proposal"),
     project=("project", "*project"),
     name=("name", "sample", "sampleid", "samplenumber", "sampleno", "*sample"),
-    notes=("note", "comments", "comment", "description"))
+    notes=("note", "comments", "comment", "description"), owner=("group", "person", "pi", "scientist", "user"))
 # Where the samples are: fine stage in micrometres, coarse stage in millimetres, angle in degrees.
 PLACES = dict(piezo_x=("piezox", "xpiezo", "xum", "xm", "finex", "piezoxum", "piezoxm"), piezo_y=("piezoy", "ypiezo", "yum", "ym", "finey", "piezoyum", "piezoym"),
               piezo_z=("piezoz", "zpiezo", "zum", "zm", "finez", "piezozum", "piezozm"), piezo_th=("piezoth", "piezotheta", "thpiezo"),
@@ -220,7 +220,7 @@ def read_rows(headers, rows, roles, units=None):
 
     scale = {role: factor(units[str(i)], role) for role, i in roles.items() if role in PLACES and units and units.get(str(i)) in MICROMETRES}
     used = set(roles.values())
-    return [dict(name=text(r, "name"), holder=text(r, "holder"), notes=text(r, "notes") or None,
+    return [dict(name=text(r, "name"), holder=text(r, "holder"), notes=text(r, "notes") or None, owner=text(r, "owner"),
                  project=text(r, "project") or None, position=position(r), proposal=proposal_id(text(r, "proposal"), text(r, "name")),
                  columns={h: value(v) for i, (h, v) in enumerate(zip(headers, r)) if i not in used})
             for r in rows if text(r, "name")]

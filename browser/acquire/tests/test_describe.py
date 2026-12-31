@@ -7,7 +7,7 @@ def spec(**more):
 
 def test_items_in_plain_words():
     edge = describe(spec(axes=[dict(type="energy", values=[7050, 7112, 7200])], md=dict(sample_id="s3")))
-    assert edge == dict(sample="FePS-03", sample_id="s3", data=True, goes=False, points=3, grazing=False, seconds=3.0, what="SAXS · energy 7050, 7112, 7200 eV")
+    assert edge == dict(sample="FePS-03", sample_id="s3", owner=None, data=True, goes=False, points=3, grazing=False, seconds=3.0, what="SAXS · energy 7050, 7112, 7200 eV")
     both = dict(name="acquire_from_spec", args=[dict(name="A", detectors=["pil2M", "pil900KW"], exposure_s=2, axes=[
         dict(type="motor", device="waxs", values=[0, 20]), dict(type="spatial", x=[0, 1, 2], y=[0, 1])])])
     assert describe(both)["what"] == "SAXS + WAXS · WAXS arc 0, 20 °, 3 × 2 spots" and describe(both)["seconds"] == 24

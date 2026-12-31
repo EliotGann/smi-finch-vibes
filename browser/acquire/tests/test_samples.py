@@ -184,7 +184,7 @@ def test_import_then_correct_the_list(lab):
     # S1 keeps its position and holder, S2 is untouched, S3 joins a holder, S4 is new.
     again = "Name,Holder,Thickness (nm),Solvent\nS1,Bar 2,21,\nS2,Bar 1,30,\nS3,Bar 1,40,DCB\nS4,Bar 2,1,x\n"
     before = lab.worker.find_sample("S2").updated
-    done = lab.bring(again, dry_run=False)
+    done = lab.bring(again, names="update", dry_run=False)
     assert (done["new"], done["changed"], done["same"], done["kept_holder"]) == (1, 2, 1, 1)
     s1 = lab.worker.get_sample(s1.id)
     assert s1.nominal.piezo_x == 1500 and s1.holder_id == hid and s1.updated > placed
@@ -370,14 +370,14 @@ def test_a_bar_that_exists_is_asked_about_and_never_merged_silently(lab):
     lab.bring(chen, bars={"Bar 1": "Chen 1"}, dry_run=False)
     found = {h["name"]: len(h["sample_ids"]) for h in lab.book.read(fresh=True)["holders"]}
     assert found == {"Bar 1": 2, "Chen 1": 2, "Bar 9": 1}
-    lab.bring("name,bar\nC1,Bar 1\nC4,Bar 1\n", bars={"Bar 1": "add"}, dry_run=False)  # one known sample and one new: add to it
+    lab.bring("name,bar\nC1,Bar 1\nC4,Bar 1\n", bars={"Bar 1": "add"}, names="update", dry_run=False)  # one known sample and one new: add to it
     assert {h["name"]: len(h["sample_ids"]) for h in lab.book.read(fresh=True)["holders"]}["Bar 1"] == 3
 
 
 def test_the_same_name_again_updates_that_sample_or_adds_another(lab):
     lab.bring("name,Thickness\nF1,10\nF2,20\n", dry_run=False)
     check = lab.bring("name,Thickness\nF1,11\nF3,30\n")
-    assert (check["matched"], check["matched_names"], check["new"], check["changed"]) == (1, ["F1"], 1, 1)
+    assert (check["matched"], [m["name"] for m in check["matched_rows"]], check["new"], check["changed"]) == (1, ["F1"], 1, 1)
     lab.bring("name,Thickness\nF1,11\nF3,30\n", names="new", dry_run=False)
     assert sorted(s["name"] for s in lab.book.read(fresh=True)["samples"]) == ["F1", "F1 (2)", "F2", "F3"]
 
@@ -401,3 +401,26 @@ def test_bar_and_holder_have_many_spellings():
     for head in ("Bar", "Bar name", "Bar/Holder", "Holder no."):
         table = parse(f"Sample,{head}\nA,B1\n".encode())
         assert table["roles"].get("holder") == 1 or table["likely"].get("holder") == 1, head
+
+
+def test_a_name_on_another_bar_is_asked_about_and_nothing_is_chosen_for_the_user(lab):
+    lab.bring("name,bar\nPS-ref,B1\nF1,B1\n", dry_run=False)
+    ortiz = "name,bar\nPS-ref,Ort\nO2,Ort\n"
+    check = lab.bring(ortiz)
+    assert check["foreign"] == 1 and check["need_names"] and check["matched_rows"] == [dict(name="PS-ref", bar="B1", owner="", foreign=True)]
+    with pytest.raises(ValueError, match="Say whether the 1 names that are on other bars"):
+        lab.bring(ortiz, dry_run=False)
+    kept = lab.bring(ortiz, names="update")
+    assert not kept["need_names"] and kept["renamed"] == []
+    done = lab.bring(ortiz, names="new", dry_run=False)
+    assert done["renamed"] == [["PS-ref", "PS-ref (2)"]]
+    found = {s["name"]: s["holder"] for s in lab.book.read(fresh=True)["samples"]}
+    assert found == {"PS-ref": "B1", "F1": "B1", "PS-ref (2)": "Ort", "O2": "Ort"}
+    own = lab.bring("name,bar\nF1,B1\n")  # the same bar again: the same samples, no question
+    assert own["foreign"] == 0 and not own["need_names"]
+
+
+def test_two_new_bars_cannot_get_one_name(lab):
+    lab.bring("name,bar\nA1,X\nA2,Y\n", dry_run=False)
+    with pytest.raises(ValueError, match="same new name, “O”"):
+        lab.bring("name,bar\nC1,X\nC2,Y\n", bars={"X": "O", "Y": "O"})

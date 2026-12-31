@@ -180,6 +180,9 @@ class Commissioning:
         self.caps = dict(
             plans=sorted(plans["plans_allowed"]),
             # Whether going to a sample can also make its proposal the active one.
+            # A wait for a person that ends by itself after some seconds: the name of that parameter, or none.
+            wait_timeout=next((p["name"] for p in (plans["plans_allowed"].get("wait_for_go") or {}).get("parameters", [])
+                               if p.get("name") in ("timeout_s", "timeout", "timeout_seconds")), ""),
             switches=any(p.get("name") == "proposal"
                          for p in (plans["plans_allowed"].get("load_sample") or {}).get("parameters", [])),
             # Its description names what it can do besides the plain axes.

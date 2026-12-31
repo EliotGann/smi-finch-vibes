@@ -48,7 +48,7 @@ export default function BarPlaces({ bookmarks, view }) {
   const sheetBars = places.filter((p) => kept[p]?.sample_ids.length).map((p) => ({ name: kept[p].name, place: p, reversed: kept[p].layout?.reversed, slots: slotsOf(kept[p], samples) }));
   return <details className="bar-places"><summary>Several bars into places, and a list for loading by hand</summary>
     <h3>Put these bars into the places</h3>
-    <ol className="night-bars">{list.map((b, i) => <li key={b.id}>{b.name} <small>{some(b.sample_ids.length, 'sample')}{b.place ? `, in place ${b.place} now` : ''}</small>
+    <ol className="night-bars">{list.map((b, i) => <li key={b.id}>{b.name} <small>{b.owner ? `${b.owner}, ` : ''}{some(b.sample_ids.length, 'sample')}{b.place ? `, in place ${b.place} now` : ''}</small>
       {i < 8 ? <small> → place {i + 1}</small> : <small> → waits for the next loading</small>}
       <button type="button" aria-label={`${b.name} earlier`} disabled={!i} onClick={() => move(i, -1)}>↑</button>
       <button type="button" aria-label={`${b.name} later`} disabled={i === list.length - 1} onClick={() => move(i, 1)}>↓</button></li>)}</ol>
@@ -66,7 +66,7 @@ export default function BarPlaces({ bookmarks, view }) {
       const warning = !bar ? (seen === 'full' ? `Something is in place ${p}, but no bar is kept for it.` : '')
         : ticks[key] && seen === 'empty' ? 'You ticked this, but the exchanger sees the place empty.' : '';
       return <li key={p} className={warning ? 'odd' : ''}>
-        {bar ? <label className="check"><input type="checkbox" checked={Boolean(ticks[key])} onChange={(e) => tick(key, e.target.checked)} /> <span>Place {p}: <b>{bar.name}</b>, first sample {first?.name || 'none'}, {some(bar.sample_ids.length, 'sample')}, marked end to the {MARK_SIDE}{bar.layout?.reversed ? ', loaded the other way round' : ''}</span></label>
+        {bar ? <label className="check"><input type="checkbox" checked={Boolean(ticks[key])} onChange={(e) => tick(key, e.target.checked)} /> <span>Place {p}: <b>{bar.name}</b>{bar.owner ? ` (${bar.owner})` : ''}, first sample {first?.name || 'none'}, {some(bar.sample_ids.length, 'sample')}, marked end to the {MARK_SIDE}{bar.layout?.reversed ? ', loaded the other way round' : ''}</span></label>
           : <span>Place {p}: no bar kept here.</span>}
         {seen && <small>The exchanger sees: {SEEN[seen]}.</small>}{warning && <small className="why bad" role="status">{warning}</small>}
       </li>;

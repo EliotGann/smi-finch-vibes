@@ -19,7 +19,7 @@ export function nextStep({ page, idle, paused, waiting, chamber, samples, bar, l
   }
   if (open) return to(`${open}.`, 'Place them', 'place');
   if (problems && !here('QueueServer')) return to(`${many(problems, 'sample')} to look at again.`, 'Show what went wrong', 'QueueServer');
-  if (unsure && left) return to(`nobody has seen ${unsure === 1 ? 'one position' : `${unsure} positions`} on ${bar} yet.`, 'Check on the camera', 'check');
+  if (unsure && left) return to(`${unsure} of ${placed} positions on ${bar} were never looked at.`, 'Check on the camera', 'check');
   if (left) return here('Experiment') ? null : to(`${left === listed ? `all ${left}` : `${left} more`} on ${bar} are placed.`, 'Measure them…', 'measure');
   if (problems) return null;
   return to(`all ${listed} on ${bar} are measured. Look at the results, or put the next bar on the stage.`, 'Open Analysis', 'analysis');

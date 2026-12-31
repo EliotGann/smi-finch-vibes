@@ -42,7 +42,7 @@ def detectors(names):
 def describe(item):
     """Sample, what happens, seconds of exposure where known, and whether it takes data. Never fails: items come from anywhere."""
     try:
-        return dict(dict(sample=None, sample_id=None, seconds=None, data=False, goes=False), **words(item))
+        return dict(dict(sample=None, sample_id=None, owner=None, seconds=None, data=False, goes=False), **words(item))
     except (KeyError, TypeError, ValueError, IndexError, AttributeError):
         return dict(sample=None, sample_id=None, seconds=None, data=False, goes=False, what=item.get("name") or "Unknown")
 
@@ -61,7 +61,7 @@ def words(item):
         timed = next((a["exposures"] for a in spec.get("axes") or [] if a.get("exposures")), None)
         exposure = sum(timed) / len(timed) if timed else float(spec.get("exposure_s") or 0)
         text = ", ".join([*(w for w, _ in found if w), *(["each image at a new spot"] if spec.get("spots") and points > 1 else [])])
-        return dict(sample=spec.get("name"), sample_id=(spec.get("md") or {}).get("sample_id"), data=True, points=points, grazing=spec.get("geometry") == "reflection",
+        return dict(sample=spec.get("name"), sample_id=(spec.get("md") or {}).get("sample_id"), owner=(spec.get("md") or {}).get("owner"), data=True, points=points, grazing=spec.get("geometry") == "reflection",
                     what=f"{detectors(spec.get('detectors') or [])} · {text or 'one image'}", seconds=points * exposure + waits, **({"again": True} if spec.get("scan_name") == "energy_scan_back" else {}))
     if name == "load_sample":
         return dict(sample_id=args[1], holder_id=args[0], what="Go to the sample", goes=True)

@@ -297,6 +297,7 @@ def test_a_position_is_both_stages():
     acquire.bookmarks.stages["s1"] = {}
     assert "Film s1 has no saved position of the coarse stage" in ask(acquire, PLACES[:2])["ask"][0]
     acquire.bookmarks.guessed = {"s1"}
+    assert any("1 of 2 positions were never looked at (1 worked out, 0 taken over from others)" in a and "that film is missed" in a for a in asyncio.run(acquire.doubts(["s0", "s1"])))
     body = dict(scan=dict(kind="image", where="samples", samples=AT[:2]))
     assert len(asyncio.run(acquire.post("quick-scan", body))["ask"]) == 2
     acquire.add_batch.assert_not_awaited()

@@ -34,7 +34,7 @@ export function FillBar({ fill, edit, holder, beside }) {
     const reply = await fill.run(() => fill.call({ submit: true }));
     if (reply) setOpen(false);
   }
-  const confirmAll = () => window.confirm(`Confirm ${flagged.length} positions? Do this only after you looked at them on the camera.`)
+  const confirmAll = () => window.confirm(`Mark ${flagged.length} positions as seen? Do this only after you looked at every one of them on the camera.`)
     && fill.run(() => edit({ op: 'confirm', samples: flagged.map(version) }));
   // Beside the picture it keeps its place, so that a click meant for its neighbour does not open it.
   if (beside && !ready) return <section className="fill-bar beside"><button disabled title="Place two samples first">All others by spacing…</button></section>;
@@ -71,8 +71,8 @@ export function FillBar({ fill, edit, holder, beside }) {
       </div>}
     </>}
     {!beside && flagged.length > 0 && <div className="actions">
-      <small>◐ {flagged.length} {flagged.length === 1 ? 'position is' : 'positions are'} worked out and not yet confirmed.</small>
-      <button disabled={busy} onClick={confirmAll}>Confirm all {flagged.length}…</button>
+      <small>◐ {flagged.length} {flagged.length === 1 ? 'position is' : 'positions are'} worked out and not looked at yet.</small>
+      <button disabled={busy} onClick={confirmAll}>I looked at all {flagged.length}…</button>
     </div>}
     {notice && <small role="status">{notice}</small>}
   </section>;

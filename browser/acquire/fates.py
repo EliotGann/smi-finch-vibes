@@ -9,13 +9,15 @@ def blocks_of(items, known):
     A block is the steps from its exchange to the next; the steps that tidy up after the last one stay where they are.
     `items` are queue items, `known` their descriptions.
     """
-    blocks = [dict(holder_id=None, uids=[], scans=0, seconds=0)]
+    blocks = [dict(holder_id=None, uids=[], scans=0, seconds=0, owners=[])]
     for item, info in zip(items, known):
         if item.get("name") == "exchange_holder" and item.get("args"):
-            blocks.append(dict(holder_id=item["args"][0], uids=[], scans=0, seconds=0))
+            blocks.append(dict(holder_id=item["args"][0], uids=[], scans=0, seconds=0, owners=[]))
         block = blocks[-1]
         block["uids"].append(item["item_uid"])
         block["scans"] += bool(info["data"])
+        if info.get("owner") and info["owner"] not in block["owners"]:
+            block["owners"].append(info["owner"])
         block["seconds"] += info["seconds"] or 0
     last = blocks[-1]
     tail = []
