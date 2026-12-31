@@ -241,6 +241,7 @@ export function Primary({ columns, frame, setFrame, compact = false, compare = [
 
 export function Detector({
   uid,
+  alone,
   stream,
   field,
   index,
@@ -343,7 +344,7 @@ export function Detector({
   return (
     <>
       <p>
-        <span title={uid}>{scanLabel(uid)}</span> · {fieldName(field)} · image {result.index + 1} of {result.count} · {result.shape.join(' × ')} pixels
+        {alone ? null : <><span title={uid}>{scanLabel(uid)}</span> · </>}{fieldName(field)} · image {result.index + 1} of {result.count} · {result.shape.join(' × ')} pixels
       </p>
       <GestureCanvas tool={tool} onSelection={onSelection} view={seen} full={full} onNavigate={onNavigate} onCursor={onCursor}><Plot
         fill
@@ -725,8 +726,8 @@ export function Explore({
             set={selectTool}
             options={['Inspect', 'Line profile', 'Rectangle ROI', 'Intensity histogram', 'Mask polygon']}
           />
-          {['Inspect','Intensity histogram'].includes(tool) && <small>{HINT}</small>}
           <button disabled={!cursor} onClick={() => setCursor(null)}>Clear cursor</button>
+          {['Inspect','Intensity histogram'].includes(tool) && <small>{HINT}</small>}
           {tool === 'Rectangle ROI' && <small>Drag a rectangle to measure its pixels.</small>}
           {tool === 'Line profile' && (
             <>
@@ -943,6 +944,7 @@ export function Explore({
             <Detector
               settle={grid ? 0 : 150}
               geometry={alone && uid === uids[0] ? geometry : null}
+              alone={alone}
               uid={uid}
               stream={stream}
               field={field}

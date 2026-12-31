@@ -998,8 +998,7 @@ function Workspace({ lock }) {
         {BEAMLINE_BUILD && control ? <Acquire page={page} navigate={changePage} SidePanel={SidePanel} bookmarkSlot={bookmarkSlot} staff={staff} openRun={openRun} /> : <main>
           <h2>{TITLES[sectionName] || sectionName}{sectionName === 'Compare I(q)' && <HelpLink id="see-results" title="How to see and compare the results" />}</h2>
           <Guard name={page}>
-          {sectionName === 'Explore' ? <Select label="Image view" options={['One image per scan', 'Grid']}
-            value={page === 'Grid' ? 'Grid' : 'One image per scan'} set={value => changePage(value === 'Grid' ? 'Grid' : 'Explore')} /> :
+          {sectionName !== 'Explore' &&
             section?.[2] && <nav aria-label={`${sectionName} views`}>
               {section[2].map(view => <button key={view} aria-current={page === view ? 'page' : undefined}
                 onClick={() => changePage(view)}>{view}{view === 'Published reductions' && publications.result?.length > 0 && ` (${publications.result.length})`}</button>)}
@@ -1008,7 +1007,9 @@ function Workspace({ lock }) {
             <div className="scan-heading">
               <SelectedScans uids={uids} known={known} select={select} />
               {BEAMLINE_BUILD && sampleId && <button onClick={() => showSample(sampleId)}>Show sample in Control</button>}
-              {(needs || page === 'Export') && streams.length > 0 && (
+              {sectionName === 'Explore' && <Select label="Image view" options={['One image per scan', 'Grid']}
+            value={page === 'Grid' ? 'Grid' : 'One image per scan'} set={value => changePage(value === 'Grid' ? 'Grid' : 'Explore')} />}
+              {(needs || page === 'Export') && streams.length > 1 && (
                 <Select
                   label="Stream"
                   options={streams}

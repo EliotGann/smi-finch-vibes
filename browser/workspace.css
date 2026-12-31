@@ -1276,3 +1276,7 @@ html { scrollbar-gutter: stable; }
 .more-tools > summary { padding: .3rem .35rem; color: #105c78; font-weight: 600; cursor: pointer; }
 .skip-link { position: absolute; left: -99rem; z-index: 100; padding: .5rem 1rem; background: white; }
 .skip-link:focus { left: .5rem; top: .5rem; }
+.scan-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; }
+.scan-heading .selected-scans { flex: 0 1 auto; min-width: 0; }
+.scan-heading .selected-scans > span { order: -1; }
+.image-toolbar b { white-space: nowrap; }
