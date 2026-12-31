@@ -4,6 +4,7 @@ import asyncio
 import time
 
 from .commissioning import Refused, Rejected, idle_blocker
+from .describe import describe
 
 
 REQUESTS = {
@@ -17,6 +18,7 @@ REQUESTS = {
 
 
 ENDINGS = {"stop-plan": "re/stop", "abort-plan": "re/abort"}
+GOES = {"load_sample": 4, "align_sample": 6}  # plans that go to a sample, args[1]; and where its proposal is in their arguments
 ANY = "any"  # whatever runs now: the scan often changes between reading the screen and pressing Stop
 
 
@@ -48,6 +50,7 @@ class QueueControls:
     def __init__(self, get, post, commissioning):
         self.get, self.post, self.commissioning = get, post, commissioning
         self.message = ""
+        self.refresh = None  # async: steps as the samples are now; the worker refuses one that was edited since
 
     async def _wait(self, opened):
         deadline = time.monotonic() + 120
@@ -79,6 +82,16 @@ class QueueControls:
             if time.monotonic() > deadline:
                 raise Refused("The scan did not pause within 60 s. Check the console or ask staff")
             await asyncio.sleep(0.5)
+        # The queue server takes a stopped step as done. Without its move, change of energy or alignment the next scan would
+        # measure at the wrong place under the right name, so only scans are stopped: anything else goes back to the front.
+        try:
+            cut = (await self.get("queue/get")).get("running_item") if action == "stop-plan" else None
+        except Exception:
+            cut = None  # stopping comes first; the next start looks again
+        if cut and not describe(cut)["data"]:
+            await self.post(ENDINGS["abort-plan"], {})
+            self.message = f"Stopped during: {describe(cut)['what']}. This step is back at the front, so Start does it again before the scan"
+            return
         await self.post(ENDINGS[action], {})
         self.message = (
             "Scan stopped. Data so far are kept and the queue is stopped"
@@ -108,6 +121,25 @@ class QueueControls:
             except Rejected as exc:
                 raise Refused(str(exc)) from exc
             return "Moved." if action == "move" else "Removed."
+
+    async def _go_first(self):
+        """The steps to put in front so that the first scan is measured at its own sample: the stage may have been moved since."""
+        waiting = (await self.get("queue/get")).get("items") or []
+        first = next((i for i in waiting if i.get("name") in GOES or i.get("name") in ("align_samples", "exchange_holder") or describe(i)["data"]), None)
+        steps = []
+        if first is None or not describe(first)["data"]:
+            return steps
+        past = (await self.get("history/get")).get("items") or []
+        last = past[-1] if past else {}
+        if (last.get("result") or {}).get("exit_status") == "stopped" and last.get("name") not in GOES and not describe(last)["data"] \
+                and not (last.get("meta") or {}).get("smi_acquire_command"):
+            steps.append({k: last[k] for k in ("item_type", "name", "args", "kwargs") if k in last})  # stopped from elsewhere
+        sample = describe(first)["sample_id"]
+        went = next((i for i in reversed(past) if i.get("name") in GOES and len(i.get("args") or []) >= 4 and i["args"][1] == sample), None) if sample else None
+        if went:
+            proposal = went["args"][GOES[went["name"]]:][:1]
+            steps.append(dict(item_type="plan", name="load_sample", args=[*went["args"][:4], *(p for p in proposal if p)]))
+        return steps
 
     async def run(self, action, expected, shutter=None):
         """`shutter`, for a start: "open" opens the photon shutter before the queue, "both" also closes it after."""
@@ -159,9 +191,16 @@ class QueueControls:
                     await self._end(action, expected)
                 else:
                     added = []
+                    steps = [(dict(item_type="plan", name=name), pos) for name, pos in
+                             (("shopen", "front"), ("shclose", "back"))[: {None: 0, "open": 1, "both": 2}[shutter]]]
+                    if action == "start":
+                        first = await self._go_first()
+                        if first and self.refresh is not None:
+                            first = await self.refresh(first)
+                        steps = [(item, "front") for item in reversed(first)] + steps
                     try:
-                        for name, pos in (("shopen", "front"), ("shclose", "back"))[: {None: 0, "open": 1, "both": 2}[shutter]]:
-                            reply = await self.post("queue/item/add", {"item": {"item_type": "plan", "name": name}, "pos": pos})
+                        for item, pos in steps:
+                            reply = await self.post("queue/item/add", {"item": item, "pos": pos})
                             added.append(((reply or {}).get("item") or {}).get("item_uid"))
                         await self.post(*REQUESTS[action])
                     except Rejected:

@@ -124,6 +124,8 @@ class Simulator:
                 }
             },
             "status": self.demo.status(),
+            "queue/get": {"items": [], "running_item": {}},
+            "history/get": {"items": []},
         }[path]
 
     async def immediate(self, item):

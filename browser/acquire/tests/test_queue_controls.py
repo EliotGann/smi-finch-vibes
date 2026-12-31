@@ -181,3 +181,59 @@ def test_a_start_that_is_refused_leaves_no_shutter_steps_behind():
     with pytest.raises(Rejected):
         asyncio.run(QueueControls(AsyncMock(return_value=status), post, SimpleNamespace(lock=asyncio.Lock(), pending=None)).run("start", "q", "both"))
     assert sent[-1] == ("queue/item/remove/batch", {"uids": ["u1", "u2"], "ignore_missing": True})
+
+
+SCAN = dict(item_type="plan", name="acquire_from_spec", args=[dict(name="B4-3", md=dict(sample_id="s3"), geometry="reflection", axes=[])])
+LOAD = dict(item_type="plan", name="load_sample", args=["bar4", "s3", "t", 2000.0, "pass-1"], item_uid="l")
+
+
+def queue(status, waiting=(), running=None, history=()):
+    from types import SimpleNamespace
+    from acquire.queue_controls import QueueControls
+    sent = []
+    replies = {"status": status, "queue/get": dict(items=list(waiting), running_item=running or {}), "history/get": dict(items=list(history))}
+
+    async def get(path):
+        return dict(replies[path])
+
+    async def post(path, body):
+        sent.append((path, (body or {}).get("item")))
+        if path == "re/pause":
+            status.update(manager_state="paused", re_state="paused")
+    return QueueControls(get, post, SimpleNamespace(lock=asyncio.Lock(), pending=None)), sent
+
+
+@pytest.mark.parametrize("item, ending", [(SCAN, "re/stop"), (LOAD, "re/abort"), (dict(name="move_stages", args=[dict(piezo_x=1)]), "re/abort"),
+                                          (dict(name="align_sample", args=["bar4", "s3", "t", 2000.0, "gi", 0.1]), "re/abort")])
+def test_stop_now_never_drops_the_step_before_a_scan(item, ending):
+    """A stopped step counts as done: the scan after a cut move was measured at the sample before, under the right name."""
+    controls, sent = queue(dict(worker_environment_exists=True, manager_state="executing_queue", re_state="running", running_item_uid="u"), running=item)
+    message = asyncio.run(controls.run("stop-plan", "u"))
+    assert [path for path, _ in sent] == ["re/pause", ending] and ("back at the front" in message) == (ending == "re/abort")
+
+
+def test_a_start_goes_to_the_sample_of_the_first_scan():
+    idle = dict(worker_environment_exists=True, manager_state="idle", re_state="idle", worker_environment_state="idle", items_in_queue=1, plan_queue_uid="q")
+
+    def started(waiting, history, shutter=None):
+        controls, sent = queue(dict(idle), waiting, history=history)
+        asyncio.run(controls.run("start", "q", shutter))
+        return [item and item["name"] for _, item in sent], sent
+    done, cut = dict(result=dict(exit_status="completed")), dict(result=dict(exit_status="stopped"))
+    names, sent = started([SCAN], [dict(LOAD, **done)])  # it stopped after the move, and somebody may have moved the stage since
+    assert names == ["load_sample", None] and sent[0][1] == dict(item_type="plan", name="load_sample", args=LOAD["args"])
+    aligned = dict(item_type="plan", name="align_sample", args=["bar4", "s3", "t", 2000.0, "gi", 0.1, "", True], **done)
+    assert started([SCAN], [aligned])[1][0][1]["args"] == ["bar4", "s3", "t", 2000.0]
+    energy = dict(item_type="plan", name="move_energy", args=[16100], **cut)
+    assert started([SCAN], [dict(LOAD, **done), energy])[0] == ["load_sample", "move_energy", None]
+    assert started([SCAN], [dict(LOAD, **done), dict(energy, meta=dict(smi_acquire_command="x"))])[0] == ["load_sample", None]  # a move by hand
+    assert started([SCAN], [dict(LOAD, **done)], "open")[0] == ["load_sample", "shopen", None]  # each goes to the front
+    assert started([LOAD, SCAN], [dict(LOAD, **cut)])[0] == [None]  # it goes there anyway
+    assert started([SCAN], [])[0] == [None]
+
+    async def refresh(steps):
+        return [dict(s, args=[*s["args"][:2], "new", *s["args"][3:]]) for s in steps]
+    controls, sent = queue(dict(idle), [SCAN], history=[dict(LOAD, **done)])
+    controls.refresh = refresh
+    asyncio.run(controls.run("start", "q"))
+    assert sent[0][1]["args"][2] == "new"  # the position was corrected in between

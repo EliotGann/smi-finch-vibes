@@ -114,6 +114,8 @@ class Acquisition:
                 backend.queue_controls = QueueControls(backend.read, post, backend.controls)
             service = cls(backend, options)
             service.add_batch = partial(post, "queue/item/add/batch")
+            if backend.queue_controls:
+                backend.queue_controls.refresh = service.as_now
             service.store = StatusStore()
             service.cleanup.callback(service.store.close)
             # The login that proposal_swap checks, from the RunEngine's own metadata.
@@ -696,6 +698,12 @@ class Acquisition:
                         f"{holders['names'].get(holders['mounted'], 'No bar')} is on the stage")
         return ""
 
+    async def as_now(self, steps):
+        """Steps from the history with the present version of their samples."""
+        if not self.options.get("bookmarks"):
+            return steps
+        return planner.follow(steps, await asyncio.to_thread(self.samples().present))[0]
+
     async def follow_samples(self):
         """Let waiting steps use the samples as they are now, and return how many scans changed.
 
@@ -705,7 +713,7 @@ class Acquisition:
         if self.bookmarks is None or self.add_batch is None or not self.backend.queue_controls:
             return 0
         waiting = (await self.backend.get("queue/get"))["items"]
-        if not any(i.get("name") in ("load_sample", "align_sample", "align_samples") for i in waiting):
+        if not any(i.get("name") in ("load_sample", "align_sample", "align_samples", "acquire_from_spec") for i in waiting):
             return 0
         now = await asyncio.to_thread(self.samples().present)
         fresh, first, scans = planner.follow(waiting, now)
