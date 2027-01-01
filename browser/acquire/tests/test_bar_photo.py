@@ -10,7 +10,7 @@ from PIL import Image
 import pytest
 
 from acquire import bar_photo
-from acquire.bar_photo import Camera, Marks, Photos, homography, near, plan, solve
+from acquire.bar_photo import Camera, Marks, Photos, homography, near, plan, solve, strays
 from acquire.commissioning import Refused
 from acquire.samples import SampleBook
 from acquire.tests.memory_redis import MemoryRedis
@@ -406,3 +406,95 @@ def test_the_service_refuses_nonsense_with_the_reason_and_fills_nothing(monkeypa
     old = next(s for s in book.catalogue["samples"] if s["name"] == "Film 1")
     assert old["nominal"]["frame"] != "lab" and "from_photo" not in old["md"] and "to_confirm" not in old["md"]
     assert homography([[0, 0], [1, 0], [1, 1], [0, 1]], [[0, 0], [2, 0], [2, 2], [0, 2]]).shape == (3, 3)
+
+
+# -- one mark far out of line
+
+def row_of(n=12, pitch=8.0, across=0.0, off=None):
+    off = off or {}
+    """n marks pitch apart along a row at `across`; off = {index: (along shift, across shift)}. The jitter is a hand's."""
+    out = []
+    for i in range(n):
+        ds, dt = off.get(i, (0.0, 0.0))
+        out.append(dict(id=f"m{i}", name=f"Film {i + 1}", s=6 + pitch * i + ds + 0.2 * (-1) ** i, t=across + dt + 0.15 * (-1) ** (i // 2)))
+    return out
+
+
+def test_a_regular_bar_has_no_stray():
+    assert strays(row_of()) == []
+    assert strays(row_of(pitch=0.5)) == [] and strays([]) == []
+
+
+def test_one_mark_far_across_is_a_stray_with_its_name_and_size():
+    found = strays(row_of(9, across=-3.0))
+    assert found == []
+    found = strays(row_of(off={9: (0, 5.3)}))
+    assert [x["id"] for x in found] == ["m9"] and found[0]["kind"] == "across" and found[0]["name"] == "Film 10"
+    assert found[0]["text"].startswith("Film 10 is 5.") and found[0]["text"].endswith(" mm beside the row") and 5.0 < found[0]["mm"] < 5.6
+    assert [x["id"] for x in strays(row_of(off={11: (0, -4.0)}))] == ["m11"]  # at the end of the bar as well
+    assert [x["id"] for x in strays(row_of(off={0: (0, 3.0)}))] == ["m0"]
+
+
+def test_a_row_that_is_a_little_slanted_against_the_corners_is_not_a_stray():
+    slanted = [dict(r, t=r["t"] + 0.04 * r["s"]) for r in row_of()]  # 4 mm across 100 mm
+    assert strays(slanted) == []
+    slanted[9]["t"] += 5.0
+    assert [x["id"] for x in strays(slanted)] == ["m9"]
+
+
+def test_an_error_under_one_and_a_half_millimetres_is_not_pointed_out():
+    assert strays(row_of(off={9: (0, 1.3)})) == []
+
+
+def test_one_mark_out_of_place_along_the_bar_is_a_stray_but_a_missing_film_is_not():
+    found = strays(row_of(off={5: (3.5, 0)}))
+    assert [x["id"] for x in found] == ["m5"] and found[0]["kind"] == "along" and "along the bar" in found[0]["text"] and "Film 6" in found[0]["text"]
+    gap = [r for r in row_of(13) if r["id"] != "m6"]  # a film is missing: one wide gap, nothing out of place
+    assert strays(gap) == []
+    assert strays(row_of(off={5: (1.2, 0)})) == []  # 1.2 mm is a hand's error
+    assert strays(row_of(off={0: (4, 0)})) == [] and strays(row_of(off={11: (-4, 0)})) == []  # an end has one neighbour: cannot tell
+
+
+def test_two_rows_made_on_purpose_are_each_judged_by_their_own_line():
+    upper, lower = row_of(8, across=4.0), [dict(r, id="b" + r["id"], name="B" + r["name"]) for r in row_of(8, across=-4.0)]
+    assert strays(upper + lower) == []
+    staggered = [dict(r, s=r["s"] + 4.0) for r in lower]
+    assert strays(upper + staggered) == []  # the rows interleave along the bar
+    bad = row_of(8, across=4.0, off={3: (0, 3.0)})  # one mark of the upper row 3 mm beside its own row, far from the other row
+    found = strays(bad + lower)
+    assert [x["id"] for x in found] == ["m3"] and found[0]["kind"] == "across" and 2.5 < found[0]["mm"] < 3.5
+    assert strays(row_of(8, across=4.0, off={3: (0, -3.0)}) + lower) == []  # half way between the rows: unclear, so nothing is asked
+    uneven = row_of(10, across=4.0) + [dict(r, id="c" + r["id"]) for r in row_of(3, across=-4.0)]
+    assert strays(uneven) == []  # a short second row is a row: nothing is asked
+
+
+def test_three_marks_or_fewer_are_never_judged_and_a_pair_of_strays_is_doubtful_and_left_alone():
+    assert strays(row_of(3, off={1: (0, 6.0)})) == [] and strays(row_of(2)) == []
+    assert len(strays(row_of(4, off={3: (0, 6.0)}))) == 1
+    assert strays(row_of(off={4: (0, 5.0), 5: (0, 5.0)})) == []  # two alike may be a second row
+
+
+def test_solve_reports_strays_and_remembers_that_one_was_kept_until_it_is_moved():
+    project = camera_of()
+    marks = marked(project)
+    assert solve(marks)["strays"] == []
+    films = marks.samples
+    films[5].c = project(TRUE[films[5].name], 5.3)
+    first = solve(marks)["strays"]
+    assert len(first) == 1 and first[0]["name"] == films[5].name and not first[0]["kept"] and first[0]["kind"] == "across"
+    films[5].kept_at = films[5].c
+    assert solve(marks)["strays"][0]["kept"] is True and not any("beside the row" in w for w in solve(marks)["warnings"])  # not a loud warning
+    films[5].c = (films[5].c[0] + 3, films[5].c[1])  # moved: asked again
+    assert solve(marks)["strays"][0]["kept"] is False
+
+
+def test_the_plan_says_about_a_stray_quietly_and_never_refuses_for_it():
+    project = camera_of()
+    marks = marked(project)
+    marks.samples[5].c = project(TRUE[marks.samples[5].name], 5.3)
+    a, b = bar_on_stage()
+    shown = plan(marks, a, b, CAMERA, LIMITS)
+    assert shown["ok"] and any("beside the row" in n and "look at it on the photo" in n for n in shown["notes"])
+    marks.samples[5].kept_at = marks.samples[5].c
+    shown = plan(marks, a, b, CAMERA, LIMITS)
+    assert shown["ok"] and any("you kept it" in n for n in shown["notes"]) and not any("look at it" in n for n in shown["notes"])

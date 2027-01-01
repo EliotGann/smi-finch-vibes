@@ -22,6 +22,8 @@ MOST_KINDS = 12
 LENGTH_CHECK, LENGTH_REFUSE = 0.005, 0.03  # of the bar's length: looked at again, or refused
 TILT_CHECK, TILT_REFUSE = 1.0, 3.0  # degrees away from the stage's X axis
 BIG_STEP = 3000.0  # µm: a longer move along the bar is made by the coarse stage
+ROW_GAP = 2.0  # mm across the bar: the least gap between two rows of marks
+STRAY_MIN, STRAY_MARKS = 1.5, 4  # mm: a mark must be at least this far out of line, among at least this many marks, before it is pointed out
 
 Number = Annotated[float, Field(allow_inf_nan=False, ge=-1e7, le=1e7)]
 Point = tuple[Number, Number]
@@ -36,6 +38,7 @@ class Mark(Spec):
     name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] = ""
     c: Point  # centre in the photo, pixels
     e: tuple[Point, Point] | None = None  # the two ends of a dragged width
+    kept_at: Point | None = None  # where the mark was when somebody said that it is right although it is out of line; moving it asks again
 
 
 class Marks(Spec):
@@ -85,6 +88,60 @@ def known(pose):
 
 
 # -- the photo
+
+def median(values):
+    values = sorted(values)
+    half = len(values) // 2
+    return values[half] if len(values) % 2 else (values[half - 1] + values[half]) / 2
+
+
+def across_rows(rows):
+    """The marks in one row, or in two when they form two clear rows (a gap across the bar of 2 mm or more that is more than twice any other,
+    with at least two marks on each side). A lone mark beside the others is not a row. When it is unclear, one row: that asks less."""
+    ordered = sorted(rows, key=lambda r: r["t"])
+    gaps = [b["t"] - a["t"] for a, b in zip(ordered, ordered[1:])]
+    if len(gaps) < 3:
+        return [rows]
+    cut = max(range(len(gaps)), key=gaps.__getitem__)
+    others = sorted(gaps[:cut] + gaps[cut + 1:])
+    if gaps[cut] >= ROW_GAP and gaps[cut] > 2 * others[-1] and 2 <= cut + 1 <= len(ordered) - 2:
+        return [ordered[:cut + 1], ordered[cut + 1:]]
+    return [rows]
+
+
+def strays(rows):
+    """The marks that stand far out of line with the others, for the person to say whether they are right. Each row of marks (one, or two when two rows
+    are marked on purpose) is judged alone, with robust numbers (the median, not the mean, so one bad mark does not hide itself):
+    across the bar, a mark is a stray when it is more than 1.5 mm, and more than four times the usual scatter, from the line the others make;
+    along the bar, with at least five marks, a mark with two neighbours on each side is a stray when it is more than 1.5 mm and a quarter of the usual spacing off the middle of its
+    two neighbours, and its neighbours are off by much less than it (a missing film moves both neighbours alike, and is not a stray).
+    Fewer than four marks in a row, or a doubtful case, give nothing. Each is {id, name, kind: across|along, mm, text}, the largest first."""
+    found = {}
+    for row in across_rows([r for r in rows if r.get("t") is not None]):
+        if len(row) < STRAY_MARKS:
+            continue
+        row = sorted(row, key=lambda r: r["s"])
+        s, t = numpy.array([r["s"] for r in row]), numpy.array([r["t"] for r in row])
+        ds = s[:, None] - s[None, :]
+        with numpy.errstate(divide="ignore", invalid="ignore"):
+            slopes = (t[:, None] - t[None, :]) / ds
+        slope = median([median([v for j, v in enumerate(line) if j != i and numpy.isfinite(v)] or [0.0]) for i, line in enumerate(slopes)])
+        resid = t - slope * s
+        resid = resid - median(resid)
+        limit = max(STRAY_MIN, 4 * 1.4826 * median(abs(resid)))
+        for r, v in zip(row, resid):
+            if abs(v) > limit:
+                found[r["id"]] = dict(id=r["id"], name=r["name"], kind="across", mm=float(abs(v)), text=f"{r['name'] or 'A mark without a name'} is {abs(v):.1f} mm beside the row")
+        if len(row) >= STRAY_MARKS + 1:
+            usual = median([b - a for a, b in zip(s, s[1:])])
+            middle = [None] + [s[i] - (s[i - 1] + s[i + 1]) / 2 for i in range(1, len(s) - 1)] + [None]
+            for i in range(2, len(row) - 2):
+                d, beside = abs(middle[i]), max(abs(middle[i - 1]), abs(middle[i + 1]))
+                if row[i]["id"] not in found and d > max(STRAY_MIN, usual / 4) and d > 1.6 * beside:
+                    found[row[i]["id"]] = dict(id=row[i]["id"], name=row[i]["name"], kind="along", mm=float(d),
+                                               text=f"{row[i]['name'] or 'A mark without a name'} is {d:.1f} mm off its place along the bar (the films are usually {usual:.0f} mm apart)")
+    return sorted(found.values(), key=lambda x: -x["mm"])
+
 
 def homography(source, target):
     """The 3x3 map of four or more points of the photo onto the plane of the bar (normalised DLT)."""
@@ -155,6 +212,9 @@ def solve(marks):
         width = abs(frame.to_bar(m.e[1])[0] - frame.to_bar(m.e[0])[0]) if m.e else None
         rows.append(dict(id=m.id, name=m.name, s=s, t=t, width=width))
     rows.sort(key=lambda r: r["s"])
+    out = strays(rows)
+    kept = {m.id for m in marks.samples if m.kept_at is not None and math.dist(m.kept_at, m.c) < 1e-6}
+    out = [dict(x, kept=x["id"] in kept) for x in out]
     for before, now in zip(rows, rows[1:]):
         now["pitch"] = now["s"] - before["s"]
         if before["width"] and now["width"]:
@@ -179,7 +239,7 @@ def solve(marks):
     across = frame.side and frame.side * frame.flip or (sum(r["t"] for r in rows) / len(rows) if rows else 0)
     right = across < -0.5 if abs(across) > 0.5 else None  # the body of the bar is on the right of the way from A to B
     rows = [{k: decimals(v, 3) if isinstance(v, float) else v for k, v in r.items()} for r in rows]
-    return dict(rows=rows, warnings=warnings, length=marks.length, mode=frame.mode, skew=decimals(frame.skew), px_per_mm=decimals(1 / frame.scale),
+    return dict(rows=rows, warnings=warnings, strays=out, length=marks.length, mode=frame.mode, skew=decimals(frame.skew), px_per_mm=decimals(1 / frame.scale),
                 angle=decimals(frame.angle, 1), body_right=right, aspect=decimals(frame.aspect), a=[decimals(v, 1) for v in frame.a_px], b=[decimals(v, 1) for v in frame.b_px])
 
 
@@ -381,6 +441,7 @@ def plan(marks, p_pose, q_pose, camera, limits, flip=False, looked=None, earlier
         here = numpy.array([total(a, "x", ratio), total(a, "y", ratio)])
         if math.dist(here, was) > 3000:
             notes.append(f"The left end is {math.dist(here, was) / 1000:.1f} mm from where it was last time")
+    notes += [x["text"] + (" (you kept it as it is)" if x["kept"] else ": look at it on the photo again") for x in solved["strays"]]
     up = handedness(camera) * numpy.array([u[1], -u[0]])
     right, width = solved["body_right"], marks.width
     rows = []
