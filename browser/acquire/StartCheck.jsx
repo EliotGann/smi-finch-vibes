@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { request } from './app';
 import { useCheckWait } from './checkFirst';
 import NightCheck from './NightCheck';
+import { HelpLink } from '../help/topic';
 
 const minutes = (s) => (s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
 const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -35,7 +36,7 @@ export default function StartCheck({ found, state, close }) {
   }
   return <div className="shutter-question start-check" role="alertdialog" aria-label="Before you start">
     {never > 0 && <><strong>{never} of {positions} positions were never looked at.</strong>
-      <span>If a bar sits differently from the list, those films are missed. ({worked} worked out, {taken} taken over from others.)</span></>}
+      <span>If a bar sits differently from the list, those films are missed. ({worked} worked out, {taken} taken over from others.)<HelpLink id="to-confirm" title="What worked out and taken over mean" /></span></>}
     {stops > 0 && <span className="waits">{found.line || `The queue waits ${stops} times for Go.`}</span>}
     {never > 0 && bars.length > 0 && <div className="actions">
       <button className="primary" disabled={busy} onClick={() => add('tour')}>Look at the first film of each bar, then start</button>

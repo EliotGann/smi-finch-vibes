@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { HelpLink } from '../help/topic';
 import { hasPosition, looksLike, lookedAt, version } from './sampleData';
 
 function useRun() {
@@ -22,7 +23,7 @@ export function CheckPositions({ list, holder, edit, request, why, going, place,
   const open = list.filter((s) => hasPosition(s) && (s.md.to_confirm || (again && s.md.checked === 'taken'))), now = open.find((s) => s.id === at) || null, next = open.find((s) => s.id !== at);
   if (!open.length) {
     const c = lookedAt(list);
-    return finished ? <div className="check-positions" role="status"><span>{c.all} positions on {holder}: {looksLike(c)}.{c['taken over'] > 0 && ' The ones taken over were not looked at.'}</span>
+    return finished ? <div className="check-positions" role="status"><span>{c.all} positions on {holder}: {looksLike(c)}.{c['taken over'] > 0 && ' The ones taken over were not looked at.'}{c['taken over'] > 0 && <HelpLink id="to-confirm" title="What taken over means" />}</span>
       <button className="primary" onClick={() => measure(list.filter(hasPosition))}>Measure them…</button>
       {c['taken over'] > 0 && <button onClick={() => { setAgain(true); setFinished(false); }}>Look at the {c['taken over']} taken over</button>}<button onClick={() => setFinished(false)}>Close</button></div> : null;
   }

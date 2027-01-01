@@ -1116,7 +1116,9 @@
       "term": "Fine stage (piezo)",
       "also": [
         "piezo",
-        "stage"
+        "stage",
+        "coarse",
+        "fine"
       ],
       "text": "The sample stage for small, precise moves of micrometres, such as between spots on a film or neighbouring films. It cannot go far. The Stage drop-down above the camera picture chooses it."
     },
@@ -1127,7 +1129,9 @@
         "hexa",
         "hexapod",
         "huber",
-        "stage"
+        "stage",
+        "coarse",
+        "fine"
       ],
       "text": "The large motors under the fine stage. They move in millimetres to centimetres, for example from one bar to another, or along a long bar. A saved sample remembers both stages, and going to it moves both."
     },
@@ -1321,11 +1325,16 @@
         "worked out",
         "place all by spacing",
         "check positions",
-        "is it in the beam"
+        "is it in the beam",
+        "taken over",
+        "taken over from others",
+        "seen",
+        "never looked at"
       ],
       "text": [
         "A position that Finch calculated (All N by spacing…, wells of a plate) or read from a spreadsheet, and that nobody has looked at yet. The list shows To be confirmed and a half-filled circle; a position you saved by clicking on the camera is confirmed.",
-        "On Samples, Next: Check on the camera goes through them: Is NAME in the beam? Yes, go to the next; Yes to all the rest…; No, place it again. Or press Confirm all in the sample list after looking at some. A scan at a position that is not confirmed may miss the film, and Measure samples says so."
+        "On Samples, Next: Check on the camera goes through them: Is NAME in the beam? Yes, go to the next; Yes to all the rest…; No, place it again. Or press Confirm all in the sample list after looking at some. A scan at a position that is not confirmed may miss the film, and Measure samples says so.",
+        "Three words for how far a position can be trusted. Seen: somebody looked at the film in the beam and it was right. Worked out: Finch calculated it and nobody looked. Taken over: somebody said “the others are like it” (Yes to all the rest) without looking at it; it is not more trustworthy than worked out, only marked as decided. Before a night starts, Finch counts the worked out and the taken over positions, because a bar that sits a little differently misses those films."
       ]
     },
     {
@@ -1655,6 +1664,32 @@
         "login",
         "bla tiled-login"
       ]
+    },
+    {
+      "id": "photo-columns",
+      "term": "Along, Across, Width and Gap (the table of a photo)",
+      "also": [
+        "gap",
+        "along",
+        "across",
+        "width",
+        "distance to the one before",
+        "star"
+      ],
+      "text": [
+        "Every mark on the photo of a bar gets four numbers, all in millimetres. Along is how far the film is from the first corner you clicked, measured along the bar. Across is how far it is from the edge, across the bar: a minus sign means into the bar. Width is how wide the film is.",
+        "Gap is the free distance between this film and the one before it (from the end of the one to the start of the next). A star means Finch does not know the width of that film, so it shows the distance between the centres instead. A negative Gap means two films overlap: check the marks. Films that are spaced evenly show about the same Gap."
+      ]
+    },
+    {
+      "id": "bar-kind",
+      "term": "Kind of bar",
+      "also": [
+        "kind",
+        "type of bar",
+        "size of bar"
+      ],
+      "text": "A name for a sort of bar, such as “12-film bar, 80 mm”, so that Finch remembers its length and width for the next bar of the same kind. It is only a label you choose; it does not change how anything is measured."
     }
   ]
 }

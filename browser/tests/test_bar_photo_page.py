@@ -148,10 +148,11 @@ def test_photo_marks_and_two_clicks_on_the_camera(monkeypatch, tmp_path, firefox
         until(lambda: shows("Looked at three films"))
         assert shows("1 confirmed position stays")  # Film A was confirmed before and is not replaced without asking
         press("Fill in the 2 places")
-        until(lambda: shows("places filled in, to be confirmed"))
+        until(lambda: shows("places filled in: 2 seen on the camera, 0 to be confirmed"))
         found = {s["name"]: s for s in book.catalogue["samples"]}
         assert found["Film A"]["nominal"]["piezo_x"] == 1150 and not found["Film A"]["md"].get("to_confirm")
-        assert found["Film B"]["md"]["to_confirm"] and found["Film C"]["md"]["to_confirm"] and found["Film B"]["holder_id"] == "h"
+        assert found["Film B"]["md"]["checked"] == "seen" and found["Film C"]["md"]["checked"] == "seen" and not found["Film B"]["md"].get("to_confirm")  # looked at: seen from now on
+        assert found["Film B"]["holder_id"] == "h"
         xs = [found[n]["nominal"]["piezo_x"] + 1000 * found[n]["nominal"]["stage_x"] for n in ("Film B", "Film C")]
         assert abs((xs[0] - xs[1]) - 30000) < 300  # 30 mm apart along the bar
         assert photos.info("h")["found"]["l"]["piezo_x"]

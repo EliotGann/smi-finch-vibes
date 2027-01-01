@@ -428,7 +428,7 @@ export default function BarPhoto({ request, bookmarks, enabled, close }) {
   const barFields = <>
     <fieldset className="photo-bar">
       <legend>The bar</legend>
-      <label>Kind <input aria-label="Kind of bar" list="photo-kinds" value={marks.kind} maxLength={64} placeholder="Name it, to remember its size" onChange={(e) => kind(e.target.value)} /></label>
+      <label>Kind<HelpLink id="bar-kind" title="What the kind of a bar is" /> <input aria-label="Kind of bar" list="photo-kinds" value={marks.kind} maxLength={64} placeholder="Name it, to remember its size" onChange={(e) => kind(e.target.value)} /></label>
       <datalist id="photo-kinds">{kinds.map((k) => <option key={k.name} value={k.name} />)}</datalist>
       <div className="photo-size">
         <label>Length <input type="number" step="any" min="0" aria-label="Length of the bar (mm)" value={marks.length ?? ''} onChange={number('length')} /> mm</label>
@@ -488,7 +488,7 @@ export default function BarPhoto({ request, bookmarks, enabled, close }) {
           {unnamed > 0 && !solved?.warnings.some((w) => /without a name/.test(w)) && <small className="warn">{unnamed} without a name</small>}
         </div>
         <div className="sample-table photo-table"><table>
-          <thead><tr><th>Name</th><th title="Millimetres from the first corner along the bar">Along (mm)</th><th title="Across the bar from the edge of the corners: negative is into the bar">Across</th><th>Width</th><th>Gap</th><th /></tr></thead>
+          <thead><tr><th>Name</th><th title="Millimetres from the first corner along the bar">Along (mm)</th><th title="Across the bar from the edge of the corners: negative is into the bar">Across (mm)</th><th title="How wide the film is">Width (mm)</th><th title="Free distance to the film before it">Gap (mm)<HelpLink id="photo-columns" title="What Along, Across, Width and Gap mean" /></th><th /></tr></thead>
           <tbody>{rows.map((r) => <tr key={r.id} aria-selected={r.id === sel} onClick={() => setSel(r.id)} className={`${r.gap < 0 ? 'overlap' : ''} ${(solved?.strays || []).some((x) => x.id === r.id) ? 'stray' : ''}`}>
             <td><input aria-label={`Name of ${r.name || 'a sample'} (mark ${rows.indexOf(r) + 1})`} list="photo-pool" value={r.name} maxLength={128} onChange={(e) => rename(r.id, e.target.value)} /></td>
             <td>{mm(r.s)}</td><td>{mm(r.t)}</td><td>{mm(r.width)}</td><td title={r.gap === undefined ? '' : 'Between this sample and the one before'}>{mm(r.gap ?? r.pitch)}{r.gap === undefined && r.pitch !== undefined ? '*' : ''}</td>

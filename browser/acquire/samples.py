@@ -849,7 +849,7 @@ class SampleBook:
         sample on no holder joins it; a name that is not listed is added; a name that is on another holder is left alone."""
         if (self.records.get("holder:" + spec.holder_id) is None) or self.catalogue["mounted"] != spec.holder_id:
             raise ValueError("Choose the holder that is on the stage")
-        hid, done = spec.holder_id, dict(placed=0, added=0, joined=0, kept=[], skipped=[])
+        hid, done = spec.holder_id, dict(placed=0, added=0, joined=0, seen=0, kept=[], skipped=[])
         mine = lambda s: (s["md"].get("proposal") or None) in (proposal, None)  # noqa: E731
         by_name = {}
         for s in self.catalogue["samples"]:
@@ -893,7 +893,7 @@ class SampleBook:
                 sample.md["from_photo"] = stamp
                 store.put_sample(sample)
         self.transact(["magazine", "holder:" + hid, "index:name", *("sample:" + f["id"] for _, f in wanted if f), *("sample:" + i for i in new.values())], edit)
-        done.update(placed=len(wanted) - len(new), added=len(new))
+        done.update(placed=len(wanted) - len(new), added=len(new), seen=sum(row.name.casefold() in {n.casefold() for n in spec.seen} for row, _ in wanted))
         placed = {r.name.casefold() for r in spec.rows}
         done["leftover"] = [s["name"] for s in self.catalogue["samples"] if s["holder_id"] == hid and s["md"].get("from_photo") and s["name"].casefold() not in placed]
         return done
