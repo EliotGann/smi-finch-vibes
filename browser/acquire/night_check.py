@@ -222,10 +222,12 @@ async def release(acq, expected, how, seconds=600):
     if doomed:
         await acq.backend.queue_controls.post("queue/item/remove/batch", {"uids": doomed})
     held = acq.backend.state.get("running_item") or {}
-    if held.get("waits"):
+    let_go = bool(held.get("waits"))
+    if let_go:
         await acq.controls.go({})
     kept = await timeline_after(acq)
-    return dict(message=f"{changed} {'wait' if changed == 1 else 'waits'} {'removed' if how == 'skip' else 'now end by themselves after ' + str(round(seconds / 60)) + ' min'}." + (f" {kept}" if kept else ""), changed=changed)
+    return dict(message=f"{changed} {'wait' if changed == 1 else 'waits'} {'removed' if how == 'skip' else 'now end by themselves after ' + str(round(seconds / 60)) + ' min'}"
+                        f"{'; the wait that runs was let go' if let_go else ''}." + (f" {kept}" if kept else ""), changed=changed)
 
 
 async def timeline_after(acq):
@@ -285,7 +287,9 @@ async def check(acq):
         elif exchanges:
             say("ok", "Bars in places", f"All {len(set(i['args'][0] for i in exchanges))} bars that come are in places of the exchanger.")
         safe = view.get("safe") or {}
-        if view.get("configured") and safe.get("level") in ("bad",):
+        if view.get("configured") and exchanges and not view.get("stage_confirmed"):
+            say("stop", "Special stage", "Nobody has answered the question whether a special stage is on the sample stage (Sample exchanger page). Nothing is loaded before it is answered.")
+        elif view.get("configured") and safe.get("level") in ("bad",):
             say("stop", "Exchanger", safe["text"])
         elif view.get("configured") and safe.get("level") in ("open",):
             say("warn", "Exchanger", safe["text"])

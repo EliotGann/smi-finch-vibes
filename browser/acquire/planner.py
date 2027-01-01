@@ -774,7 +774,7 @@ def measure_bars(m: Measurement, reach_um, proposals=None, active=None, *, mount
         for key in ('items', 'steps'):
             whole[key] += plan[key]
         for key in ('warnings', 'notes'):
-            whole[key] += [w for w in plan[key] if w not in whole[key] and (final or not w.startswith('Afterwards'))]
+            whole[key] += [w for w in plan[key] if w not in whole[key] and (final or not w.startswith('Afterwards')) and not (brought and w.startswith('This does not open'))]
         for key in ('runs', 'images', 'seconds', 'align_seconds'):
             whole[key] += plan[key]
     if not exchange:

@@ -180,6 +180,18 @@ opening a scan opens one.
   run and do the rest when the queue is empty; close the photon shutter once nothing runs; return the bar if there is an exchanger; and a note for the morning. Finch does the steps in the background,
   also when the window is closed. The note is kept in Redis (db 2, `swaxssamples` + `handover`) with who and when and what is still to do (`left_over`), and is shown on every Control page to the next person until
   they press "I have read it"; older unread notes are kept.
+- **The shutter belongs to the exchange** (`acquire/shutters.py`): an exchange needs the photon shutter closed and scans need it open, and neither may depend on what stands next to it in the queue.
+  Every `exchange_holder` carries its own `shclose` directly before it and its own `shopen` directly after it (the plan writes them, also when the user did not ask for the shutter); the three are one
+  block (`fates.blocks_of`, `exchanger.segments`), so Next/up/down, "after this film, then bar X", Leave this bar out and a colleague's plan added behind move, leave and arrive together.
+  `shutters.mend` finds what is missing and runs after every edit and add (`Acquisition.add_mended`, `QueueControls.edit`); `shutters.problems` says in words what would still be wrong, and Start refuses on it.
+  The contract asks the worker's `exchange_holder` to close the shutter itself too.
+- **Waits for a person, and the dry run** (`night_check.waits`, `release`, `check`, `NightCheck.jsx`): `waits` lists every `wait_for_go` and `queue_stop` of the waiting queue with the clock time it is
+  reached: "It will wait at Bar 4 about 23:10 until somebody presses Go, and 5 more times later." (the same line stands in the plan, at Start and in Going home). Going home, with "let the night run", asks:
+  go on without looking (the waits at a first film are taken out and a running one is let go), go on by itself after 10 min (only if the worker's `wait_for_go` has `timeout_s`), or leave it; a stop that is
+  a change of bar by hand cannot be cancelled and is said so. **Check the night** (Queue page, and in the Start panel) is the dry run: shutter steps, bar on the stage, bars in places, exchanger, special-stage
+  question, homing, waits, positions, beam and end time, green only when no line would stop the night. It changes nothing.
+- **One Start**: each choice in the Start panel also starts the queue; no second panel and no "Start the queue now?" after it. Steps added to the queue no longer ask about unseen positions (Start does, once).
+  **A look counts**: Go at a wait in front of a film, Start at a stop the tour or the stops put there (`Acquisition.count_look`), and the films checked while a photo is filled in (`PhotoFill.seen`) are "seen".
 - **After this film, then bar X** (`night_check.bar_now`, "After this film" in Bars waiting): for a change at midnight. The film that runs is finished, then the chosen bar; what is left of the bar
   on the stage waits behind it, and an `exchange_holder` for that bar is put in front of those steps. **Close it** in the queue bar closes the photon shutter that is open while nothing runs (after "Stop after this").
 - **Units at the refusal** (`ImportSamples.offers`): where the import says that positions are outside what the stage reaches (or all below 100), it offers the readings that make every

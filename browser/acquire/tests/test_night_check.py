@@ -112,6 +112,7 @@ def test_going_home_can_take_the_waits_out_and_let_a_running_wait_go():
     done = asyncio.run(night_check.release(acq, "q1", "skip"))
     assert done["changed"] == 3 and posted[0][0] == "queue/item/remove/batch" and len(posted[0][1]["uids"]) == 3
     acq.controls.go.assert_awaited_once()
+    assert done["message"].startswith("3 waits removed; the wait that runs was let go")
     assert {i["item_uid"] for i in items if i["name"] == "wait_for_go"} == set(posted[0][1]["uids"])
 
 
@@ -144,7 +145,7 @@ def test_the_dry_run_lists_what_could_stop_the_night_and_is_green_only_without_a
     acq.samples = lambda: SimpleNamespace(bars=lambda: dict(mounted="a", names=NAMES, places=dict(a=1, b=2, c=3)),
                                           looked_at=lambda ids: [(i, i.upper(), i[0], NAMES[i[0]], "worked") for i in ids])
     acq.beamline_state = AsyncMock(return_value=dict(shutters=dict(photon="open"), ring_current=400))
-    acq.exchange_view = AsyncMock(return_value=dict(configured=True, on_stage=dict(kind="bar", text="Bar A is on the stage (place 1), as the exchanger measured."), places=[], safe=dict(level="ok", text="ok"), homing=None))
+    acq.exchange_view = AsyncMock(return_value=dict(configured=True, stage_confirmed=True, on_stage=dict(kind="bar", text="Bar A is on the stage (place 1), as the exchanger measured."), places=[], safe=dict(level="ok", text="ok"), homing=None))
     acq.bookmarks = None
     found = asyncio.run(night_check.check(acq))
     by = {}
@@ -153,9 +154,9 @@ def test_the_dry_run_lists_what_could_stop_the_night_and_is_green_only_without_a
     assert by["Photon shutter"][0]["level"] == "ok" and by["Bar on the stage"][0]["level"] == "ok" and by["Bars in places"][0]["level"] == "ok"
     assert [w["level"] for w in by["Wait for a person"]] == ["stop"] * 3 and by["Positions"][0]["level"] == "warn"
     assert found["stops"] == 3 and not found["green"] and found["headline"] == "3 things will stop this night."
-    acq.exchange_view.return_value = dict(configured=True, on_stage=dict(kind="unknown", text="Nobody knows which bar is on the stage."), places=[], safe=dict(level="bad", text="Not safe to run: x"), homing=dict(pending=True))
+    acq.exchange_view.return_value = dict(configured=True, stage_confirmed=False, on_stage=dict(kind="unknown", text="Nobody knows which bar is on the stage."), places=[], safe=dict(level="bad", text="Not safe to run: x"), homing=dict(pending=True))
     bad = asyncio.run(night_check.check(acq))
-    assert {line["label"] for line in bad["lines"] if line["level"] == "stop"} >= {"Bar on the stage", "Exchanger", "Homing"}
+    assert {line["label"] for line in bad["lines"] if line["level"] == "stop"} >= {"Bar on the stage", "Special stage", "Homing"}
     clean, _, _, _ = waiting_rig()
     shown = asyncio.run(night_check.release(clean, "q1", "skip"))
     assert shown["changed"] == 3

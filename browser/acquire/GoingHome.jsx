@@ -26,6 +26,13 @@ export function leftWords(left) {
   return Object.entries(c).map(([k, n]) => `${n} ${k}`).join(', ');
 }
 
+// What is left, or that nothing is: "36 done" under the words "Still to do" read as a contradiction.
+export function todo(left) {
+  const open = Object.entries(left?.counts || {}).filter(([k]) => k !== 'done');
+  const done = left?.counts?.done;
+  return open.length ? `Still to do: ${open.map(([k, n]) => `${n} ${k}`).join(', ')}${done ? `; ${done} done` : ''}.` : done ? `Everything is done: ${done} films.` : 'Nothing known about what is left.';
+}
+
 // For whoever comes next: what was left, in the words of the one who went home. It stays until somebody has read it.
 export function MorningNote({ request }) {
   const [found, act] = useHandover(request), note = found?.note;
@@ -33,7 +40,7 @@ export function MorningNote({ request }) {
   const odd = Object.entries(note.left?.names || {}).map(([k, v]) => `${k}: ${v.join(', ')}`).join('; ');
   return <div className="morning-note" role="status">
     <b>A note for the morning</b> from {note.who}, {when(note.at)}{note.text ? `: “${note.text}”` : '.'}
-    {note.left && <small> Still to do: {leftWords(note.left) || 'nothing known'}.{odd ? ` ${odd}.` : ''}</small>}
+    {note.left && <small> {todo(note.left)}{odd ? ` ${odd}.` : ''}</small>}
     {note.steps?.length > 0 && <small> Going home: {note.steps.join('; ')}.</small>}
     <button onClick={() => act({ action: 'read' })}>I have read it</button>
   </div>;
@@ -85,7 +92,7 @@ export default function GoingHome({ request }) {
     {!home?.running && <>
       <label className="choice"><input type="radio" name="home-stop" checked={stop === 'after'} onChange={() => setStop('after')} /> Stop after this film (what waits stays in the queue)</label>
       <label className="choice"><input type="radio" name="home-stop" checked={stop === 'run'} onChange={() => setStop('run')} /> Let the night run, and do the rest when the queue is empty</label>
-      {ask && <fieldset className="waits-ask"><legend>{waits.running?.waiting && !waits.line ? waits.running.text : waits.line}</legend>
+      {ask && <fieldset className="waits-ask"><legend>{[waits.running?.waiting && waits.running.text, waits.line].filter(Boolean).join(' ')}</legend>
         {waits.hand > 0 && <small>{waits.hand} {waits.hand === 1 ? 'stop needs' : 'stops need'} somebody to change a bar by hand. Going home cannot cancel {waits.hand === 1 ? 'it' : 'them'}.</small>}
         <label className="choice"><input type="radio" name="home-waits" checked={how === 'skip'} onChange={() => setHow('skip')} /> Go on without looking: the waits for Go are taken out</label>
         <label className="choice" title={waits.can_time_out ? '' : 'The worker’s wait for Go has no time limit yet'}><input type="radio" name="home-waits" disabled={!waits.can_time_out} checked={how === 'time'} onChange={() => setHow('time')} /> Go on by itself after {minutes || 10} min{waits.can_time_out ? '' : ' (the worker cannot do this yet)'}</label>

@@ -581,7 +581,13 @@
         "taken over",
         "after this film",
         "units",
-        "start question"
+        "start question",
+        "shutter",
+        "exchange",
+        "check the night",
+        "dry run",
+        "waits",
+        "wait for go"
       ],
       "intro": "A long list with no bar, bars that hold as many as fit, and a night of work. Nothing moves until you press Start.",
       "steps": [
@@ -623,6 +629,9 @@
         },
         {
           "text": "Going home: on the Queue page, Going home stops after this film (or lets the night run), closes the photon shutter, brings the bar back and leaves a note. The next person sees the note, and what is still to do, on every page until they press I have read it."
+        },
+        {
+          "text": "Before you leave, press Check the night on the Queue page. It lists, in one go, everything Finch knows that could stop the night: the shutter steps around each exchange (Finch keeps a close and an open step with every exchange, also when you move bars), the bar on the stage, the bars in places, the waits for Go, positions nobody looked at, and when it ends. Green means nothing it knows of can stop it. If the queue waits for Go at the first film of each bar, Going home asks what to do with those waits: take them out, let them end by themselves after 10 minutes (only if the worker can), or leave them."
         }
       ]
     },
