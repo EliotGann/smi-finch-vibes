@@ -612,8 +612,8 @@ def test_a_bar_that_is_not_wanted_leaves_the_queue_at_once_also_when_it_is_the_n
     with pytest.raises(Refused, match="Bar 2 has nothing waiting"):
         run(rig.post("exchanger", dict(action="leave_out", holder_id=rig.ids[2])))
     out = run(rig.post("exchanger", dict(action="leave_out", holder_id=rig.ids[1], go_on=True)))
-    rig.backend.queue_controls.edit.assert_awaited_with("remove", ["a", "b", "c"], "q1")  # one go, and only its steps
-    assert "Bar 1 is left out tonight: 3 steps removed" in out["message"] and "interrupted" not in rig.exchange_notes().read()
+    rig.backend.queue_controls.edit.assert_awaited_with("remove", ["a", "b"], "q1")  # one go, and only its steps: the close step before the next exchange is that exchange's
+    assert "Bar 1 is left out tonight: 2 steps removed" in out["message"] and "interrupted" not in rig.exchange_notes().read()
     rig.backend.queue_controls.run.assert_awaited_with("start", "q1")  # and the queue goes on with the next bar
 
 

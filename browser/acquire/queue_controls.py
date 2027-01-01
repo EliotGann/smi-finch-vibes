@@ -51,6 +51,7 @@ class QueueControls:
         self.get, self.post, self.commissioning = get, post, commissioning
         self.message = ""
         self.refresh = None  # async: steps as the samples are now; the worker refuses one that was edited since
+        self.mend = None  # async: after an edit, the shutter steps that an exchange needs; returns what it added
 
     async def _wait(self, opened):
         deadline = time.monotonic() + 120
@@ -120,7 +121,9 @@ class QueueControls:
                     await self.post("queue/item/remove/batch", {"uids": uids})
             except Rejected as exc:
                 raise Refused(str(exc)) from exc
-            return "Moved." if action == "move" else "Removed."
+            done = "Moved." if action == "move" else "Removed."
+        fixes = await self.mend() if self.mend else []
+        return done + (f" Finch put back {len(fixes)} shutter {'step' if len(fixes) == 1 else 'steps'}: {', '.join(sorted({f['why'] for f in fixes}))}." if fixes else "")
 
     async def _go_first(self):
         """The steps to put in front so that the first scan is measured at its own sample: the stage may have been moved since."""

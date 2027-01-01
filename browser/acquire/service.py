@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from redis.exceptions import RedisError
 from tornado.httpclient import HTTPClientError
 
-from . import alignment, bar_photo, bars_many, beam_setup, exchanger, going_home, night, night_check, overlays, planner
+from . import alignment, bar_photo, bars_many, beam_setup, exchanger, going_home, night, night_check, overlays, planner, shutters
 from .beamline_status import HEATERS_USED, StatusStore, beamline_status, direct_beam, login_records, use_heater
 from .commissioning import SETPOINTS, Commissioning, Refused, Rejected, check_setpoint, idle_blocker, pose_key
 from .lights import Lights
@@ -57,6 +57,7 @@ class Acquisition:
         self.backend = backend
         self.options = options
         self.add_batch = None
+        self.raw_batch = None
         self.cleanup = ExitStack()
         self.camera = self.bookmarks = self.photo_book = None
         self.camera_timeout = None
@@ -114,9 +115,11 @@ class Acquisition:
             if options.get("queue_controls"):
                 backend.queue_controls = QueueControls(backend.read, post, backend.controls)
             service = cls(backend, options)
-            service.add_batch = partial(post, "queue/item/add/batch")
+            service.raw_batch = partial(post, "queue/item/add/batch")
+            service.add_batch = service.add_mended
             if backend.queue_controls:
                 backend.queue_controls.refresh = service.as_now
+                backend.queue_controls.mend = service.mend
             service.store = StatusStore()
             service.cleanup.callback(service.store.close)
             # The login that proposal_swap checks, from the RunEngine's own metadata.
@@ -703,6 +706,16 @@ class Acquisition:
                         f"If the bar sits differently from the list, {'that film is' if len(guessed) == 1 else 'those films are'} missed")
         return asks
 
+    async def refuse_shutter(self):
+        """Before every Start the whole waiting queue is looked at once more: an exchange that the photon shutter could be open for, or scans behind a closed one, do not start."""
+        if self.raw_batch is None:
+            return
+        await self.mend()
+        waiting = (await self.backend.get("queue/get"))["items"]
+        bad = [p["text"] for p in shutters.problems(waiting) if p["level"] == "stop"]
+        if bad:
+            raise Refused(f"{bad[0]}. Put the shutter steps right before you start")
+
     async def refuse_other_bar(self):
         """A queue that would stop at once, because its next samples are not on the stage, does not start."""
         if self.bookmarks is None:
@@ -730,6 +743,21 @@ class Acquisition:
         if not self.options.get("bookmarks"):
             return steps
         return planner.follow(steps, await asyncio.to_thread(self.samples().present))[0]
+
+    async def add_mended(self, body):
+        """Add steps, and then see that every exchange in the queue still has its shutter steps."""
+        reply = await self.raw_batch(body)
+        await self.mend()
+        return reply
+
+    async def mend(self):
+        """Every exchange gets the step that closes the photon shutter directly before it, and the one that opens it after it (shutters.py)."""
+        if self.raw_batch is None or not self.backend.queue_controls:
+            return []
+        fixes = shutters.mend((await self.backend.get("queue/get"))["items"])
+        for fix in fixes:
+            await self.raw_batch({"items": [fix["item"]], "before_uid": fix["before"]})
+        return fixes
 
     async def follow_samples(self):
         """Let waiting steps use the samples as they are now, and return how many scans changed.
@@ -1116,14 +1144,16 @@ class Acquisition:
             return await going_home.act(self, body)
         if resource == "night-check":
             action = body.get("action", "summary")
-            if action not in ("summary", "tour", "stops", "bar_now") or not self.backend.queue_controls or self.add_batch is None:
+            if action not in ("summary", "tour", "stops", "bar_now", "check", "waits", "release") or not self.backend.queue_controls or self.add_batch is None:
                 raise Refused("Looking at the queue before it starts is not available here")
             seconds = body.get("seconds") or 0
             if not isinstance(seconds, int) or not 0 <= seconds <= 86400:
                 raise Refused("The time must be between 0 and 24 hours")
             return await {"summary": lambda: night_check.summary(self), "tour": lambda: night_check.tour(self, body.get("expected")),
                           "stops": lambda: night_check.stops(self, body.get("expected"), seconds),
-                          "bar_now": lambda: night_check.bar_now(self, body.get("expected"), body.get("uids") or [])}[action]()
+                          "bar_now": lambda: night_check.bar_now(self, body.get("expected"), body.get("uids") or []),
+                          "check": lambda: night_check.check(self), "waits": lambda: night_check.waits(self),
+                          "release": lambda: night_check.release(self, body.get("expected"), body.get("how"), seconds or 600)}[action]()
         if resource == "login":
             return await self.change_login(body)
         if resource == "note":
@@ -1140,6 +1170,7 @@ class Acquisition:
             expected = body["expected"]
             if body["action"] == "start":
                 await self.refuse_other_bar()
+                await self.refuse_shutter()
                 if (await backend.read("status")).get("plan_queue_uid") == expected and await self.follow_samples():
                     expected = (await backend.read("status")).get("plan_queue_uid")  # the same steps, with the present positions
             return {"message": await backend.queue_controls.run(body["action"], expected, body.get("shutter"))}

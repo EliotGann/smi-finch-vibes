@@ -6,13 +6,17 @@ TAIL = ("shclose", "mv", "linkam_off", "lakeshore_off")  # what ends the last ba
 def blocks_of(items, known):
     """The bars that wait in the queue, in order: the one on the stage already (no exchange, holder None) and one for each exchange.
 
-    A block is the steps from its exchange to the next; the steps that tidy up after the last one stay where they are.
-    `items` are queue items, `known` their descriptions.
+    A block is the steps from its exchange to the next, including the step that closes the photon shutter directly before the exchange
+    (see shutters.py); the steps that tidy up after the last one stay where they are. `items` are queue items, `known` their descriptions.
     """
     blocks = [dict(holder_id=None, uids=[], scans=0, seconds=0, owners=[])]
+    before = None
     for item, info in zip(items, known):
         if item.get("name") == "exchange_holder" and item.get("args"):
-            blocks.append(dict(holder_id=item["args"][0], uids=[], scans=0, seconds=0, owners=[]))
+            closer = blocks[-1]["uids"].pop() if before and before[0].get("name") == "shclose" and blocks[-1]["uids"] else None
+            blocks[-1]["seconds"] -= (before[1]["seconds"] or 0) if closer else 0
+            blocks.append(dict(holder_id=item["args"][0], uids=[closer] if closer else [], scans=0, seconds=(before[1]["seconds"] or 0) if closer else 0, owners=[]))
+        before = (item, info)
         block = blocks[-1]
         block["uids"].append(item["item_uid"])
         block["scans"] += bool(info["data"])

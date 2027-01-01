@@ -12,6 +12,7 @@ import time
 from . import readbacks
 from .addresses import BOOK, EXCHANGER
 from .describe import describe
+from .fates import TAIL
 from .samples import PREFIX
 
 PLACES, COLUMNS = 8, 2  # four rows of two, row 0 on top; place 1 is row 0 column 0
@@ -208,9 +209,12 @@ def item_bar(item, owner):
 def segments(items, owner):
     """The waiting steps cut at every exchange: what is left of the bar that is loaded, then one block for each bar that comes."""
     segs = [dict(bar=None, exchange=False, uids=[], scans=0, aligns=0, films=set())]
+    before = None
     for item in items:
         if item.get("name") == "exchange_holder":
-            segs.append(dict(bar=item_bar(item, owner), exchange=True, uids=[], scans=0, aligns=0, films=set()))
+            closer = segs[-1]["uids"].pop() if before and before.get("name") == "shclose" and segs[-1]["uids"] else None  # the close step belongs to the exchange
+            segs.append(dict(bar=item_bar(item, owner), exchange=True, uids=[closer] if closer else [], scans=0, aligns=0, films=set()))
+        before = item
         seg = segs[-1]
         seg["uids"].append(item.get("item_uid") or item.get("uid"))
         seg["bar"] = seg["bar"] or item_bar(item, owner)
@@ -770,6 +774,10 @@ async def leave_out(acq, body):
     waiting = (await acq.backend.get("queue/get"))["items"]
     owner = {s["id"]: s["holder_id"] for s in catalogue.get("samples", [])}
     uids = [u for seg in segments(waiting, owner) if seg["bar"] == holder["id"] for u in seg["uids"]]
+    by_uid = {i["item_uid"]: i for i in waiting}
+    while uids and uids[-1] == waiting[-1]["item_uid"] and by_uid[uids[-1]].get("name") in TAIL and len(uids) > 1:  # what ends the night stays, whichever bar was last
+        uids.pop()
+        waiting = waiting[:-1]
     cut = (notes.read().get("interrupted") or {}).get("to") == holder["id"]
     if not uids and not cut:
         raise Refused(f"{holder['name']} has nothing waiting in the queue")

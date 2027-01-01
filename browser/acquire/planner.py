@@ -742,16 +742,19 @@ def measure_bars(m: Measurement, reach_um, proposals=None, active=None, *, mount
     whole = dict(items=[], steps=[], warnings=[], notes=[], runs=0, images=0, seconds=0, align_seconds=0)
     present, going, seen, stops = mounted, active, set(), 0
     for i, (holder, spots) in enumerate(sequence):
-        name, final = bars.get(holder, 'the next bar'), i == len(sequence) - 1
+        name, final, previous = bars.get(holder, 'the next bar'), i == len(sequence) - 1, present
         if holder != present:
             if exchange and places is not None:  # the exchanger brings a bar from its place, and puts the one on the stage back in its own
                 for bar in (holder, present):
                     if bar and not places.get(bar):
                         raise ValueError(f"{bars.get(bar, 'A bar')} {'is in no place of the sample exchanger' if bar == holder else 'is on the stage and has no place to go back to'}. Choose its place on the Sample exchanger page first")
-            whole['items'].append(dict(item_type='plan', name='exchange_holder', args=[holder]) if exchange else dict(STOP))
-            whole['steps'].append(f'The sample exchanger brings {name}' if exchange else f'The queue stops. Put {name} on the stage, say so under “On the stage”, and press Start')
-            if exchange:
+            if exchange:  # the exchange needs the photon shutter closed and the scans after it need it open: the three stay together, whatever is moved
+                whole['items'] += [dict(item_type='plan', name='shclose'), dict(item_type='plan', name='exchange_holder', args=[holder]), dict(item_type='plan', name='shopen')]
+                whole['steps'] += ['Close the photon shutter', f'The sample exchanger brings {name}', 'Open the photon shutter']
                 whole['seconds'] += EXCHANGE_SECONDS
+            else:
+                whole['items'].append(dict(STOP))
+                whole['steps'].append(f'The queue stops. Put {name} on the stage, say so under “On the stage”, and press Start')
             present = holder
         if m.check_first and holder not in seen:  # a bar put in by hand: is it the one that was meant?
             own = (proposals or {}).get(spots[0].id)
@@ -762,7 +765,9 @@ def measure_bars(m: Measurement, reach_um, proposals=None, active=None, *, mount
                 f'Go (it goes on by itself after {m.check_timeout // 60:g} min)' if limit else 'Go' if waitable else 'Start'))
             stops += 1
         seen.add(holder)
-        part = m.model_copy(update=dict(samples=spots, energy_back=m.energy_back and final, close_shutter=m.close_shutter if final else m.open_shutter))
+        brought = exchange and holder != previous  # this bar's exchange opened the shutter, and the next one closes it
+        part = m.model_copy(update=dict(samples=spots, energy_back=m.energy_back and final, open_shutter=m.open_shutter and not brought,
+                                        close_shutter=m.close_shutter if final else m.open_shutter and not exchange))
         plan = measure(part, reach_um, proposals, going, **rest)
         going = next((proposals[p.id] for p in reversed(spots) if (proposals or {}).get(p.id)), going)
         for key in ('items', 'steps'):

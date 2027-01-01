@@ -61,7 +61,7 @@ def test_the_first_sample_of_each_bar_can_be_looked_at_before_it_is_measured():
     kinds = [i["name"] for i in result["items"] if i["name"] in ("exchange_holder", "load_sample", "queue_stop")]
     assert kinds[:3] == ["load_sample", "queue_stop", "load_sample"] and kinds.count("queue_stop") == 2
     stops = [n for n, i in enumerate(result["items"]) if i["name"] == "queue_stop"]
-    assert result["items"][stops[1] - 2]["name"] == "exchange_holder" and result["items"][stops[1] - 1]["args"][1] == "b1"
+    assert [i["name"] for i in result["items"][stops[1] - 4:stops[1] - 1]] == ["shclose", "exchange_holder", "shopen"] and result["items"][stops[1] - 1]["args"][1] == "b1"
     assert sum("look on the camera" in s for s in result["steps"]) == 2
 
 
@@ -75,7 +75,7 @@ def test_the_bars_that_wait_in_the_queue_move_as_blocks_and_the_tidying_up_stays
     assert [(b["holder_id"], b["scans"]) for b in blocks] == [(None, 1), ("b", 2), ("c", 1)]
     tidy = {i["item_uid"] for i in items[-2:]}  # the last shclose and the way back of the energy
     assert items[-2]["name"] == "shclose" and {u for b in blocks for u in b["uids"]} == {i["item_uid"] for i in items} - tidy
-    assert [i["name"] for i in items if i["item_uid"] == blocks[1]["uids"][0]] == ["exchange_holder"] and blocks[0]["uids"][0] == "u0"
+    assert [i["name"] for i in items if i["item_uid"] in blocks[1]["uids"][:3]] == ["shclose", "exchange_holder", "shopen"] and blocks[0]["uids"][0] == "u0"  # an exchange with its shutter steps
     assert blocks_of(items[:3], [describe(i) for i in items[:3]]) == []
 
 
