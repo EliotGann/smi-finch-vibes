@@ -24,7 +24,7 @@ function Guide({ tool }) {
 }
 
 // The photo with its marks. The view is in photo pixels, so zooming and panning never change a mark; everything drawn is sized in screen pixels.
-function PhotoView({ url, size: [W, H], marks, solved, tool, sel, select, put, create, move, resetView }) {
+function PhotoView({ url, size: [W, H], marks, solved, stray, tool, sel, select, put, create, move, resetView }) {
   const box = useRef(null), svg = useRef(null), drag = useRef(null);
   const [dims, setDims] = useState([800, 520]), [view, setView] = useState(null), [rubber, setRubber] = useState(null);
   const h = (v) => v.w * dims[1] / dims[0];
@@ -116,11 +116,11 @@ function PhotoView({ url, size: [W, H], marks, solved, tool, sel, select, put, c
       {marks.corners.map((c, i) => <g key={i} className="photo-corner" transform={`translate(${c})`}><rect x={px(-5)} y={px(-5)} width={px(10)} height={px(10)} strokeWidth={px(1.5)} /></g>)}
       {marks.samples.map((m) => {
         const c = m.c, picked = m.id === sel, row = solved?.rows.find((r) => r.id === m.id);
-        const label = crowded && !picked ? m.name.match(/(\d+)\D*$/)?.[1] ?? m.name.slice(-3) : m.name;
-        return <g key={m.id} className={`photo-sample ${picked ? 'picked' : ''} ${row && (row.s < -2 || row.s > marks.length + 2) ? 'outside' : ''}`}>
+        const odd = m.id === stray?.id, label = crowded && !picked && !odd ? m.name.match(/(\d+)\D*$/)?.[1] ?? m.name.slice(-3) : m.name;
+        return <g key={m.id} className={`photo-sample ${picked ? 'picked' : ''} ${row && (row.s < -2 || row.s > marks.length + 2) ? 'outside' : ''} ${odd ? 'stray' : ''}`}>
           {m.e && <g strokeWidth={px(2)}><line x1={m.e[0][0]} y1={m.e[0][1]} x2={m.e[1][0]} y2={m.e[1][1]} />
             {m.e.map(([x, y], i) => <circle key={i} cx={x} cy={y} r={px(2.5)} />)}</g>}
-          <g transform={`translate(${c})`}><circle r={px(picked ? 8 : 6)} strokeWidth={px(2)} />
+          <g transform={`translate(${c})`}>{odd && <circle className="stray-ring" r={px(16)} strokeWidth={px(3)} strokeDasharray={`${px(5)} ${px(4)}`} />}<circle r={px(picked ? 8 : 6)} strokeWidth={px(2)} />
             <text x={px(10)} y={px(-9)} fontSize={px(14)}>{label || '?'}</text></g>
         </g>;
       })}
@@ -163,11 +163,25 @@ function Names({ pool, marks, next, setNext, noFilm, restore, select, pasteNames
 
 // The marks in order along the bar, each with a piece of the photo around it, to be read against the writing on the bar.
 function NamesFit({ url, size: [W, H], marks, solved, ok, later }) {
+  const odd = (solved?.strays || []).filter((x) => x.kept);
   const order = [...marks.samples].sort((a, b) => (solved?.rows.find((r) => r.id === a.id)?.s ?? 0) - (solved?.rows.find((r) => r.id === b.id)?.s ?? 0)), crop = Math.max(60, 12 * (solved?.px_per_mm || 12)), show = 72, k = show / crop; // 12 mm around the middle: the film and what is written beside it
   return <div className="photo-fit" role="group" aria-label="Do the names fit?">
     <b>Look at the writing on the photo next to each film. Do the names fit?</b>
+    {odd.map((x) => <small key={x.id} className="warn">{x.text}. You kept it as it is.</small>)}
     <ol>{order.map((m) => <li key={m.id}><span style={{ backgroundImage: `url(${url})`, backgroundSize: `${W * k}px ${H * k}px`, backgroundPosition: `${-(m.c[0] - crop / 2) * k}px ${-(m.c[1] - crop / 2) * k}px` }} /><small>{m.name || '?'}</small></li>)}</ol>
     <div className="actions"><button className="primary" onClick={ok}>Yes, they fit</button><button onClick={later}>Not now</button></div>
+  </div>;
+}
+
+// One mark that stands far out of line, asked about on the photo itself: keep it, move it or remove it. It asks; it never stops the work.
+function Stray({ stray, moving, keep, move, remove }) {
+  return <div className="photo-stray" role="group" aria-label="One mark is out of line">
+    {moving ? <span>Drag the mark of <b>{stray.name || 'this film'}</b> to the middle of its film.</span> : <span>{stray.text}. Right?</span>}
+    <div className="actions">
+      <button className="primary" onClick={keep}>Yes, keep it</button>
+      {!moving && <button onClick={move}>Move it</button>}
+      <button onClick={remove}>Remove the mark</button>
+    </div>
   </div>;
 }
 
@@ -178,7 +192,7 @@ export default function BarPhoto({ request, bookmarks, enabled, close }) {
   const holder = holders.find((h) => h.name === holderName.trim());
   const [info, setInfo] = useState(null), [url, setUrl] = useState(''), [marks, setMarks] = useState(EMPTY);
   const [problem, setProblem] = useState(''), [busy, setBusy] = useState(false), [saved, setSaved] = useState(''), [solved, setSolved] = useState(null), [why, setWhy] = useState('');
-  const [tool, setTool] = useState('a'), [sel, setSel] = useState(null), [typed, setTyped] = useState(null), [ask, setAsk] = useState(null), [undone, setUndone] = useState(null), [fitLater, setFitLater] = useState(false);
+  const [tool, setTool] = useState('a'), [sel, setSel] = useState(null), [typed, setTyped] = useState(null), [ask, setAsk] = useState(null), [undone, setUndone] = useState(null), [fitLater, setFitLater] = useState(false), [moving, setMoving] = useState(null);
   const marksRef = useRef(EMPTY), history = useRef([]), resetView = useRef({}), loaded = useRef(null), created = useRef(null);
   const holderId = holder?.id;
   const size = info?.meta?.size;
@@ -403,7 +417,14 @@ export default function BarPhoto({ request, bookmarks, enabled, close }) {
   const bySolved = new Map((solved?.rows || []).map((r) => [r.id, r]));
   const rows = marks.samples.map((m) => ({ ...m, ...(bySolved.get(m.id) || {}), name: m.name }));
   const unnamed = marks.samples.filter((s) => !s.name).length;
-  const allMarked = marks.samples.length >= 3 && unmarked.length === 0 && Boolean(solved) && !marks.names_ok && !fitLater;
+  const stray = ask ? null : (solved?.strays || []).find((x) => !x.kept) || null;
+  const keepStray = () => commit((m) => ({ ...m, samples: m.samples.map((s) => (s.id === stray.id ? { ...s, kept_at: s.c } : s)) }), false);
+  const moveStray = () => {
+    setSel(stray.id);
+    setTool('samples');
+    setMoving(stray.id);
+  };
+  const allMarked = !stray && marks.samples.length >= 3 && unmarked.length === 0 && Boolean(solved) && !marks.names_ok && !fitLater;
   const barFields = <>
     <fieldset className="photo-bar">
       <legend>The bar</legend>
@@ -448,7 +469,8 @@ export default function BarPhoto({ request, bookmarks, enabled, close }) {
             : undone ? <span>{undone} <button onClick={undo}>Undo</button></span> : instruction}
         </div>
         <div className="photo-stage">
-          <PhotoView url={url} size={size} marks={marks} solved={solved} tool={tool} sel={sel} select={setSel} put={put} create={create} move={move} resetView={resetView} />
+          <PhotoView url={url} size={size} marks={marks} solved={solved} stray={stray} tool={tool} sel={sel} select={setSel} put={put} create={create} move={move} resetView={resetView} />
+          {stray && <Stray stray={stray} moving={moving === stray.id} keep={keepStray} move={moveStray} remove={() => erase(stray.id)} />}
           {allMarked && <NamesFit url={url} size={size} marks={marks} solved={solved} ok={() => commit((m) => ({ ...m, names_ok: true }), false)} later={() => setFitLater(true)} />}
         </div>
         <small>Scroll to zoom; drag with the right button, or with Shift held, to move the view. Keys: Tab next sample, arrows nudge it (Shift: 10 px), Delete, Ctrl+Z, 0 whole photo.</small>
@@ -461,12 +483,13 @@ export default function BarPhoto({ request, bookmarks, enabled, close }) {
           {solved && <>
             <small>{marks.samples.length} marked along {marks.length} mm{solved.mode === 'corners' ? ', straightened by the corners' : ''}{marks.absent.length ? `; no film at ${marks.absent.join(', ')}` : ''}.</small>
             {solved.warnings.map((w) => <small key={w} role="alert" className="warn">{w}</small>)}
+            {(solved.strays || []).filter((x) => x.kept).map((x) => <small key={x.id}>{x.text}. You kept it as it is.</small>)}
           </>}
           {unnamed > 0 && !solved?.warnings.some((w) => /without a name/.test(w)) && <small className="warn">{unnamed} without a name</small>}
         </div>
         <div className="sample-table photo-table"><table>
           <thead><tr><th>Name</th><th title="Millimetres from the first corner along the bar">Along (mm)</th><th title="Across the bar from the edge of the corners: negative is into the bar">Across</th><th>Width</th><th>Gap</th><th /></tr></thead>
-          <tbody>{rows.map((r) => <tr key={r.id} aria-selected={r.id === sel} onClick={() => setSel(r.id)} className={r.gap < 0 ? 'overlap' : ''}>
+          <tbody>{rows.map((r) => <tr key={r.id} aria-selected={r.id === sel} onClick={() => setSel(r.id)} className={`${r.gap < 0 ? 'overlap' : ''} ${(solved?.strays || []).some((x) => x.id === r.id) ? 'stray' : ''}`}>
             <td><input aria-label={`Name of ${r.name || 'a sample'} (mark ${rows.indexOf(r) + 1})`} list="photo-pool" value={r.name} maxLength={128} onChange={(e) => rename(r.id, e.target.value)} /></td>
             <td>{mm(r.s)}</td><td>{mm(r.t)}</td><td>{mm(r.width)}</td><td title={r.gap === undefined ? '' : 'Between this sample and the one before'}>{mm(r.gap ?? r.pitch)}{r.gap === undefined && r.pitch !== undefined ? '*' : ''}</td>
             <td><button aria-label={`Delete the mark of ${r.name || 'a sample'}`} onClick={(e) => { e.stopPropagation(); erase(r.id); }}>×</button></td></tr>)}</tbody>
