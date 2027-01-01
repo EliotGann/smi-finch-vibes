@@ -69,6 +69,7 @@ class Acquisition:
         self.place_book, self.pictures, self.kept_reference, self.reminding = None, beam_setup.Pictures(), None, None
         self.exchange_notes_book, self.tracker, self.exchange_seen, self.exchange_time = None, exchanger.Tracker(), None, -math.inf
         self.handover_book, self.home, self.home_task = None, None, None
+        self.looks_asked = set()  # films in front of which a stop was put for somebody to look; pressing Start there is the look
         self.store = self.controls = self.settings = self.access = None
         self.notes = Notes(self)
         self.login = Login()
@@ -669,7 +670,7 @@ class Acquisition:
         self.telemetry_time = -math.inf
         return {"message": "Beam mark updated"}
 
-    async def doubts(self, ids):
+    async def doubts(self, ids, queued=False):
         """What to ask before measuring these samples. A position is both stages, and the worker goes back to both."""
         saved = await asyncio.to_thread(self.samples().saved_with, ids) if ids else []
         both = "move_stages" in (self.backend.controls.caps or await self.backend.controls.discover())["plans"]
@@ -701,10 +702,28 @@ class Acquisition:
             moved = [axis for axis, (_, at) in first.items() if isinstance(pose.get(axis), (int, float)) and abs(pose[axis] - at) > APART_MM]
             if moved:
                 asks.append("The coarse stage (Huber) has moved since these samples were saved, so the beam will not hit the saved places")
-        if guessed:
+        if guessed and not queued:  # steps for the queue are asked about once, with the choices, when Start is pressed
             asks.append(f"{len(guessed)} of {len(saved)} positions were never looked at ({len(guessed) - taken} worked out, {taken} taken over from others). "
                         f"If the bar sits differently from the list, {'that film is' if len(guessed) == 1 else 'those films are'} missed")
         return asks
+
+    async def count_look(self, by_go):
+        """Somebody pressed Go (or Start) at the stop in front of a film: that film was looked at, and is \"seen\" from now on."""
+        try:
+            held = self.backend.state.get("running_item") or {}
+            last = next(iter(self.backend.state.get("history") or []), None) or {}
+            sample = last.get("sample_id")
+            if last.get("name") not in night_check.LOADS or not sample or last.get("outcome") != "completed":
+                return
+            if not (held.get("waits") if by_go else sample in self.looks_asked):
+                return
+            self.looks_asked.discard(sample)
+            book = self.samples()
+            found = next((s for s in (await asyncio.to_thread(book.read))["samples"] if s["id"] == sample), None)
+            if found and (found["md"].get("to_confirm") or found["md"].get("checked") == "taken"):
+                await asyncio.to_thread(book.edit, dict(op="confirm", samples=[dict(sample_id=sample, updated=found["updated"])], how="seen"), await self.proposal())
+        except Exception:
+            pass  # a look that could not be written is a look that does not count: Start asks again
 
     async def refuse_shutter(self):
         """Before every Start the whole waiting queue is looked at once more: an exchange that the photon shutter could be open for, or scans behind a closed one, do not start."""
@@ -863,7 +882,7 @@ class Acquisition:
             plan["warnings"].insert(0, f"The sample chamber is not ready for scans ({chamber}). Pump it on the Environment page first.")
         if now.get("ring_current") is not None and now["ring_current"] < 1:
             plan["warnings"].insert(0, "There is no beam in the ring now." + (" The first scan waits for it by itself." if now.get("waits_for_beam") else ""))
-        plan["ask"] = await self.doubts([s.id for s in draft.samples])
+        plan["ask"] = await self.doubts([s.id for s in draft.samples], queued=True)
         if draft.incidence and not draft.align and asks_angle:
             plan["ask"].append(f"{', '.join(asks_angle[:4])}{f' and {len(asks_angle) - 4} more' if len(asks_angle) > 4 else ''} "
                                f"{'was' if len(asks_angle) == 1 else 'were'} never aligned, so the incidence angles may be wrong")
@@ -1101,7 +1120,9 @@ class Acquisition:
         if not rows:
             raise Refused("None of the places can be reached by the stages")
         proposal = await self.proposal()
-        reply = await asyncio.to_thread(book.edit, dict(op="photo_fill", holder_id=holder, rows=rows, overwrite=body.get("overwrite") is True), proposal)
+        looks = {x.get("id") for x in looked if x["answer"] in ("yes", "click")}
+        seen = [r["name"] for r in found["rows"] if r["ok"] and r["id"] in looks]  # what was looked at counts as seen from now on
+        reply = await asyncio.to_thread(book.edit, dict(op="photo_fill", holder_id=holder, rows=rows, seen=seen, overwrite=body.get("overwrite") is True), proposal)
         reply["catalogue"] = dict(reply["catalogue"], proposal=proposal)
         await asyncio.to_thread(photos.put_found, holder, found["left"], found["right"], found["flip"])
         try:
@@ -1171,6 +1192,7 @@ class Acquisition:
             if body["action"] == "start":
                 await self.refuse_other_bar()
                 await self.refuse_shutter()
+                await self.count_look(False)
                 if (await backend.read("status")).get("plan_queue_uid") == expected and await self.follow_samples():
                     expected = (await backend.read("status")).get("plan_queue_uid")  # the same steps, with the present positions
             return {"message": await backend.queue_controls.run(body["action"], expected, body.get("shutter"))}
@@ -1230,6 +1252,8 @@ class Acquisition:
                 now = await self.beamline_state(max_age=0)
                 if (now.get("chamber") or {}).get("state") != "pumped":
                     raise Refused("The WAXS detector can only be started while the chamber is pumped")
+            if resource == "go":
+                await self.count_look(True)
             return await getattr(self.controls, resource)(body)
         if resource == "calibrate":
             if body.get("stop"):

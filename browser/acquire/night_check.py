@@ -26,14 +26,14 @@ def first_load(items):
     return None
 
 
-async def read(acq):
+async def read(acq, positions=True):
     """The waiting queue, its bars as blocks (the one on the stage first, without an exchange), and what is known of their positions."""
     items = (await acq.backend.get("queue/get"))["items"]
     known = [describe(i) for i in items]
     by_uid = {i["item_uid"]: i for i in items}
     blocks = blocks_of(items, known) or [dict(holder_id=None, uids=[i["item_uid"] for i in items], scans=0, seconds=0, owners=[])]
     ids = list(dict.fromkeys(d["sample_id"] for d in known if d["data"] and d["sample_id"]))
-    looked = await asyncio.to_thread(acq.samples().looked_at, ids) if ids else []
+    looked = await asyncio.to_thread(acq.samples().looked_at, ids) if ids and positions else []
     mine = []
     for block in blocks:
         part = [by_uid[u] for u in block["uids"]]
@@ -97,7 +97,8 @@ async def tour(acq, expected):
     if lead and here != lead:
         steps.append(dict(item_type="plan", name="exchange_holder", args=[lead]))
     await acq.add_batch({"items": steps, "pos": "front"})
-    return dict(added=len(steps), bars=len(found["bars"]), exchanges=sum(s["name"] == "exchange_holder" for s in steps))
+    acq.looks_asked.update(by_holder[b["holder_id"]]["load"][1] for b in found["bars"])
+    return dict(added=len(steps), bars=len(found["bars"]), exchanges=sum(s["name"] == "exchange_holder" for s in steps), expected=(await acq.backend.read("status")).get("plan_queue_uid"))
 
 
 async def stops(acq, expected, seconds):
@@ -115,9 +116,10 @@ async def stops(acq, expected, seconds):
         after += after < len(part) and part[after].get("name") == "shopen"
         words = f"Look on the camera: is {unseen[block['holder']]['name']} the right bar, and is its first film in the beam? Press Go. If it went in the other way round, say so on Camera or Samples"
         steps = [dict(item_type="plan", name="load_sample", args=list(block["load"])), hold(caps, words, seconds)]
+        acq.looks_asked.add(block["load"][1])
         await acq.add_batch({"items": steps, **({"before_uid": part[after]["item_uid"]} if after < len(part) else {"pos": "back"})})
         added += 1
-    return dict(added=added)
+    return dict(added=added, expected=(await acq.backend.read("status")).get("plan_queue_uid"))
 
 
 async def bar_now(acq, expected, uids):
@@ -179,7 +181,7 @@ def one_line(waits):
 
 async def waits(acq):
     """What will stop the night for a person, and when."""
-    items, blocks, _ = await read(acq)
+    items, blocks, _ = await read(acq, positions=False)
     known = [describe(i) for i in items]
     held = acq.backend.state.get("running_item") or {}
     caps = acq.backend.controls.caps or {}
@@ -198,7 +200,7 @@ async def release(acq, expected, how, seconds=600):
     if how not in ("skip", "time"):
         raise Refused("Choose: go on without looking, go on by itself after a time, or leave it")
     await checked(acq, expected)
-    items, blocks, _ = await read(acq)
+    items, blocks, _ = await read(acq, positions=False)
     caps = acq.backend.controls.caps or {}
     if how == "time" and not caps.get("wait_timeout"):
         raise Refused("The worker cannot go on by itself after a time yet (its wait_for_go has no time limit). Choose to go on without looking, or leave it")

@@ -57,13 +57,13 @@ export default function QueueBar({ state, status, navigate, staff }) {
   if (!state?.queue_enabled) return null;
   const held = status?.direct_beam; // nothing starts while staff hold the fast shutter open
   const can = (action) => !busy && !(held && ['start', 'resume'].includes(action)) && !(state.exchanging && ['start', 'resume'].includes(action)) && !state.errors?.queue && state.queue_actions?.includes(action);
-  async function send(action, question, shutter) {
+  async function send(action, question, shutter, revision) {
     setAsking(false);
     if (question && !window.confirm(question)) return;
     setBusy(true);
     setNotice('');
     try {
-      const expected = action === 'start' ? state.queue_revision : 'any';
+      const expected = action === 'start' ? revision || state.queue_revision : 'any';
       await request('queue-action', undefined, 'POST', { action, expected, ...(shutter ? { shutter } : {}) });
     } catch (err) {
       setNotice(err.message);
@@ -94,7 +94,7 @@ export default function QueueBar({ state, status, navigate, staff }) {
   // Four places that never move: a press must not land on another button because the text or the scan changed.
   const exchanging = Boolean(status?.exchange?.exchange), arm = 'The sample exchanger is moving. Hold or Stop it with the buttons at the top of the page: this does not act on the arm.';
   const question = `Start the queue now?\n\n${more}${waiting[0] ? `\nFirst: ${itemText(waiting[0])}` : ''}\n\nNew data goes to ${status?.proposal || 'an unknown proposal'}.${status && !(status.ring_current > 1) ? '\n\nTHERE IS NO BEAM IN THE RING NOW, so images would be empty.' : ''}`;
-  begin.current = () => (stray && !window.confirm(STRAY) ? null : look(state, setCheck, () => (unlit ? setAsking(true) : send('start', question))));
+  begin.current = () => (stray && !window.confirm(STRAY) ? null : look(state, setCheck, (asked, revision) => (unlit ? setAsking(true) : send('start', asked ? null : question, undefined, revision))));
   return <><div className={`queue-bar ${paused ? 'paused' : active ? 'running' : waits ? 'waiting' : ''}`} role="group" aria-label="Queue">
     <div className="queue-buttons">
       {paused ? <button className="primary" disabled={!can('resume')} onClick={() => send('resume', dim && `Continue without beam?\n\n${dim}`)}>Continue</button>

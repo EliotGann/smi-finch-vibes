@@ -191,6 +191,7 @@ class PhotoFill(Spec):
     holder_id: ID
     rows: list[PhotoRow] = Field(min_length=1, max_length=400)
     overwrite: bool = False  # also replace positions that were confirmed
+    seen: list[Name] = Field([], max_length=20)  # the films that somebody looked at in the beam while checking the photo: their place counts as seen
 
 
 class Unplace(Spec):
@@ -885,7 +886,10 @@ class SampleBook:
                 else:
                     sample = self.member(records, Version(sample_id=f["id"], updated=f["updated"]))
                     remember(sample, store.get_holder(hid))
-                set_pose(sample, row.pose, proposed=True)
+                looked = row.name.casefold() in {n.casefold() for n in spec.seen}
+                set_pose(sample, row.pose, proposed=not looked)
+                if looked:
+                    sample.md["checked"] = "seen"
                 sample.md["from_photo"] = stamp
                 store.put_sample(sample)
         self.transact(["magazine", "holder:" + hid, "index:name", *("sample:" + f["id"] for _, f in wanted if f), *("sample:" + i for i in new.values())], edit)
