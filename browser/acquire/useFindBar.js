@@ -24,7 +24,7 @@ export function useFindBar({ request, bookmarks, state, scope, ready, goTo, acce
     return () => { current = false; };
   }, [mounted, state?.bookmarks_enabled, request]);
   const marks = info?.marks, named = marks?.samples?.filter((s) => s.name).length || 0;
-  const why = !state?.bookmarks_enabled ? 'Start Finch with --bookmarks.' : !mounted ? 'Say which bar is on the stage first.'
+  const why = !state?.bookmarks_enabled ? 'Start Finch with --bookmarks.' : !mounted ? 'Say which bar is on the stage first: Sample exchanger, choose the bar under its place.'
     : !info ? '' : !info.has ? `${holder?.name} has no photo yet. Samples, Samples from a photo….`
       : !(marks?.a && marks?.b && marks?.length) ? 'Its photo needs both corners and the length of the bar.' : !named ? 'No sample is marked on its photo.' : '';
   const step = !now.p ? 'first' : !now.q ? 'second' : 'review';
@@ -51,7 +51,7 @@ export function useFindBar({ request, bookmarks, state, scope, ready, goTo, acce
     : now.clicking ? 'Click the middle of the film that is under the mark, or where the mark should be.' : 'Press Go to a film below, to look at it.';
 
   return {
-    info, open, why, step, now, set, holder, planned, listening, hint, busy, replace, setReplace, camera, kept: flagged(now.plan), answers,
+    bars: holders.length, info, open, why, step, now, set, holder, planned, listening, hint, busy, replace, setReplace, camera, kept: flagged(now.plan), answers,
     start() {
       setNow(NONE);
       setReplace(false);
@@ -127,7 +127,7 @@ export function useFindBar({ request, bookmarks, state, scope, ready, goTo, acce
       try {
         const reply = await send({ op: 'fill', p_pose: now.p, q_pose: now.q, flip: now.flip, looked: answers, overwrite: replace });
         accept(reply.catalogue);
-        const bits = [`${reply.placed + reply.added} places filled in, to be confirmed`, reply.kept.length && `${reply.kept.length} confirmed kept`,
+        const all = reply.placed + reply.added, bits = [`${all} places filled in${reply.seen ? `: ${reply.seen} seen on the camera, ${all - reply.seen} to be confirmed` : ', to be confirmed'}`, reply.kept.length && `${reply.kept.length} confirmed kept`,
           reply.skipped.length && reply.skipped.join('; '), reply.unreachable.length && `${reply.unreachable.length} out of reach: ${reply.unreachable.join(', ')}`,
           reply.checked < 3 && 'not checked on three films', reply.leftover.length && `${reply.leftover.join(', ')} still ${reply.leftover.length === 1 ? 'has' : 'have'} a place from an earlier fill`].filter(Boolean);
         setNow({ ...NONE, done: `${bits.join('. ')}.` });

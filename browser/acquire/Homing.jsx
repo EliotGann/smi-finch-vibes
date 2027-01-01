@@ -53,7 +53,8 @@ export function HomingReminder({ bookmarks }) {
 export function StageNote() {
   const [status] = usePoll('beamline-status', 2000), stage = status?.exchange?.on_stage;
   if (!status?.exchange?.configured || !stage || !(stage.told || ['hand', 'claimed', 'unknown', 'nameless'].includes(stage.kind))) return null;
-  return <p className="homing-reminder" role="status">{stage.told ? `${stage.told} ` : ''}{stage.text}</p>;
+  const read = () => request('exchanger', undefined, 'POST', { action: 'told_read' }).catch(() => {});
+  return <p className="homing-reminder" role="status">{stage.told ? `${stage.told} ` : ''}{stage.text}{stage.told && <button className="quiet-link" onClick={read}> Got it</button>}</p>;
 }
 
 // After a bar was loaded by hand Finch cannot see which one is in a place: somebody compares it, once for each bar after a venting.

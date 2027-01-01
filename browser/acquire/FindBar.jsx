@@ -1,4 +1,5 @@
 import React from 'react';
+import { HelpLink } from '../help/topic';
 
 const STEPS = [['first', 'One end'], ['second', 'Other end'], ['review', 'Look and fill in']];
 const sign = (v, digits = 1) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(digits)}`;
@@ -22,7 +23,8 @@ export default function FindBar({ find, blocker }) {
   const { plan } = now, marks = info?.marks;
   const rows = plan?.rows || [], by = new Map(rows.map((r) => [r.id, r]));
   const fits = rows.filter((r) => r.ok && (replace || !kept.some((k) => k.id === r.id)));
-  if ((!holder || !info?.has) && !open && !now.done) return null; // without a photo the way in is Samples, Samples from a photo
+  // Without a photo the way in is Samples, Samples from a photo. Without a known bar on the stage the button stays, and says what to press.
+  if ((!holder && !find.bars) || (holder && !info?.has)) { if (!open && !now.done) return null; }
   if (!open) {
     return <section className="find-bar closed" aria-label="Find this bar on the camera">
       <button disabled={Boolean(why) || !find.camera} onClick={find.start} title="Two clicks at the corners of the bar on the camera, a look at three films, and the samples marked on its photo get their positions">Find this bar on the camera…</button>
@@ -105,7 +107,7 @@ export default function FindBar({ find, blocker }) {
       <p className="find-line" role={now.notice ? 'alert' : undefined}>{now.notice ? <span className="refuse">{now.notice}</span> : blocker ? <small>Moves wait: {blocker}</small> : null}</p>
       <details>
         <summary>What is known from where</summary>
-        <small>Along the bar (X) comes from the photo and the length, spread between the two corners you clicked, with the coarse stage taking the long way and the fine stage the rest, as in Fill the bar.
+        <small><HelpLink id="coarse-stage" title="What the coarse and the fine stage are" />Along the bar (X) comes from the photo and the length, spread between the two corners you clicked, with the coarse stage (the big motors, for long moves) taking the long way and the fine stage (the small precise one) the rest, as in Fill the bar.
           Across the bar (Y) comes from the photo too, measured down from the top edge. The distance along the beam (Z) and the height of each film's surface are not in a photo: Z is where the stage was when you clicked
           (or the height from a click in the top-down picture), and the alignment of each sample finds the rest. Which way round the bar is, is not in the photo either: the films you look at say so.</small>
       </details>

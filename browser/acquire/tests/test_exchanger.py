@@ -584,6 +584,17 @@ def test_the_steps_of_the_night_are_cut_at_every_exchange_and_listed_by_bar():
     assert exchanger.night_lines("h2", segs[1:], book)[0] == "Load Bar 2 (about 3 minutes), then measure 1 film"  # its exchange waits in front already
 
 
+def test_the_same_bar_is_one_line_of_the_night_not_two_and_the_shutter_steps_do_not_make_lines():
+    book = catalogue(1, 2, 3)
+    scan = lambda sample: dict(name="acquire_from_spec", item_uid=sample, args=[dict(md=dict(sample_id=sample))])
+    owner = dict(g1="h2", k1="h3")
+    items = [dict(name="shclose", item_uid="s0"), dict(name="exchange_holder", item_uid="c", args=["h2"]), dict(name="shopen", item_uid="o"), dict(name="exchange_holder", item_uid="c2", args=["h2"]),
+             scan("g1"), dict(name="shclose", item_uid="s1"), dict(name="exchange_holder", item_uid="e", args=["h3"]), dict(name="shopen", item_uid="o2"), scan("k1")]
+    segs = exchanger.segments(items, owner)
+    assert [s["bar"] for s in segs] == ["h2", "h2", "h3"] and segs[0]["uids"][0] == "s0"  # the close step belongs to the exchange that follows
+    assert exchanger.night_lines("h2", segs, book) == ["Load Bar 2 (about 3 minutes), then measure 1 film", "Change to Bar 3 (about 3 minutes), then measure 1 film"]
+
+
 def test_staff_say_that_they_looked_at_the_gripper_through_a_function_of_the_worker(rig):
     rig.now[0] = reading(gripper=None)
     page = look(rig)
@@ -651,3 +662,15 @@ def test_a_bar_that_was_loaded_by_hand_is_compared_once_and_another_bar_corrects
     run(rig.post("exchanger", dict(action="bar_ok", holder_id=rig.ids[1])))
     with pytest.raises(Refused, match="Choose the bar"):
         run(rig.post("exchanger", dict(action="bar_other", holder_id=rig.ids[1], other_id=rig.ids[1])))
+
+
+def test_the_sentence_about_an_overruled_statement_goes_when_it_is_stale():
+    book = catalogue(1, 2, 3, mounted="h3")
+    told = dict(at=1000.0, holder_id="h3", slot=3, text="It was said that Bar 2 is on the stage, but the exchanger measured Bar 3 (place 3).")
+    shown = lambda notes, at, stage=book, **more: exchanger.stage_truth(reading(**more), stage, notes, now=at)["told"]
+    assert shown(dict(told=told), 1100.0) == told["text"]
+    assert shown(dict(told=told), 1000.0 + exchanger.TOLD_FOR + 1) == ""  # news for a few minutes only
+    assert shown(dict(told=told), 1100.0, slot=2) == ""  # the exchanger has moved a bar since
+    corrected = catalogue(1, 2, 3, mounted="h2")
+    corrected["holders"][1]["place"], corrected["holders"][2]["place"] = 3, 2  # somebody said Bar 2 sits in place 3
+    assert shown(dict(told=told), 1100.0, stage=corrected) == ""  # the bar it names is not on the stage any more

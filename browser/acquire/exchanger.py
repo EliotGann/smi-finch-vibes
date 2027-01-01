@@ -19,6 +19,7 @@ PLACES, COLUMNS = 8, 2  # four rows of two, row 0 on top; place 1 is row 0 colum
 NOTES = PREFIX + "exchanger_notes"  # db 2: {stage: {by, at}, vented_at, homing: {pending, since, by, at}, now: {...}}
 MOVING = ("loading", "returning", "held")
 STOPPED = ("aborted", "fault")
+TOLD_FOR = 180  # seconds that "it was said ..., but the exchanger measured ..." is shown
 EXCHANGE_PLANS = ("exchange_holder", "return_holder")  # the only plans an exchange may start while nothing moves
 SECONDS = 180  # what a plan with one exchange is counted as in the queue
 
@@ -231,12 +232,18 @@ def night_lines(cut, segs, catalogue):
     """What 'go on with the night' will do, one line for each bar, in the order of the queue."""
     names = {h["id"]: h["name"] for h in (catalogue or {}).get("holders", [])}
     films = lambda seg: f"{'align and measure' if seg['aligns'] else 'measure'} {len(seg['films']) or seg['scans']} {'film' if (len(seg['films']) or seg['scans']) == 1 else 'films'}"
-    rest, lines = list(segs), []
+    rest, lines = [seg for seg in segs if seg["exchange"] or seg["scans"]], []  # a stretch with no exchange and nothing to measure says nothing
     if not (rest and rest[0]["exchange"] and rest[0]["bar"] == cut):
         first = rest.pop(0) if rest and not rest[0]["exchange"] and rest[0]["scans"] else None
-        lines.append(f"Load {names.get(cut, 'the bar')} (about 3 minutes)" + (f", then {films(first)}" if first else ""))
+        lines.append((cut, f"Load {names.get(cut, 'the bar')} (about 3 minutes)" + (f", then {films(first)}" if first else "")))
     for seg in rest:
-        lines.append(f"{'Load' if seg['bar'] == cut else 'Change to'} {names.get(seg['bar'], 'the next bar')} (about 3 minutes)" + (f", then {films(seg)}" if seg["scans"] else ""))
+        text = f"{'Load' if seg['bar'] == cut else 'Change to'} {names.get(seg['bar'], 'the next bar')} (about 3 minutes)" + (f", then {films(seg)}" if seg["scans"] else "")
+        if lines and lines[-1][0] == seg["bar"]:  # the same bar twice in a row is one line, not "Load Bar 4" and "Load Bar 4"
+            if seg["scans"]:
+                lines[-1] = (seg["bar"], text)
+            continue
+        lines.append((seg["bar"], text))
+    lines = [text for _, text in lines]
     return lines[:6] + ([f"and {len(lines) - 6} more bars"] if len(lines) > 6 else [])
 
 
@@ -326,8 +333,9 @@ def reconcile(reading, catalogue, notes, now=None):
     changed = last.get("slot") == slot or not last  # the exchanger did not move: somebody said otherwise
     said = name_of(catalogue, mounted, "a bar") if mounted else "nothing"
     measured = f"{here['name']} (place {slot})" if here else f"a bar from place {slot} that no bar is kept for" if slot else "nothing: the stage is empty"
-    told = dict(at=now or time.time(), text=f"{'It was said that ' + said + ' is on the stage' if mounted else 'It was said that no bar is on the stage'}, but the exchanger measured {measured}. "
-                f"Finch goes by the exchanger. If you did put a bar there by hand, tell staff: the exchanger has to be corrected first.") if changed else None
+    told = dict(at=now or time.time(), holder_id=want, slot=slot,
+                text=f"{'It was said that ' + said + ' is on the stage' if mounted else 'It was said that no bar is on the stage'}, but the exchanger measured {measured}. "
+                f"Finch goes by the exchanger, so there is nothing to press. If you did put a bar there by hand, tell staff: the exchanger has to be corrected first.") if changed else None
     return edit, told, dict(slot=slot, mounted=want)
 
 
@@ -336,8 +344,10 @@ def stage_truth(reading, catalogue, notes, now=None):
     mounted, holders = (catalogue or {}).get("mounted"), (catalogue or {}).get("holders", [])
     here = next((h for h in holders if h["id"] == mounted), None)
     slot, told = reading["slot"], notes.get("told")
-    told = told["text"] if told and (now or time.time()) - told["at"] < 1800 else ""
     placed = holders_by_place(catalogue).get(slot) if slot else None
+    # A correction is news for a few minutes. It goes when it is stale: when the place or the bar it names is not the one on the stage any more.
+    fresh = told and (now or time.time()) - told["at"] < TOLD_FOR and told.get("slot", slot) == slot and told.get("holder_id", (placed or {}).get("id")) == (placed or {}).get("id")
+    told = told["text"] if fresh else ""
     if slot:
         here = placed  # the bar that the exchanger names beats the list; reconcile makes the list say the same
     out = lambda kind, text, **more: dict(kind=kind, holder_id=(here or {}).get("id") if kind in ("bar", "hand", "claimed", "conflict") else None, name=(here or {}).get("name"), place=slot or None,
@@ -620,6 +630,10 @@ async def act(acq, body):
     if action == "homed":
         await asyncio.to_thread(acq.samples().edit, dict(op="homing", done=body.get("done") is True, by=await who(acq)))
         acq.beamline_time = acq.exchange_time = -float("inf")
+        return dict(message="Noted.")
+    if action == "told_read":
+        await asyncio.to_thread(acq.exchange_notes().edit, lambda n: n.pop("told", None))
+        acq.exchange_time = -float("inf")
         return dict(message="Noted.")
     if action == "stage_unknown":
         await asyncio.to_thread(acq.exchange_notes().not_known, await who(acq))
