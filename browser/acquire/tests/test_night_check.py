@@ -20,7 +20,7 @@ def rig(states, caps=None):
     rows = [(s["id"], s["name"], s["holder_id"], NAMES[s["holder_id"]], states[s["holder_id"]]) for s in chosen]
     controls = SimpleNamespace(caps=caps or dict(plans=["exchange_holder", "load_sample", "wait_for_go"], wait_timeout="timeout_s"))
     backend = SimpleNamespace(get=AsyncMock(return_value=dict(items=items)), read=AsyncMock(return_value=dict(plan_queue_uid="q1")), controls=controls)
-    return SimpleNamespace(backend=backend, samples=lambda: SimpleNamespace(looked_at=lambda ids: [r for r in rows if r[0] in ids]), add_batch=AsyncMock()), items
+    return SimpleNamespace(backend=backend, samples=lambda: SimpleNamespace(looked_at=lambda ids: [r for r in rows if r[0] in ids]), add_batch=AsyncMock(), looks_asked=set()), items
 
 
 def test_the_question_at_start_counts_what_nobody_looked_at():
@@ -80,3 +80,82 @@ def test_a_bar_goes_next_after_the_film_that_runs_and_the_bar_that_runs_comes_ba
     assert queue.edit.await_args.args[:2] == ("move", cs["uids"]) and queue.edit.await_args.kwargs["before"] == "new"
     with pytest.raises(Refused, match="queue changed"):
         asyncio.run(night_check.bar_now(acq, "q1", ["nope"]))
+
+
+def waiting_rig(caps=None, **more):
+    """A queue with a look at the first film of each bar, as the stops make it."""
+    chosen = [dict(id=f"{h}{i}", holder_id=h, updated=1.0, name=f"{h.upper()}{i}") for h in "abc" for i in (1, 2)]
+    plan = measure_bars(Measurement(samples=chosen, exposure=30.0, q="saxs", check_first=True, **more), 1e4, mounted="a", bars=NAMES, exchange=True, places=dict(a=1, b=2, c=3), energy_now=16000.0, waitable=True)
+    items = [dict(i, item_uid=f"u{n}") for n, i in enumerate(plan["items"])]
+    controls = SimpleNamespace(caps=caps or dict(plans=["exchange_holder", "load_sample", "wait_for_go"], wait_timeout="timeout_s"), go=AsyncMock())
+    posted, added = [], []
+    queue = SimpleNamespace(post=AsyncMock(side_effect=lambda path, body: posted.append((path, body))), edit=AsyncMock(return_value="Moved."))
+    acq = SimpleNamespace(backend=SimpleNamespace(get=AsyncMock(return_value=dict(items=items)), read=AsyncMock(return_value=dict(plan_queue_uid="q1")), controls=controls,
+                                                   queue_controls=queue, state={}),
+                          samples=lambda: SimpleNamespace(bars=lambda: dict(mounted="a", names=NAMES, places=dict(a=1, b=2, c=3))), controls=controls,
+                          raw_batch=AsyncMock(side_effect=lambda body: added.append(body)), add_batch=AsyncMock(), looks_asked=set())
+    return acq, items, posted, added
+
+
+def test_the_waits_of_a_night_say_where_and_about_when_nobody_is_slow():
+    acq, items, _, _ = waiting_rig()
+    shown = asyncio.run(night_check.waits(acq))
+    assert [w["bar"] for w in shown["waits"]] == ["Bar A", "Bar B", "Bar C"] and all(w["kind"] == "go" and w["look"] for w in shown["waits"])
+    assert shown["waits"][1]["at"] - shown["waits"][0]["at"] >= 180 + 60  # an exchange and the films of the first bar
+    assert shown["line"].startswith("It will wait at Bar A about ") and shown["line"].endswith("until somebody presses Go, and 2 more times later.")
+    assert shown["can_time_out"] and shown["hand"] == 0
+
+
+def test_going_home_can_take_the_waits_out_and_let_a_running_wait_go():
+    acq, items, posted, _ = waiting_rig()
+    acq.backend.state = dict(running_item=dict(waits=True))
+    done = asyncio.run(night_check.release(acq, "q1", "skip"))
+    assert done["changed"] == 3 and posted[0][0] == "queue/item/remove/batch" and len(posted[0][1]["uids"]) == 3
+    acq.controls.go.assert_awaited_once()
+    assert {i["item_uid"] for i in items if i["name"] == "wait_for_go"} == set(posted[0][1]["uids"])
+
+
+def test_the_waits_can_end_by_themselves_after_ten_minutes_only_if_the_worker_can():
+    acq, items, posted, added = waiting_rig()
+    asyncio.run(night_check.release(acq, "q1", "time", 600))
+    assert len(added) == 3 and all(b["items"][0]["name"] == "wait_for_go" and b["items"][0]["kwargs"] == dict(timeout_s=600) for b in added)
+    assert len(posted[0][1]["uids"]) == 3
+    old, _, posted, added = waiting_rig(caps=dict(plans=["exchange_holder", "load_sample", "wait_for_go"]))
+    with pytest.raises(Refused, match="cannot go on by itself"):
+        asyncio.run(night_check.release(old, "q1", "time", 600))
+    assert not added and not posted
+    assert asyncio.run(night_check.release(old, "q1", "leave"))["message"].startswith("The waits stay")
+    assert not posted
+
+
+def test_a_stop_that_is_a_change_of_bar_by_hand_is_not_something_going_home_can_cancel():
+    acq, items, posted, _ = waiting_rig()
+    hand = dict(item_type="instruction", name="queue_stop", item_uid="hand")
+    items.insert(next(n for n, i in enumerate(items) if i["name"] == "shclose"), hand)
+    shown = asyncio.run(night_check.waits(acq))
+    assert shown["hand"] == 1
+    asyncio.run(night_check.release(acq, "q1", "skip"))
+    assert "hand" not in posted[0][1]["uids"] and len(posted[0][1]["uids"]) == 3
+
+
+def test_the_dry_run_lists_what_could_stop_the_night_and_is_green_only_without_a_stop():
+    acq, items, _, _ = waiting_rig()
+    acq.backend.controls.caps = dict(plans=["exchange_holder", "load_sample", "wait_for_go"], wait_timeout="")
+    acq.samples = lambda: SimpleNamespace(bars=lambda: dict(mounted="a", names=NAMES, places=dict(a=1, b=2, c=3)),
+                                          looked_at=lambda ids: [(i, i.upper(), i[0], NAMES[i[0]], "worked") for i in ids])
+    acq.beamline_state = AsyncMock(return_value=dict(shutters=dict(photon="open"), ring_current=400))
+    acq.exchange_view = AsyncMock(return_value=dict(configured=True, on_stage=dict(kind="bar", text="Bar A is on the stage (place 1), as the exchanger measured."), places=[], safe=dict(level="ok", text="ok"), homing=None))
+    acq.bookmarks = None
+    found = asyncio.run(night_check.check(acq))
+    by = {}
+    for line in found["lines"]:
+        by.setdefault(line["label"], []).append(line)
+    assert by["Photon shutter"][0]["level"] == "ok" and by["Bar on the stage"][0]["level"] == "ok" and by["Bars in places"][0]["level"] == "ok"
+    assert [w["level"] for w in by["Wait for a person"]] == ["stop"] * 3 and by["Positions"][0]["level"] == "warn"
+    assert found["stops"] == 3 and not found["green"] and found["headline"] == "3 things will stop this night."
+    acq.exchange_view.return_value = dict(configured=True, on_stage=dict(kind="unknown", text="Nobody knows which bar is on the stage."), places=[], safe=dict(level="bad", text="Not safe to run: x"), homing=dict(pending=True))
+    bad = asyncio.run(night_check.check(acq))
+    assert {line["label"] for line in bad["lines"] if line["level"] == "stop"} >= {"Bar on the stage", "Exchanger", "Homing"}
+    clean, _, _, _ = waiting_rig()
+    shown = asyncio.run(night_check.release(clean, "q1", "skip"))
+    assert shown["changed"] == 3

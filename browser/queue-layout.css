@@ -132,3 +132,12 @@ body { margin: 0; }
 .going-home label:not(.choice) { display: grid; gap: .2rem; }
 .queue-bars button { padding: .05rem .5rem; margin-right: .2rem; }
 .owner-tag { color: #5b6770; }
+.night-check { display: grid; gap: .3rem; margin-bottom: .6rem; }
+.night-check .headline { margin: 0; padding: .3rem .5rem; border-radius: 4px; }
+.night-check .headline.green { background: #e3f3e3; border: 1px solid #2e7d32; }
+.night-check .headline.red { background: #fde7e7; border: 1px solid #b3261e; }
+.night-check .lines { list-style: none; margin: 0; padding: 0; display: grid; gap: .15rem; }
+.night-check .lines .stop { color: #8f1d17; }
+.night-check .lines .warn { color: #7a5200; }
+.going-home .waits-ask { display: grid; gap: .2rem; border: 1px solid #c9a100; background: #fff8d6; padding: .4rem .6rem; margin: 0; }
+.going-home .waits-ask legend { font-weight: 600; }

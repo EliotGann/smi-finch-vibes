@@ -4,6 +4,14 @@ import { some } from './useMany';
 
 export const clock = (seconds) => new Date(Date.now() + seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 
+// The waits for a person in one line: where and when the first one comes, and what ends it. The same words stand in the plan, at Start and in Going home.
+export function waitLine(night, before = 0) {
+  const first = night.waits?.[0];
+  if (!first) return `It waits ${some(night.stops, 'time')} at the first film of a bar for Go${night.by_itself ? `, and goes on by itself after ${night.by_itself} min if nobody answers` : ', for as long as it takes'}.`;
+  const more = night.waits.length - 1, tail = more ? `, and ${some(more, 'more time')} later` : '';
+  return `It will wait at ${first.bar} about ${clock(first.after + before)} ${first.seconds ? `for up to ${Math.round(first.seconds / 60)} min, then it goes on by itself` : 'until somebody presses Go'}${tail}.`;
+}
+
 // What a night costs, in the parts one can do something about: exchanges, alignment, exposure. The end is the earliest, since moves and readout are not counted.
 export default function NightPlan({ plan, waiting = 0, names, wish, setWish, important }) {
   const night = plan.night;
@@ -21,7 +29,7 @@ export default function NightPlan({ plan, waiting = 0, names, wish, setWish, imp
     night.align_seconds > 0 && `alignment ${duration(night.align_seconds)}`, `exposure and waits ${duration(expose)}`].filter(Boolean);
   return <div className="night-plan" aria-label="The plan of the night">
     <p>{parts.join(' · ')}{waiting > 0 && `; with what waits already at least ${duration(plan.seconds + waiting)}`}. Ends about <b>{clock(plan.seconds + waiting)}</b> at the earliest.</p>
-    {night.stops > 0 && <p>It waits {night.stops} times at the first film of a bar for Go{night.by_itself ? `, and goes on by itself after ${night.by_itself} min if nobody answers` : ', for as long as it takes'}.</p>}
+    {night.stops > 0 && <p className="waits">{waitLine(night, waiting)}</p>}
     {night.exchanges > 0 && <p className={extra > 0 ? 'costly' : ''}>{extra > 0 ? `${some(night.exchanges, 'exchange')}, ${extra} more than the fewest (${night.fewest}), because of the order you asked for.` : `${some(night.exchanges, 'exchange')}: the fewest, each bar once, the one on the stage first.`}</p>}
     {night.bars.length > 1 && <details className="more" open={Boolean(wish.open)} onToggle={(e) => setWish({ ...wish, open: e.currentTarget.open })}><summary>Order of the bars{wish.order.length || wish.important ? ' (as you asked)' : ''}</summary>
       <ol className="night-bars">{order.map((b, i) => <li key={b.id}>{b.name}

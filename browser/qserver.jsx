@@ -10,6 +10,7 @@ import { Capabilities, QueuePanel, request as acquire, usePoll } from './acquire
 import QueueDone from './acquire/QueueDone';
 import QueueBars from './acquire/QueueBars';
 import GoingHome from './acquire/GoingHome';
+import NightCheck from './acquire/NightCheck';
 import QueueTable from './acquire/QueueTable';
 
 const client = {};
@@ -197,7 +198,7 @@ function Controls() {
       }).map(([label, value]) => <React.Fragment key={label}><dt>{label}</dt><dd>{value ?? '—'}</dd></React.Fragment>)}
     </dl>}
     {staff && snapshot.running_item && snapshot.progress?.line && <p className="worker-line">Last message while measuring: <code>{snapshot.progress.line}</code></p>}
-    {snapshot.errors.queue ? <p>Pending queue unavailable: {snapshot.errors.queue}</p> : <><GoingHome request={acquire} /><QueueBars state={snapshot} request={acquire} /><QueueTable state={{ ...snapshot, staff }} request={acquire} /></>}
+    {snapshot.errors.queue ? <p>Pending queue unavailable: {snapshot.errors.queue}</p> : <><NightCheck /><GoingHome request={acquire} /><QueueBars state={snapshot} request={acquire} /><QueueTable state={{ ...snapshot, staff }} request={acquire} /></>}
   </> : <p>{unavailable}</p>;
   const measured = snapshot?.connected ? <>
     <QueueDone state={snapshot} request={acquire} view={window.parent === window ? null : (uid) => window.parent.postMessage({ type: 'finch:open-run', uid }, window.location.origin)} />

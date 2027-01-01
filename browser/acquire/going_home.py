@@ -7,6 +7,7 @@ import json
 import time
 
 from .beam_setup import who
+from . import night_check
 from .commissioning import Refused
 from .queue_controls import ANY
 from .samples import PREFIX
@@ -87,7 +88,18 @@ async def act(acq, body):
         raise Refused("Choose whether to stop after this film or to let the night run")
     text = str(body.get("note") or "")[:1000]
     by = await who(acq)
+    how = body.get("waits") if mode == "run" else None
+    if how not in (None, "", "skip", "time", "leave"):
+        raise Refused("Choose what the waits for Go do")
     steps = [dict(text="Stop after this film" if mode == "after" else "Let the night run, then stop", done=False)]
+    if how in ("skip", "time"):  # nobody will press Go: the waits go, or end by themselves, before anything else
+        seconds = body.get("seconds") if isinstance(body.get("seconds"), int) and 60 <= body["seconds"] <= 86400 else 600
+        expected = (await acq.backend.read("status")).get("plan_queue_uid")
+        done = await night_check.release(acq, expected, how, seconds)
+        steps.insert(1, dict(text=done["message"].rstrip("."), done=True))
+    elif how == "leave":
+        line = (await night_check.waits(acq))["line"]
+        steps.insert(1, dict(text=(line.rstrip(".") + ": left as it is") if line else "No waits for Go", done=True))
     steps += [dict(text="Close the photon shutter", done=False)] * shutter + [dict(text="Bring the bar back to its place", done=False)] * bar
     acq.home = dict(running=True, since=time.time(), steps=steps, message="", by=by)
     left = await asyncio.to_thread(acq.samples().read)
@@ -128,7 +140,7 @@ async def run(acq, mode, shutter, bar):
         else:
             home["message"] = "The queue was still running after 14 hours. Nothing more was done."
             return
-        index = 1
+        index = sum(s["done"] for s in steps)  # the stop, and the waits that were dealt with when it began
         if shutter:
             try:
                 await acq.controls.call("shutter_close_now")

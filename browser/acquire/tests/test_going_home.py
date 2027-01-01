@@ -99,3 +99,25 @@ def test_the_bar_is_returned_when_the_exchanger_has_caught_up(monkeypatch):
         await acq.home_task
     asyncio.run(go())
     assert acq.home["steps"][-1]["done"] and not refusals
+
+
+def test_going_home_takes_the_waits_for_go_away_first_or_says_that_they_stay(monkeypatch):
+    from acquire import night_check
+    monkeypatch.setattr(going_home, "POLL", 0)
+    monkeypatch.setattr(going_home, "who", AsyncMock(return_value="lee"))
+    release = AsyncMock(return_value=dict(message="3 waits removed."))
+    monkeypatch.setattr(night_check, "release", release)
+    acq, book, calls = acquisition([dict(running_item_uid=None, manager_state="idle", items_in_queue=0, plan_queue_uid="q9")])
+
+    async def go(**body):
+        await going_home.act(acq, {**dict(action="go", stop="run", shutter=True, note=""), **body})
+        await acq.home_task
+    asyncio.run(go(waits="skip", seconds=600))
+    release.assert_awaited_once_with(acq, "q9", "skip", 600)
+    assert [s["text"] for s in acq.home["steps"]][:3] == ["Let the night run, then stop", "3 waits removed", "Close the photon shutter"] and calls == ["shutter_close_now"]
+    assert all(s["done"] for s in acq.home["steps"])
+    release.reset_mock()
+    asyncio.run(go(stop="after", waits="skip"))  # stopping after this film leaves the queue for the morning: nothing is taken out
+    release.assert_not_awaited()
+    with pytest.raises(Refused, match="Choose what the waits"):
+        asyncio.run(going_home.act(acq, dict(action="go", stop="run", waits="maybe")))

@@ -738,9 +738,9 @@ def measure_bars(m: Measurement, reach_um, proposals=None, active=None, *, mount
     count = night.exchanges(sequence, mounted)
     if len(sequence) < 2 and (not sequence or mounted in (None, sequence[0][0])) and not m.check_first:
         plan = measure(m, reach_um, proposals, active, **rest)
-        return dict(plan, night=dict(exchanges=0, fewest=0, exchange_seconds=0, align_seconds=plan['align_seconds'], bars=[bars.get(sequence[0][0], 'the bar') for _ in sequence[:1]], ids=[h for h, _ in sequence[:1]], stops=0, by_itself=0))
+        return dict(plan, night=dict(exchanges=0, fewest=0, exchange_seconds=0, align_seconds=plan['align_seconds'], bars=[bars.get(sequence[0][0], 'the bar') for _ in sequence[:1]], ids=[h for h, _ in sequence[:1]], stops=0, by_itself=0, waits=[]))
     whole = dict(items=[], steps=[], warnings=[], notes=[], runs=0, images=0, seconds=0, align_seconds=0)
-    present, going, seen, stops = mounted, active, set(), 0
+    present, going, seen, stops, waiting = mounted, active, set(), 0, []
     for i, (holder, spots) in enumerate(sequence):
         name, final, previous = bars.get(holder, 'the next bar'), i == len(sequence) - 1, present
         if holder != present:
@@ -764,6 +764,7 @@ def measure_bars(m: Measurement, reach_um, proposals=None, active=None, *, mount
             whole['steps'].append(f'Go to {spots[0].name}, the first sample of {name}, and wait: look on the camera that it is the right bar, then press ' + (
                 f'Go (it goes on by itself after {m.check_timeout // 60:g} min)' if limit else 'Go' if waitable else 'Start'))
             stops += 1
+            waiting.append(dict(bar=name, after=whole['seconds'], seconds=m.check_timeout if limit else 0))
         seen.add(holder)
         brought = exchange and holder != previous  # this bar's exchange opened the shutter, and the next one closes it
         part = m.model_copy(update=dict(samples=spots, energy_back=m.energy_back and final, open_shutter=m.open_shutter and not brought,
@@ -781,7 +782,7 @@ def measure_bars(m: Measurement, reach_um, proposals=None, active=None, *, mount
     order = list(dict.fromkeys(bars.get(h, 'the next bar') for h, _ in sequence))
     return dict(whole, bars=len(order), each=plan['each'], order=plan['order'],
                 night=dict(exchanges=count, fewest=fewest, exchange_seconds=count * EXCHANGE_SECONDS if exchange else 0, align_seconds=whole['align_seconds'], bars=order, ids=list(dict.fromkeys(h for h, _ in sequence)), visits=len(sequence),
-                      stops=stops, by_itself=m.check_timeout // 60 if stops and waitable and waits and m.check_timeout else 0))
+                      stops=stops, by_itself=m.check_timeout // 60 if stops and waitable and waits and m.check_timeout else 0, waits=waiting))
 
 
 class Target(Place):
