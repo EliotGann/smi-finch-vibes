@@ -55,6 +55,7 @@ const HELP_FOR = {
   Experiment: { id: 'measure-all', title: 'How to measure all the samples' },
 };
 import { AXIS_HELP } from './words';
+import { pictureError } from './cameraWords';
 
 export async function request(path, signal, method = 'GET', body) {
   const response = await fetch(`/api/acquire/${path}`, {
@@ -485,7 +486,7 @@ export function Camera({ state, bookmarks, staff, placing, wish, setup }) {
           {size => <SampleMarks samples={onStage} at={topAt} now={now} axis="y" size={size} target={placing.target?.id} mounted={bookmarks.mounted}
             chosen={[bookmarks.selected?.id, ...bookmarks.marked.map(m => m.id)]} draft={spots.adding && (spots.adding.camera === 'top' || spots.adding.pose) ? spots.adding : null} />}
         </TopView>
-        : <p>{topError || 'Waiting for a top-down frame…'}</p>)}
+        : <p>{pictureError(topError) || 'Waiting for a top-down frame…'}</p>)}
       {topLarge && <TopTools {...{ staff, ready, picking, setPicking, step, setStep }} stack={previewStack} scope={topScope}
         stop={() => calibrate({ stop: true })} />}
       {topLarge && (topBlind || onStage.some(hasPosition)) && <small>{topBlind || 'An arrow at a sample: it is above or below the present Y. A new sample gets the present Y.'}</small>}
@@ -524,7 +525,7 @@ export function Camera({ state, bookmarks, staff, placing, wish, setup }) {
           aria-label={`Show the ${topLarge ? 'on-axis' : 'top-down'} camera large`}>
           {(topLarge ? url : topUrl)
             ? <img src={topLarge ? url : topUrl} alt={`${topLarge ? 'On-axis' : 'Top-down'} camera`} />
-            : <span>{(topLarge ? error : topError) || 'Waiting for a frame…'}</span>}
+            : <span>{(topLarge ? error : pictureError(topError)) || 'Waiting for a frame…'}</span>}
           <span>{topLarge ? 'On-axis' : 'Top-down'} · click to enlarge</span>
         </button>
         {!setup && (
